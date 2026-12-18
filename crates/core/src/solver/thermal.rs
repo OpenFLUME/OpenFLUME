@@ -432,13 +432,29 @@ pub fn solve_thermal_subsystem(
             steps[i] = clamped;
         }
         if piecewise {
+            // Scale the whole step to the 100 K bound instead of clamping
+            // each component, so the trial direction stays the Newton
+            // direction (a descent direction of the residual norm).
+            let largest = d_t.iter().fold(0.0, |m: f64, v| js_max(m, v.abs()));
+            let scale = if largest > 100.0 {
+                100.0 / largest
+            } else {
+                1.0
+            };
+            for i in 0..n {
+                steps[i] = d_t[i] * scale;
+            }
             let norm = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();
             let f0 = norm(&f);
             let base: Vec<f64> = (0..n)
                 .map(|i| state.solid_t[ctx.solid_unknowns[i]])
                 .collect();
             let mut trial = vec![0.0; n];
-            let mut lambda = 1.0;
+            // Stop at the first heat pipe that switches between its
+            // conductance and its limit along the step: the linearization of
+            // one branch says nothing about the other, and on the capped
+            // branch the weak slope of the limit in T_v points far away.
+            let mut lambda = heat_pipe_switch_fraction(ctx, state, &base, &steps);
             // Halving 30 times reaches 1e-9 of the step, well below the
             // convergence threshold on the full step.
             for _ in 0..30 {
@@ -478,6 +494,74 @@ pub fn solve_thermal_subsystem(
         converged,
         max_delta_t,
     })
+}
+
+/// Fraction λ ∈ (0, 1] of the Newton step `step` from the thermal unknowns
+/// `base` at which the first heat pipe switches between its conductance
+/// branch and its capped branch (g = G·|ΔT| − Q_max changes sign); 1 when
+/// none switches.  g is not monotone along a step: it dips to −Q_max where
+/// ΔT passes through zero, often over a sliver of the step.  The branch and
+/// the sign of ΔT are sampled at 16 points and the first change of either
+/// is bisected; a reversal stops the step where ΔT = 0, on the conductance
+/// branch.  The fraction is floored at 1e-3 so a pipe on its switch point
+/// does not stall the iteration.
+fn heat_pipe_switch_fraction(
+    ctx: &SolverContext,
+    state: &StepState,
+    base: &[f64],
+    step: &[f64],
+) -> f64 {
+    const SAMPLES: usize = 16;
+    const BISECTIONS: usize = 30;
+    let at = |lambda: f64| -> Vec<f64> {
+        base.iter()
+            .zip(step)
+            .map(|(b, d)| js_max(1.0, b + lambda * d))
+            .collect()
+    };
+    let temp = |r: super::types::TempRef, tv: &[f64]| -> f64 {
+        match r {
+            super::types::TempRef::Solid(k) => match ctx.solid_index[k] {
+                Some(i) => tv[i],
+                None => state.solid_t[k],
+            },
+            other => other.temperature(state),
+        }
+    };
+    let mut lambda: f64 = 1.0;
+    for cond in &ctx.conductors {
+        let ConductorKind::HeatPipe(hp) = &cond.kind else {
+            continue;
+        };
+        let capped = |l: f64| {
+            let tv = at(l);
+            let (tf, tt) = (temp(cond.from_ref, &tv), temp(cond.to_ref, &tv));
+            (hp.evaluate(tf, tt).at_limit(), tf >= tt)
+        };
+        let start = capped(0.0);
+        let mut lo = 0.0;
+        for k in 1..=SAMPLES {
+            let hi = k as f64 / SAMPLES as f64;
+            if hi >= lambda {
+                break;
+            }
+            if capped(hi) != start {
+                let (mut a, mut b) = (lo, hi);
+                for _ in 0..BISECTIONS {
+                    let m = 0.5 * (a + b);
+                    if capped(m) == start {
+                        a = m;
+                    } else {
+                        b = m;
+                    }
+                }
+                lambda = js_min(lambda, js_max(1e-3, b));
+                break;
+            }
+            lo = hi;
+        }
+    }
+    lambda
 }
 
 /// Heat-pipe report of conductor `k_idx` at endpoint temperatures

@@ -53,6 +53,18 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../../examples/glycol-coolant-loop.fn"),
     ),
     (
+        "heat-pipe-cold-plate.fn",
+        include_str!("../../../../examples/heat-pipe-cold-plate.fn"),
+    ),
+    (
+        "thermoelectric-detector-cooler.fn",
+        include_str!("../../../../examples/thermoelectric-detector-cooler.fn"),
+    ),
+    (
+        "phase-change-battery-buffer.fn",
+        include_str!("../../../../examples/phase-change-battery-buffer.fn"),
+    ),
+    (
         "water-water-counterflow-heat-exchanger.fn",
         include_str!("../../../../examples/water-water-counterflow-heat-exchanger.fn"),
     ),

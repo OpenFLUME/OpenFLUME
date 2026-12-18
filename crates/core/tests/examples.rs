@@ -20,7 +20,7 @@ fn close(a: f64, e: f64, digits: i32) -> bool {
     (a - e).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
-const ALL: [&str; 15] = [
+const ALL: [&str; 18] = [
     "sanity-orifice-hand-calc",
     "three-pipe-junction",
     "tank-blowdown",
@@ -36,6 +36,9 @@ const ALL: [&str; 15] = [
     "extension-cryo-tank-vent-control-transient",
     "lh2-tank-no-vent-fill",
     "water-water-counterflow-heat-exchanger",
+    "heat-pipe-cold-plate",
+    "thermoelectric-detector-cooler",
+    "phase-change-battery-buffer",
 ];
 
 fn arr<'a>(v: &'a Value, k: &str) -> &'a Vec<Value> {
@@ -476,4 +479,77 @@ fn lox_rp_1_thruster_transient_startup_converges_and_invariants_hold() {
             .unwrap()
             > 0.0
     );
+}
+
+// ── thermal components ───────────────────────────────────────────────────────
+
+#[test]
+fn heat_pipe_cold_plate_runs_below_its_capillary_limit() {
+    let res = steady_converges("heat-pipe-cold-plate");
+    let hp = &res.conductors.as_ref().unwrap()["hp"];
+    let info = hp.heat_pipe.as_ref().unwrap();
+    assert!((hp.heat_rate - 60.0).abs() < 1e-6, "{}", hp.heat_rate);
+    assert_eq!(info.governing_limit, "capillary");
+    assert!(!info.at_limit);
+    assert!(info.limit_margin > 0.05 && info.limit_margin < 0.2);
+    for lim in [
+        info.sonic_limit,
+        info.entrainment_limit,
+        info.boiling_limit,
+        info.viscous_limit,
+    ] {
+        assert!(lim > info.capillary_limit);
+    }
+    let die = res.solid_nodes.as_ref().unwrap()["die"].temperature;
+    assert!(die > 300.0 && die < 320.0, "{die}");
+}
+
+#[test]
+fn thermoelectric_detector_cooler_is_coldest_below_the_rated_current() {
+    let res = transient_converges("thermoelectric-detector-cooler");
+    let stage = &res.solid_nodes.as_ref().unwrap()["stage"].temperature;
+    let tec = &res.conductors.as_ref().unwrap()["tec"];
+    let te = tec.thermoelectric.as_ref().unwrap();
+    let (k, t_min) = stage
+        .iter()
+        .copied()
+        .enumerate()
+        .fold(
+            (0, f64::INFINITY),
+            |m, (i, t)| if t < m.1 { (i, t) } else { m },
+        );
+    assert!(t_min < 243.15, "{t_min}");
+    assert!(
+        te.current[k] > 4.0 && te.current[k] < 6.0,
+        "{}",
+        te.current[k]
+    );
+    assert!((te.current.last().unwrap() - 6.1).abs() < 1e-12);
+    for i in 0..stage.len() {
+        let balance = te.heat_rejected[i] - tec.heat_rate[i] - te.power[i];
+        assert!(balance.abs() < 1e-9 * (1.0 + te.power[i].abs()), "{i}");
+    }
+}
+
+#[test]
+fn phase_change_battery_buffer_melts_each_pulse_and_clips_the_peak() {
+    let res = transient_converges("phase-change-battery-buffer");
+    let solids = res.solid_nodes.as_ref().unwrap();
+    let f = solids["pcm"].melt_fraction.as_ref().unwrap();
+    assert!(f.iter().all(|x| (0.0..=1.0).contains(x)));
+    let last = f.len() - 60..f.len();
+    let peak = |id: &str| {
+        solids[id].temperature[last.clone()]
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    assert!(peak("packBare") - peak("packPcm") > 2.0);
+    let swing = f[last.clone()]
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max)
+        - f[last].iter().copied().fold(f64::INFINITY, f64::min);
+    assert!(swing > 0.2 && swing < 1.0, "{swing}");
+    assert!(solids["packBare"].melt_fraction.is_none());
 }

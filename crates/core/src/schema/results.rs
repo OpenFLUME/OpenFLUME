@@ -476,6 +476,7 @@ pub struct SteadyBranchResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SolidSteadyResult {
     #[serde(deserialize_with = "nan::scalar")]
     pub temperature: f64,
@@ -526,7 +527,8 @@ pub struct HeatPipeSteadyResult {
     pub governing_limit: String,
     #[serde(deserialize_with = "nan::scalar")]
     pub limit_heat_rate: f64,
-    /// 1 − G·ΔT / Q_max; negative when the limit caps the heat rate.
+    /// 1 − |Q| / Q_max: the unused fraction of the governing limit, 0 when
+    /// the limit caps the heat rate.
     #[serde(deserialize_with = "nan::scalar")]
     pub limit_margin: f64,
     pub at_limit: bool,
@@ -822,6 +824,7 @@ pub struct TransientBranchResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SolidTransientResult {
     #[serde(deserialize_with = "nan::vec")]
     pub temperature: Vec<f64>,

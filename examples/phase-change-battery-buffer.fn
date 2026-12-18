@@ -1,0 +1,20 @@
+// Fluid Network config v2
+network "Phase-change battery buffer" {
+settings: {"mode":"transient","dt":10,"endTime":7200,"timeStepping":"fixed","tolerance":1e-8,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"incompressible","params":{"rho":1.16,"mu":1.85e-5,"cp":1007}}
+registers: {"load":40}
+logic: [{"id":"duty","on":"stepStart","when":"1","set":{"load":"(t % 600) < 120 ? 300 : 40"}}]
+controllers: [{"id":"loadA","type":"register","register":"load","output":{"kind":"heatInput","id":"packPcm"},"limits":{"min":0,"max":1000}},{"id":"loadB","type":"register","register":"load","output":{"kind":"heatInput","id":"packBare"},"limits":{"min":0,"max":1000}}]
+node "inlet" boundary @ (402, 2) data: {"pressure":101325,"temperature":303.15,"label":"Cooling air in","position":{"x":0,"y":0,"z":0}}
+node "duct" internal @ (602, 2) data: {"pressure":101325,"temperature":303.15,"volume":0.002,"label":"Pack duct","position":{"x":0.2,"y":0,"z":0}}
+node "outlet" boundary @ (802, 2) data: {"pressure":101300,"temperature":303.15,"label":"Cooling air out","position":{"x":0.4,"y":0,"z":0}}
+branch "fan": "inlet" -> "duct" flowSource data: {"label":"Fan","massFlow":0.05}
+branch "vent": "duct" -> "outlet" orifice data: {"label":"Vent","area":0.01,"cd":0.6}
+solid "packPcm" solid @ (202, 302) data: {"position":{"x":0.1,"y":0,"z":0},"temperature":303.15,"mass":4,"cp":1000,"heatInput":40,"label":"Pack with PCM"}
+solid "pcm" solid @ (202, 452) data: {"position":{"x":0.1,"y":0,"z":-0.03},"temperature":303.15,"mass":0.3,"cp":2100,"label":"n-Eicosane","phaseChange":{"meltingTemperature":309.55,"latentHeat":247000,"meltingRange":2}}
+solid "packBare" solid @ (602, 302) data: {"position":{"x":0.3,"y":0,"z":0},"temperature":303.15,"mass":4,"cp":1000,"heatInput":40,"label":"Pack without PCM"}
+conductor "matrix": "packPcm" -> "pcm" conduction data: {"label":"Graphite matrix","k":40,"area":0.05,"length":0.01}
+conductor "coolA": "packPcm" -> "duct" convection data: {"label":"Pack A to air","h":55,"area":0.5}
+conductor "coolB": "packBare" -> "duct" convection data: {"label":"Pack B to air","h":55,"area":0.5}
+note "overview" @ (2, 602) data: {"text":"Two identical 4 kg battery packs carry the same pulsed load: 300 W for 2 minutes in every 10, 40 W between pulses. Logic sets the load register and two controllers apply it.\nPack A carries 0.3 kg of n-eicosane, a paraffin that melts at 36.4 °C. Pack B carries none.\nClick Run and plot both pack temperatures and the PCM melt fraction. The wax melts during each pulse and refreezes between pulses, which clips the temperature peaks of pack A.","width":420}
+}

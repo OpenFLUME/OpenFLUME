@@ -389,12 +389,12 @@ pub struct HeatPipeEval<S> {
 }
 
 impl<S: Scalar> HeatPipeEval<S> {
-    /// 1 − demand / Q_max: the unused fraction of the governing limit;
-    /// negative when the limit caps the heat rate, NaN when the limit is 0.
+    /// 1 − |Q| / Q_max: the unused fraction of the governing limit, 0 when
+    /// the limit caps the heat rate, NaN when the limit is 0.
     pub fn margin(&self) -> f64 {
         let lim = self.q_limit.value();
         if lim > 0.0 {
-            1.0 - self.demand.value() / lim
+            1.0 - self.q.value().abs() / lim
         } else {
             f64::NAN
         }

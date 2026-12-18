@@ -123,6 +123,17 @@ pub enum ChannelField {
     HeatFlux,
     HeatTransferCoeff,
     FWet,
+    // phase-change solids
+    MeltFraction,
+    // heat pipes
+    LimitHeatRate,
+    LimitMargin,
+    VaporTemperature,
+    // thermoelectric modules
+    Current,
+    HeatRejected,
+    ElectricPower,
+    Cop,
 }
 
 impl ChannelField {
@@ -157,6 +168,14 @@ impl ChannelField {
             HeatFlux => "heatFlux",
             HeatTransferCoeff => "heatTransferCoeff",
             FWet => "fWet",
+            MeltFraction => "meltFraction",
+            LimitHeatRate => "limitHeatRate",
+            LimitMargin => "limitMargin",
+            VaporTemperature => "vaporTemperature",
+            Current => "current",
+            HeatRejected => "heatRejected",
+            ElectricPower => "power",
+            Cop => "cop",
         }
     }
 
@@ -167,7 +186,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 27] = [
+const ALL_FIELDS: [ChannelField; 35] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -195,6 +214,14 @@ const ALL_FIELDS: [ChannelField; 27] = [
     F::HeatFlux,
     F::HeatTransferCoeff,
     F::FWet,
+    F::MeltFraction,
+    F::LimitHeatRate,
+    F::LimitMargin,
+    F::VaporTemperature,
+    F::Current,
+    F::HeatRejected,
+    F::ElectricPower,
+    F::Cop,
 ];
 
 /// Which result mode(s) can carry the channel.
@@ -297,12 +324,18 @@ const BRANCH_FIELDS: [(ChannelField, FieldMeta); 9] = [
     ),
 ];
 
-const SOLID_FIELDS: [(ChannelField, FieldMeta); 1] = [(
-    F::Temperature,
-    meta("Temperature", Q::Temperature, Both, false),
-)];
+const SOLID_FIELDS: [(ChannelField, FieldMeta); 2] = [
+    (
+        F::Temperature,
+        meta("Temperature", Q::Temperature, Both, false),
+    ),
+    (
+        F::MeltFraction,
+        meta("Melt fraction", Q::Dimensionless, Both, false),
+    ),
+];
 
-const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 4] = [
+const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 11] = [
     (F::HeatRate, meta("Heat rate", Q::Power, Both, true)),
     (F::HeatFlux, meta("Heat flux", Q::HeatFlux, Both, true)),
     (
@@ -313,6 +346,28 @@ const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 4] = [
         F::FWet,
         meta("Wetted fraction", Q::Dimensionless, Transient, false),
     ),
+    (
+        F::LimitHeatRate,
+        meta("Transport limit", Q::Power, Both, false),
+    ),
+    (
+        F::LimitMargin,
+        meta("Limit margin", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::VaporTemperature,
+        meta("Vapor temperature", Q::Temperature, Both, false),
+    ),
+    (
+        F::Current,
+        meta("Current (A)", Q::Dimensionless, Both, true),
+    ),
+    (F::HeatRejected, meta("Heat rejected", Q::Power, Both, true)),
+    (
+        F::ElectricPower,
+        meta("Electrical power", Q::Power, Both, true),
+    ),
+    (F::Cop, meta("COP", Q::Dimensionless, Both, true)),
 ];
 
 /// The declared fields of an entity, in canonical order.
@@ -562,16 +617,29 @@ fn steady_source(
                 _ => None,
             }
         }
-        ChannelEntity::SolidNode => match field {
-            F::Temperature => r.solid_nodes.as_ref()?.get(id).map(|s| s.temperature),
-            _ => None,
-        },
+        ChannelEntity::SolidNode => {
+            let s = r.solid_nodes.as_ref()?.get(id)?;
+            match field {
+                F::Temperature => Some(s.temperature),
+                F::MeltFraction => s.melt_fraction,
+                _ => None,
+            }
+        }
         ChannelEntity::Conductor => {
             let c = r.conductors.as_ref()?.get(id)?;
+            let hp = c.heat_pipe.as_ref();
+            let te = c.thermoelectric.as_ref();
             match field {
                 F::HeatRate => Some(c.heat_rate),
                 F::HeatFlux => c.heat_flux,
                 F::HeatTransferCoeff => c.heat_transfer_coeff,
+                F::LimitHeatRate => hp.map(|h| h.limit_heat_rate),
+                F::LimitMargin => hp.map(|h| h.limit_margin),
+                F::VaporTemperature => hp.map(|h| h.vapor_temperature),
+                F::Current => te.map(|t| t.current),
+                F::HeatRejected => te.map(|t| t.heat_rejected),
+                F::ElectricPower => te.map(|t| t.power),
+                F::Cop => te.map(|t| t.cop),
                 _ => None,
             }
         }
@@ -667,20 +735,30 @@ fn transient_source<'a>(
                 _ => None,
             }
         }
-        ChannelEntity::SolidNode => match field {
-            F::Temperature => r
-                .solid_nodes
-                .as_ref()?
-                .get(id)
-                .map(|s| Cow::Borrowed(s.temperature.as_slice())),
-            _ => None,
-        },
+        ChannelEntity::SolidNode => {
+            let s = r.solid_nodes.as_ref()?.get(id)?;
+            match field {
+                F::Temperature => Some(Cow::Borrowed(s.temperature.as_slice())),
+                F::MeltFraction => some_slice(&s.melt_fraction),
+                _ => None,
+            }
+        }
         ChannelEntity::Conductor => {
             let c = r.conductors.as_ref()?.get(id)?;
+            let hp = c.heat_pipe.as_ref();
+            let te = c.thermoelectric.as_ref();
+            let slice = |v: &'a Vec<f64>| Cow::Borrowed(v.as_slice());
             match field {
                 F::HeatRate => Some(Cow::Borrowed(c.heat_rate.as_slice())),
                 F::HeatFlux => some_slice(&c.heat_flux),
                 F::HeatTransferCoeff => some_slice(&c.heat_transfer_coeff),
+                F::LimitHeatRate => hp.map(|h| slice(&h.limit_heat_rate)),
+                F::LimitMargin => hp.map(|h| slice(&h.limit_margin)),
+                F::VaporTemperature => hp.map(|h| slice(&h.vapor_temperature)),
+                F::Current => te.map(|t| slice(&t.current)),
+                F::HeatRejected => te.map(|t| slice(&t.heat_rejected)),
+                F::ElectricPower => te.map(|t| slice(&t.power)),
+                F::Cop => te.map(|t| slice(&t.cop)),
                 _ => None,
             }
         }

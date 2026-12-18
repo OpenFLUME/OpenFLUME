@@ -1,0 +1,17 @@
+// Fluid Network config v2
+network "Heat-pipe cold plate" {
+settings: {"mode":"steady","tolerance":1e-9,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"incompressible","params":{"rho":1.16,"mu":1.85e-5,"cp":1007}}
+node "inlet" boundary @ (402, 2) data: {"pressure":101325,"temperature":298.15,"label":"Room air","position":{"x":0.2,"y":0,"z":0.05}}
+node "fins" internal @ (602, 2) data: {"pressure":101325,"temperature":300,"volume":0.0002,"label":"Fin-stack air","position":{"x":0.22,"y":0,"z":0.05}}
+node "exhaust" boundary @ (802, 2) data: {"pressure":101300,"temperature":298.15,"label":"Exhaust","position":{"x":0.24,"y":0,"z":0.05}}
+branch "fan": "inlet" -> "fins" flowSource data: {"label":"Fan","massFlow":0.012}
+branch "grille": "fins" -> "exhaust" orifice data: {"label":"Exhaust grille","area":0.004,"cd":0.6}
+solid "die" solid @ (2, 302) data: {"position":{"x":0,"y":0,"z":0},"temperature":340,"mass":0.005,"cp":700,"heatInput":60,"label":"Processor die"}
+solid "plate" solid @ (202, 302) data: {"position":{"x":0.02,"y":0,"z":0.005},"temperature":330,"mass":0.12,"cp":385,"label":"Copper cold plate"}
+solid "stack" solid @ (602, 302) data: {"position":{"x":0.22,"y":0,"z":0.03},"temperature":310,"mass":0.15,"cp":900,"label":"Aluminum fin stack"}
+conductor "tim": "die" -> "plate" conduction data: {"label":"Thermal paste","k":5,"area":0.0009,"length":0.00005}
+conductor "hp": "plate" -> "stack" heatPipe data: {"label":"Two 6 mm heat pipes","fluid":"water","wickType":"sinteredPowder","evaporatorLength":0.04,"adiabaticLength":0.12,"condenserLength":0.06,"outerDiameter":0.006,"wallThickness":0.0003,"wallConductivity":390,"wickThickness":0.0005,"particleDiameter":0.0001,"porosity":0.5,"wickSolidConductivity":390,"tiltAngle":0,"count":2}
+conductor "fin": "stack" -> "fins" convection data: {"label":"Fins to air","h":45,"area":0.25}
+note "overview" @ (2, 452) data: {"text":"A 60 W processor on a copper cold plate. Two horizontal 6 mm water heat pipes with sintered copper wicks carry the heat to a fan-cooled fin stack.\nClick Run, then select the heat pipe. Its results list the five transport limits, the governing one and the margin left.\nSet the tilt to 20 degrees, or the die heat input to 80 W. The capillary limit then caps the heat rate and the die runs hotter.","width":420}
+}

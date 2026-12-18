@@ -225,7 +225,7 @@ mod heat_pipe {
         let hp = &c["hp"];
         let info = hp.heat_pipe.as_ref().unwrap();
         assert!(info.at_limit, "{info:?}");
-        assert!(info.limit_margin < 0.0);
+        assert_eq!(info.limit_margin, 0.0);
         assert_eq!(info.governing_limit, "capillary");
         assert!(rel(hp.heat_rate, info.limit_heat_rate) < 1e-12);
         assert!((hp.heat_rate + c["leak"].heat_rate - 120.0).abs() < 1e-9);

@@ -71,6 +71,27 @@
       "file": "glycol-coolant-loop.fn"
     },
     {
+      "slug": "heat-pipe-cold-plate",
+      "name": "Heat-pipe cold plate",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "heat-pipe-cold-plate.fn"
+    },
+    {
+      "slug": "thermoelectric-detector-cooler",
+      "name": "Thermoelectric detector cooler",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "thermoelectric-detector-cooler.fn"
+    },
+    {
+      "slug": "phase-change-battery-buffer",
+      "name": "Phase-change battery buffer",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "phase-change-battery-buffer.fn"
+    },
+    {
       "slug": "water-water-counterflow-heat-exchanger",
       "name": "Water-water counterflow heat exchanger",
       "group": "Benchmarks",
