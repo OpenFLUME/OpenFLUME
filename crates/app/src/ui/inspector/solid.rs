@@ -141,6 +141,9 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     let _ = Param::Value(0.0);
 }
 
+/// Accessor of one phase-change parameter.
+type PhaseChangeSlot = fn(&mut PhaseChange) -> &mut Param;
+
 /// Melting of a phase-change material: a toggle and its three parameters.
 fn phase_change(
     ui: &mut Ui,
@@ -153,7 +156,7 @@ fn phase_change(
     section(ui, "Phase change");
     if let Some(on) = widgets::checkbox(ui, "Melts (phase-change material)", pc.is_some()) {
         store.update_solid_node(id, |n| {
-            n.phase_change = on.then(|| PhaseChange {
+            n.phase_change = on.then_some(PhaseChange {
                 melting_temperature: Param::Value(310.0),
                 latent_heat: Param::Value(200_000.0),
                 melting_range: Param::Value(1.0),
@@ -161,7 +164,7 @@ fn phase_change(
         });
     }
     let Some(pc) = pc else { return };
-    let rows: [(&FieldDef, &Param, fn(&mut PhaseChange) -> &mut Param); 3] = [
+    let rows: [(&FieldDef, &Param, PhaseChangeSlot); 3] = [
         (&MELTING_TEMPERATURE, &pc.melting_temperature, |p| {
             &mut p.melting_temperature
         }),

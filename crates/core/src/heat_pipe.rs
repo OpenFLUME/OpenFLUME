@@ -202,7 +202,7 @@ impl SaturationTable {
         let x = (tv - self.t0) / TABLE_STEP;
         let get = |p: SatProp| -> S {
             let k = p as usize;
-            if !(x > 0.0) {
+            if x.is_nan() || x <= 0.0 {
                 return S::constant(self.values[0][k]);
             }
             if x >= (self.n - 1) as f64 {

@@ -27,20 +27,13 @@ impl PhaseChangeModel {
 
     /// Melt fraction f(T) in \[0, 1\].
     pub fn melt_fraction(&self, t: f64) -> f64 {
-        let x = (t - self.solidus()) / self.melting_range;
-        if x <= 0.0 {
-            0.0
-        } else if x >= 1.0 {
-            1.0
-        } else {
-            x
-        }
+        ((t - self.solidus()) / self.melting_range).clamp(0.0, 1.0)
     }
 
     /// df/dT: 1/ΔT_m inside the melting range, 0 outside.
     pub fn melt_fraction_slope(&self, t: f64) -> f64 {
         let x = (t - self.solidus()) / self.melting_range;
-        if x >= 0.0 && x < 1.0 {
+        if (0.0..1.0).contains(&x) {
             1.0 / self.melting_range
         } else {
             0.0
