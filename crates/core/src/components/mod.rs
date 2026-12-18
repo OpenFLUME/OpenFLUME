@@ -26,6 +26,7 @@
 //! | [`dp_table`]           | tabulated ΔP(ṁ)                                              |
 //! | [`rect_channel`]       | rectangular microchannel, exact laminar duct resistance      |
 //! | [`capillary_channel`]  | partly filled rectangular channel (state owned by `capillary`) |
+//! | [`heat_exchanger`]     | two-stream ε-NTU / zone-analysis exchanger coupled to a second branch |
 //! | [`user_defined`]       | sandboxed user-code (Rhai) component                         |
 //! | [`registry`]           | one exhaustive `match` on the schema's component enum        |
 //! | [`factory`]            | per-branch instantiation incl. user-component compilation    |
@@ -77,6 +78,7 @@ pub mod factory;
 pub mod flow_resistance;
 pub mod flow_source;
 pub mod friction_factor;
+pub mod heat_exchanger;
 pub mod heated_pipe;
 pub mod orifice;
 pub mod pipe;
@@ -101,6 +103,7 @@ pub use dynamic_check_valve::DynamicCheckValve;
 pub use flow_resistance::FlowResistance;
 pub use flow_source::FlowSource;
 pub use friction_factor::{RE_LAMINAR, RE_TURBULENT, darcy_friction_factor, smoothstep};
+pub use heat_exchanger::{HeatExchanger, HeatExchangerSpec};
 pub use heated_pipe::HeatedPipe;
 pub use orifice::{Orifice, critical_pressure_ratio, expansibility_y, orifice_kappa};
 pub use pipe::Pipe;

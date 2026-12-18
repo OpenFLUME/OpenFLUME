@@ -162,6 +162,24 @@ pub enum ComponentProblem {
     LibraryNameEmpty,
     #[error("param \"{key}\" must be a finite number")]
     NonFiniteParam { key: String },
+    #[error("otherBranch {other} is not a branch of the network")]
+    HxOtherBranchMissing { other: BranchId },
+    #[error("otherBranch must name a different branch")]
+    HxOtherBranchSelf,
+    #[error("otherBranch {other} is itself a heat exchanger")]
+    HxOtherBranchIsExchanger { other: BranchId },
+    #[error("otherBranch {other} is already the other stream of heat exchanger {by}")]
+    HxOtherBranchShared { other: BranchId, by: BranchId },
+    #[error("segments must be an integer in [1, {max}]")]
+    HxSegmentsRange { max: u32 },
+    #[error("segments requires the counterflow or parallelFlow arrangement")]
+    HxSegmentsArrangement,
+    #[error(
+        "outlet node {node} of branch {stream} is a boundary node; the duty needs an internal outlet node"
+    )]
+    HxOutletBoundary { stream: BranchId, node: NodeId },
+    #[error("does not support networks with species transport")]
+    HxSpecies,
 }
 
 /// One semantic validation problem.  `Display` is the user-facing message.
@@ -447,6 +465,7 @@ impl ComponentKind {
             ComponentKind::CustomResistance => "Custom resistance",
             ComponentKind::RectChannel => "Rect channel",
             ComponentKind::CapillaryChannel => "Capillary channel",
+            ComponentKind::HeatExchanger => "Heat exchanger",
             ComponentKind::UserComponent => "User component",
         }
     }

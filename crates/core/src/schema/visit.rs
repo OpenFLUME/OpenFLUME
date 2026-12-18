@@ -287,6 +287,11 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             optional!("gasViscosity", gas_viscosity);
             optional!("initialFill", initial_fill);
         }
+        BranchComponent::HeatExchanger { ua, k, area, .. } => {
+            req!("ua", ua);
+            req!("k", k);
+            req!("area", area);
+        }
         BranchComponent::UserComponent { area, .. } => optional!("area", area),
     }
 }
