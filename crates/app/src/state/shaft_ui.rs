@@ -128,6 +128,7 @@ pub fn message_is_about(message: &str, id: &str) -> bool {
         || message.ends_with(&format!("which shaft {id} drives"))
         || message.contains(&format!(" {id};"))
         || message.contains(&format!("shafts {id} and"))
+        || message.contains(&format!(" on shaft {id} "))
 }
 
 /// One member's share of a solved shaft.

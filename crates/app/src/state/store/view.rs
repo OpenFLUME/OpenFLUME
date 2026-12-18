@@ -57,6 +57,9 @@ pub struct ViewState {
     pub open_group_tabs: Vec<String>,
     pub active_group_tab: Option<String>,
     pub canvas_focus_request: Option<CanvasFocusRequest>,
+    /// An inspector field to focus and scroll to, by its parameter path
+    /// (`branch 'p1'.lockedRotorK`); the inspector takes it.
+    pub field_focus_request: Option<String>,
     /// The 3D view is a projection of the SAME model, not a second model, and
     /// is session-only: toggling it, or orbiting, never dirties the document.
     pub canvas_view: CanvasView,
@@ -81,6 +84,7 @@ impl Default for ViewState {
             open_group_tabs: Vec::new(),
             active_group_tab: None,
             canvas_focus_request: None,
+            field_focus_request: None,
             canvas_view: CanvasView::default(),
             camera3d: DEFAULT_CAMERA,
             series_slots: Default::default(),
@@ -101,6 +105,7 @@ impl ViewState {
         self.pending_source_node_id = None;
         self.pending_conductor_source_id = None;
         self.canvas_focus_request = None;
+        self.field_focus_request = None;
         // A camera is only meaningful for the model it was framed against: a
         // steep orbit carried into a freshly loaded model can open the 3D view
         // edge-on.  (Toggling the view, by contrast, keeps the orbit.)
@@ -238,6 +243,24 @@ impl Store {
         if let Some((kind, id)) = focus {
             self.request_canvas_focus(kind, id);
         }
+    }
+
+    /// Go to the element a validation message names, focusing the field it
+    /// names there.  False when the message names no element.
+    pub fn jump_to_issue(&mut self, message: &str) -> bool {
+        use crate::state::validation::{match_field_from_error, match_selection_from_error};
+        let Some(sel) = match_selection_from_error(message, &self.config) else {
+            return false;
+        };
+        let field = match_field_from_error(message, &self.config, &sel);
+        self.jump_to(sel);
+        self.view.field_focus_request = field;
+        true
+    }
+
+    /// Focus the inspector field at parameter path `path`.
+    pub fn request_field_focus(&mut self, path: impl Into<String>) {
+        self.view.field_focus_request = Some(path.into());
     }
 
     pub fn request_canvas_focus(&mut self, kind: EntityKind, id: String) {

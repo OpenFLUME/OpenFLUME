@@ -21,6 +21,7 @@ use crate::state::shaft_ui::{
 };
 use crate::state::store::{RunStatus, Store};
 use crate::state::units::QuantityKind as Q;
+use crate::state::validation::{match_field_from_error, match_selection_from_error};
 use crate::ui::components::{self as c, ButtonKind, ControlSize};
 use crate::ui::ctx::FieldCtx;
 use crate::ui::icons::Icon;
@@ -91,6 +92,19 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             let message = issue.to_string();
             if message_is_about(&message, id) {
                 widgets::error_line(ui, &message);
+                // A message about a member is fixed on the member.
+                if let Some(Selection::Branch(b)) = match_selection_from_error(&message, ctx.config)
+                    && c::button(
+                        ui,
+                        ButtonKind::Ghost,
+                        ControlSize::Xs,
+                        None,
+                        &format!("Fix on {b}"),
+                    )
+                    .clicked()
+                {
+                    store.jump_to_issue(&message);
+                }
             }
         }
     }
@@ -357,6 +371,36 @@ pub fn branch_section(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, branch: &s
                     crate::state::format::format_sig(ratio, 4)
                 ),
             );
+            // The member's own validation messages, each with a way to its field.
+            let prefix = format!("Pump {branch} on shaft ");
+            let messages: Vec<String> = resolve_network_parameters_typed(ctx.config)
+                .map(|r| validate_shafts(&r.config))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|i| i.to_string())
+                .filter(|m| m.starts_with(&prefix))
+                .collect();
+            for (n, message) in messages.iter().enumerate() {
+                widgets::error_line(ui, message);
+                let field =
+                    match_field_from_error(message, ctx.config, &Selection::Branch(branch.into()));
+                if let Some(path) = field
+                    && ui
+                        .push_id(n, |ui| {
+                            c::button(
+                                ui,
+                                ButtonKind::Ghost,
+                                ControlSize::Xs,
+                                None,
+                                "Enter locked-rotor values",
+                            )
+                        })
+                        .inner
+                        .clicked()
+                {
+                    store.request_field_focus(path);
+                }
+            }
         }
         None => {
             if let BranchComponent::Pump {
@@ -366,12 +410,13 @@ pub fn branch_section(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, branch: &s
                 ..
             } = &b.component
                 && (rated_speed.is_none()
-                    || (locked_rotor_k.is_none() && locked_rotor_area.is_none()))
+                    || locked_rotor_k.is_none()
+                    || locked_rotor_area.is_none())
             {
                 hint(
                     ui,
-                    "A pump on a shaft needs a rated speed and a locked-rotor resistance: \
-                     linking it fills in the ones it lacks.",
+                    "A pump on a shaft needs a rated speed (linking sets one at the shaft's \
+                     speed) and Locked-rotor K and area, which you enter.",
                 );
             }
             if c::button(

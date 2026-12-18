@@ -389,25 +389,15 @@ impl Store {
 }
 
 /// A pump joining a shaft needs a rated speed (the affinity laws scale its
-/// curve from it) and a locked-rotor resistance (a shaft can stop).  A rated
-/// speed it lacks becomes the shaft's speed (3000 rpm for a shaft at rest),
-/// so the curve holds at the starting speed; a pump with neither
-/// locked-rotor field gets [`DEFAULT_LOCKED_ROTOR_K`] on
-/// [`DEFAULT_LOCKED_ROTOR_AREA`].
+/// curve from it): one it lacks becomes the shaft's speed (3000 rpm for a
+/// shaft at rest), so the curve holds at the starting speed.  Its
+/// locked-rotor fields are left as they are: they have no citable default,
+/// so validation asks for them on the pump.
 fn rate_pump(c: &mut NetworkConfig, branch: &str, shaft_speed: f64) {
-    let Some(b) = c.branches.iter_mut().find(|b| b.id == branch) else {
-        return;
-    };
-    let openflume_core::schema::BranchComponent::Pump {
-        rated_speed,
-        locked_rotor_k,
-        locked_rotor_area,
-        ..
-    } = &mut b.component
-    else {
-        return;
-    };
-    if rated_speed.is_none() {
+    if let Some(b) = c.branches.iter_mut().find(|b| b.id == branch)
+        && let openflume_core::schema::BranchComponent::Pump { rated_speed, .. } = &mut b.component
+        && rated_speed.is_none()
+    {
         let rpm = if shaft_speed > 0.0 {
             shaft_speed
         } else {
@@ -415,18 +405,10 @@ fn rate_pump(c: &mut NetworkConfig, branch: &str, shaft_speed: f64) {
         };
         *rated_speed = Some(Param::Value(rpm));
     }
-    if locked_rotor_k.is_none() && locked_rotor_area.is_none() {
-        *locked_rotor_k = Some(Param::Value(DEFAULT_LOCKED_ROTOR_K));
-        *locked_rotor_area = Some(Param::Value(DEFAULT_LOCKED_ROTOR_AREA));
-    }
 }
 
 /// [`rate_pump`]'s rated speed for a pump joining a shaft at rest \[rpm\].
 pub const DEFAULT_PUMP_RATED_SPEED: f64 = 3000.0;
-/// [`rate_pump`]'s locked-rotor loss coefficient.
-pub const DEFAULT_LOCKED_ROTOR_K: f64 = 10.0;
-/// [`rate_pump`]'s locked-rotor reference area \[m²\] (an 11 mm bore).
-pub const DEFAULT_LOCKED_ROTOR_AREA: f64 = 1e-4;
 
 /// What a port drag released over empty canvas created.
 #[derive(Debug, Clone, PartialEq, Eq)]

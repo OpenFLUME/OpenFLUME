@@ -133,6 +133,9 @@ pub fn show(
         None => heading_for(&sel),
     };
     c::tool_window_header(ui, &title, |_| {});
+    if let Some(path) = store.view.field_focus_request.take() {
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique(widgets::FOCUS_FIELD_KEY), path));
+    }
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {

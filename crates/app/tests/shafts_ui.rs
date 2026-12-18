@@ -23,7 +23,7 @@ use openflume_app::state::sweep::targets::{
     apply_sweep_value, list_sweep_targets, resolve_sweep_target,
 };
 use openflume_app::state::sweep::types::{SweepTarget, SweepValue};
-use openflume_app::state::validation::match_selection_from_error;
+use openflume_app::state::validation::{match_field_from_error, match_selection_from_error};
 use openflume_app::ui::StudioApp;
 use openflume_app::ui::canvas::Hit;
 use openflume_core::schema::{
@@ -409,7 +409,7 @@ fn the_armed_tool_builds_a_shaft_click_by_click() {
 }
 
 #[test]
-fn a_pump_without_a_rated_speed_or_locked_rotor_gets_them_on_a_shaft() {
+fn a_pump_gets_a_rated_speed_but_its_locked_rotor_fields_stay_empty() {
     let mut cfg = machines(false);
     if let BranchComponent::Pump { rated_speed, .. } = &mut cfg.branches[0].component {
         *rated_speed = None;
@@ -426,20 +426,82 @@ fn a_pump_without_a_rated_speed_or_locked_rotor_gets_them_on_a_shaft() {
         unreachable!()
     };
     assert_eq!(rated_speed, &Some(Param::Value(30000.0)));
-    assert_eq!(locked_rotor_k, &Some(Param::Value(10.0)));
-    assert_eq!(locked_rotor_area, &Some(Param::Value(1e-4)));
+    assert_eq!(
+        (locked_rotor_k, locked_rotor_area),
+        (&None, &None),
+        "no invented numbers"
+    );
+    let issues = openflume_core::validate::validate_network(store.config());
+    let message = issues
+        .iter()
+        .find(|m| m.starts_with(&format!("Pump pump on shaft {id} needs lockedRotorK")))
+        .unwrap_or_else(|| panic!("{issues:?}"));
     assert!(
-        openflume_core::validate::validate_network(store.config())
-            .iter()
-            .all(|m| !m.contains(&format!("Shaft {id}"))),
-        "{:?}",
-        openflume_core::validate::validate_network(store.config())
+        message.contains("loss coefficient of the stopped rotor"),
+        "{message}"
+    );
+    assert!(
+        message.contains("vendor data or a four-quadrant test"),
+        "{message}"
+    );
+    assert_eq!(
+        match_selection_from_error(message, store.config()),
+        Some(Selection::Branch("pump".into())),
+        "the issue is on the pump"
+    );
+    assert_eq!(
+        match_field_from_error(message, store.config(), &Selection::Branch("pump".into())),
+        Some("branch 'pump'.lockedRotorK".into())
+    );
+    assert!(store.jump_to_issue(message));
+    assert_eq!(store.selection(), &Selection::Branch("pump".into()));
+    assert_eq!(
+        store.view.field_focus_request.as_deref(),
+        Some("branch 'pump'.lockedRotorK")
+    );
+    assert!(
+        openflume_app::state::shaft_ui::message_is_about(message, &id),
+        "the shaft panel lists it too"
     );
     store.undo();
     let BranchComponent::Pump { rated_speed, .. } = &store.config().branches[0].component else {
         unreachable!()
     };
     assert_eq!(rated_speed, &None, "the same undo step");
+}
+
+#[test]
+fn the_pumps_shaft_section_focuses_its_locked_rotor_field() {
+    let mut h = ready(machines(true));
+    h.state_mut()
+        .store
+        .set_selection(Selection::Branch("pump".into()));
+    h.run_steps(3);
+    assert!(
+        h.query_by_label_contains("Pump pump on shaft s1 needs lockedRotorK")
+            .is_some()
+    );
+    click_label(&mut h, "Enter locked-rotor values");
+    h.run_steps(3);
+    let row = h.get_by_label("Locked-rotor K").rect();
+    let field = h
+        .get_all_by(|n| n.role() == egui::accesskit::Role::TextInput)
+        .find(|n| {
+            n.rect().left() > row.right() - 1.0
+                && (n.rect().center().y - row.center().y).abs() < 4.0
+        })
+        .expect("the Locked-rotor K field");
+    assert!(field.is_focused(), "the field has focus");
+    h.event(egui::Event::Text("12".into()));
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    let BranchComponent::Pump { locked_rotor_k, .. } =
+        &h.state().store.config().branches[0].component
+    else {
+        unreachable!()
+    };
+    assert_eq!(locked_rotor_k, &Some(Param::Value(12.0)));
 }
 
 #[test]

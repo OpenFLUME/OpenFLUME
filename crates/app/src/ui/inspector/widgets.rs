@@ -280,6 +280,10 @@ struct FormulaState {
     selected: usize,
 }
 
+/// Temp-data key of the parameter path [`param_field`] focuses and scrolls
+/// to once (from [`Store::request_field_focus`](crate::state::store::Store)).
+pub const FOCUS_FIELD_KEY: &str = "inspector-focus-field";
+
 /// A numeric parameter that may be bound to a formula.
 ///
 /// * literal text → converted from the display unit to SI;
@@ -431,6 +435,12 @@ pub fn param_field(
                 field = field.unit(&symbol);
             }
             let resp = field.show(ui, &mut buf);
+            let wanted: Option<String> = ui.data(|d| d.get_temp(Id::unique(FOCUS_FIELD_KEY)));
+            if wanted.as_deref() == Some(path) {
+                ui.data_mut(|d| d.remove::<String>(Id::unique(FOCUS_FIELD_KEY)));
+                resp.request_focus();
+                resp.scroll_to_me(Some(egui::Align::Center));
+            }
             if resp.has_focus() && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Space)) {
                 state.selected = 0;
             }

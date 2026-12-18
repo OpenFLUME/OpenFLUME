@@ -105,7 +105,7 @@ pub fn validate_shafts(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
                     }
                     if locked_rotor_k.is_none() || locked_rotor_area.is_none() {
                         out.push(issue(format!(
-                            "Shaft {id} member {b} is a pump without lockedRotorK and lockedRotorArea; a shaft can stop, and a stopped pump is a flow resistance"
+                            "Pump {b} on shaft {id} needs lockedRotorK and lockedRotorArea, because a shaft can stop: the loss coefficient of the stopped rotor and the flow area it is referenced to, from vendor data or a four-quadrant test"
                         )));
                     }
                 }

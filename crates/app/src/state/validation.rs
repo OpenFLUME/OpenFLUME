@@ -169,6 +169,25 @@ pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Opti
     best.map(|(_, sel)| sel)
 }
 
+/// The inspector field a validation message names on the element
+/// `match_selection_from_error` picked, as its parameter path
+/// (`branch 'p1'.lockedRotorK`): the earliest field key in the message.
+pub fn match_field_from_error(
+    message: &str,
+    config: &NetworkConfig,
+    sel: &Selection,
+) -> Option<String> {
+    let Selection::Branch(id) = sel else {
+        return None;
+    };
+    let branch = config.branches.iter().find(|b| b.id == *id)?;
+    super::fields::branch_fields(branch.component.type_name())
+        .iter()
+        .filter_map(|d| find_word(message, d.key).map(|i| (i, d.key)))
+        .min_by_key(|(i, _)| *i)
+        .map(|(_, key)| format!("branch '{id}'.{key}"))
+}
+
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }

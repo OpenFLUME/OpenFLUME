@@ -3399,10 +3399,12 @@ exist.
 
 Dropping **Shaft** on a machine links that machine the same way. A new shaft
 starts at the first stated machine speed (0 rpm when none states one) with an
-inertia of 0.01 kg·m². A shaft pump needs a rated speed and a locked-rotor
-resistance, so a pump with no `ratedSpeed` gets the shaft's speed (3000 rpm
-for a shaft at rest) and one with neither locked-rotor field gets
-`lockedRotorK` 10 on `lockedRotorArea` 1e-4 m². Pipes, valves and machines already on a shaft are refused with a red
+inertia of 0.01 kg·m². A pump with no `ratedSpeed` gets the shaft's speed as
+its rated speed (3000 rpm for a shaft at rest). Its **Locked-rotor K** and
+**Locked-rotor area** have no default: until you enter them (from vendor data
+or a four-quadrant test), the pump is flagged and its **Shaft** section offers
+**Enter locked-rotor values**, which focuses the field. Clicking the issue in
+the issues list does the same. Pipes, valves and machines already on a shaft are refused with a red
 banner.
 
 The canvas draws a shaft as a round badge with a dashed spoke to each member's
