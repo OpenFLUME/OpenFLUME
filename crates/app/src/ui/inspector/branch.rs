@@ -396,21 +396,15 @@ fn heat_exchanger_extras(
     segments: Option<u32>,
 ) {
     let mut options: Vec<(String, String)> = vec![(String::new(), "Select a branch".into())];
-    options.extend(
-        ctx.config
-            .branches
-            .iter()
-            .filter(|b| b.id != id)
-            .map(|b| {
-                let name = b
-                    .label
-                    .as_deref()
-                    .filter(|l| !l.is_empty() && *l != b.id)
-                    .map(|l| format!("{} — {l}", b.id))
-                    .unwrap_or_else(|| b.id.to_string());
-                (b.id.to_string(), name)
-            }),
-    );
+    options.extend(ctx.config.branches.iter().filter(|b| b.id != id).map(|b| {
+        let name = b
+            .label
+            .as_deref()
+            .filter(|l| !l.is_empty() && *l != b.id)
+            .map(|l| format!("{} — {l}", b.id))
+            .unwrap_or_else(|| b.id.to_string());
+        (b.id.to_string(), name)
+    }));
     let refs: Vec<(String, &str)> = options
         .iter()
         .map(|(v, l)| (v.clone(), l.as_str()))

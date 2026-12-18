@@ -13,8 +13,8 @@ use super::heated_pipe::MiropolskiiPipeH;
 use super::{
     AreaChange, Bend, BranchComponent, CapillaryChannel, CavitatingVenturi, CheckValve,
     CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatExchanger,
-    HeatExchangerSpec, HeatedPipe, Orifice,
-    Pipe, Pump, RectChannel, Regulator, ReliefValve, UserDefinedComponent, Valve,
+    HeatExchangerSpec, HeatedPipe, Orifice, Pipe, Pump, RectChannel, Regulator, ReliefValve,
+    UserDefinedComponent, Valve,
 };
 use crate::closure_params::ResolvedClosureParams;
 use crate::schema::{self, Extrapolate, OptParamExt};

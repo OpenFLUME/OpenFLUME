@@ -53,8 +53,8 @@ use std::any::Any;
 
 use super::{BranchComponent, ComponentResult, DropContext, FlowResistance};
 use crate::dual::Dual;
-use crate::math::DetMath;
 use crate::fluids::{FluidError, FluidModel, FluidModelExt, FluidResult};
+use crate::math::DetMath;
 use crate::scalar::Scalar;
 use crate::schema::{BranchId, HeatExchangerArrangement};
 
@@ -96,7 +96,11 @@ impl EpsNtuRelation {
     /// against its design direction) and `this_is_min` (this stream has
     /// `C_min`).
     #[must_use]
-    pub fn resolve(arrangement: HeatExchangerArrangement, flipped: bool, this_is_min: bool) -> Self {
+    pub fn resolve(
+        arrangement: HeatExchangerArrangement,
+        flipped: bool,
+        this_is_min: bool,
+    ) -> Self {
         use HeatExchangerArrangement as A;
         match arrangement {
             A::Counterflow if flipped => EpsNtuRelation::ParallelFlow,

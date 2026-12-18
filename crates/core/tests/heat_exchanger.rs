@@ -180,7 +180,10 @@ fn effectiveness_dual_derivatives_match_central_differences() {
                 let fd_cr = (effectiveness(relation, ntu, cr + hc)
                     - effectiveness(relation, ntu, cr - hc))
                     / (2.0 * hc);
-                assert!(rel(d_ntu, fd_ntu) < 1e-7, "{relation:?} dNTU {d_ntu} {fd_ntu}");
+                assert!(
+                    rel(d_ntu, fd_ntu) < 1e-7,
+                    "{relation:?} dNTU {d_ntu} {fd_ntu}"
+                );
                 assert!(
                     (d_cr - fd_cr).abs() < 1e-7 * fd_cr.abs().max(1e-3),
                     "{relation:?} dCr {d_cr} {fd_cr}"
@@ -315,7 +318,10 @@ fn gfssp_example_5_with_the_element_matches_eps_ntu_and_the_reference() {
     assert!(res.converged);
     let (th, tc) = outlets(&res);
     let hx = &res.heat_exchangers.as_ref().unwrap()["hx"];
-    let cp = res.nodes["h1"].properties.specific_heat.unwrap_or(hx.duty / 0.4014 / (310.93 - th));
+    let cp = res.nodes["h1"]
+        .properties
+        .specific_heat
+        .unwrap_or(hx.duty / 0.4014 / (310.93 - th));
     let (ch, cc) = (0.4014 * cp, 2.454 * cp);
     let (cmin, cr) = (ch.min(cc), ch.min(cc) / ch.max(cc));
     let ntu = 2094.0 / cmin;
@@ -334,7 +340,9 @@ fn gfssp_example_5_with_the_element_matches_eps_ntu_and_the_reference() {
     assert!((tc - 290.94).abs() < 0.3, "published cold outlet");
 
     // The shipped hand-built model (12 segments, wall nodes, conductors).
-    let r = steady(&support::models::example("water-water-counterflow-heat-exchanger"));
+    let r = steady(&support::models::example(
+        "water-water-counterflow-heat-exchanger",
+    ));
     let (th_hand, tc_hand) = (r.nodes["h12"].temperature, r.nodes["c1"].temperature);
     println!("GFSSP Ex.5 hand-built N=12: Th_out={th_hand:.3} K Tc_out={tc_hand:.3} K");
     assert!((th - th_hand).abs() < 0.5 && (tc - tc_hand).abs() < 0.5);
@@ -364,12 +372,22 @@ fn hand_built(n: usize, ua: f64) -> NetworkConfig {
     }
     branches.push(fs(s("hb0"), s("h_in"), s("h1"), 0.4014));
     for i in 1..n {
-        branches.push(fs(format!("hb{i}"), format!("h{i}"), format!("h{}", i + 1), 0.4014));
+        branches.push(fs(
+            format!("hb{i}"),
+            format!("h{i}"),
+            format!("h{}", i + 1),
+            0.4014,
+        ));
     }
     branches.push(fs(format!("hb{n}"), format!("h{n}"), s("h_out"), 0.4014));
     branches.push(fs(s("cb0"), s("c_in"), format!("c{n}"), 2.454));
     for i in (2..=n).rev() {
-        branches.push(fs(format!("cb{}", n - i + 1), format!("c{i}"), format!("c{}", i - 1), 2.454));
+        branches.push(fs(
+            format!("cb{}", n - i + 1),
+            format!("c{i}"),
+            format!("c{}", i - 1),
+            2.454,
+        ));
     }
     branches.push(fs(format!("cb{n}"), s("c1"), s("c_out"), 2.454));
     cfg(json!({
@@ -400,7 +418,10 @@ fn high_ntu_exchanger_converges_where_the_segregated_wall_model_does_not() {
     let hx = &res.heat_exchangers.as_ref().unwrap()["hx"];
     let cmin = hx.duty / hx.effectiveness / (310.93 - 288.71);
     let eps = textbook(EpsNtuRelation::Counterflow, ua / cmin, hx.capacity_ratio);
-    println!("element UA={ua}: NTU={:.1} eps={:.15}", hx.ntu, hx.effectiveness);
+    println!(
+        "element UA={ua}: NTU={:.1} eps={:.15}",
+        hx.ntu, hx.effectiveness
+    );
     assert!(rel(hx.effectiveness, eps) < 1e-12);
     assert!(res.energy_closure.as_ref().unwrap().global_relative.abs() < 1e-12);
     // At ε → 1 the hot stream leaves at the cold inlet temperature.
@@ -425,8 +446,16 @@ fn every_arrangement_solves_to_its_closed_form_and_reverse_flow_swaps_counter_an
         ("parallelFlow", false, EpsNtuRelation::ParallelFlow),
         ("crossflowUnmixed", false, EpsNtuRelation::CrossflowUnmixed),
         // This (hot) stream has C_min.
-        ("crossflowThisMixed", false, EpsNtuRelation::CrossflowCminMixed),
-        ("crossflowOtherMixed", false, EpsNtuRelation::CrossflowCmaxMixed),
+        (
+            "crossflowThisMixed",
+            false,
+            EpsNtuRelation::CrossflowCminMixed,
+        ),
+        (
+            "crossflowOtherMixed",
+            false,
+            EpsNtuRelation::CrossflowCmaxMixed,
+        ),
         ("counterflow", true, EpsNtuRelation::ParallelFlow),
         ("parallelFlow", true, EpsNtuRelation::Counterflow),
     ] {
@@ -449,7 +478,10 @@ fn every_arrangement_solves_to_its_closed_form_and_reverse_flow_swaps_counter_an
         }
         let q = ch * (th - res.nodes["h2"].temperature);
         let want = textbook(relation, ua / cmin, cr) * cmin * (th - tc);
-        assert!(rel(q, want) < 1e-10, "{arr} reversed={rev_cold}: {q} vs {want}");
+        assert!(
+            rel(q, want) < 1e-10,
+            "{arr} reversed={rev_cold}: {q} vs {want}"
+        );
         let hx = &res.heat_exchangers.as_ref().unwrap()["hx"];
         assert!(rel(hx.duty, want) < 1e-10);
     }
@@ -485,7 +517,11 @@ fn segmented_mode_reproduces_the_closed_form_for_constant_cp() {
             )));
             let want = lumped.heat_exchangers.as_ref().unwrap()["hx"].duty;
             let eps = textbook(relation, hx.ntu, hx.capacity_ratio);
-            assert!(rel(hx.duty, want) < 1e-12, "{arr} N={n}: {} vs {want}", hx.duty);
+            assert!(
+                rel(hx.duty, want) < 1e-12,
+                "{arr} N={n}: {} vs {want}",
+                hx.duty
+            );
             assert!(rel(hx.effectiveness, eps) < 1e-12);
         }
     }
@@ -559,7 +595,8 @@ fn segmented_mode_converges_in_n_for_a_boiling_ln2_stream() {
 /// nitrogen, where c_p varies along the stream.
 #[test]
 fn coupled_energy_jacobian_matches_finite_differences() {
-    let fluid = json!({"model": "incompressible", "params": {"rho": 1000, "mu": 0.001, "cp": 4180}});
+    let fluid =
+        json!({"model": "incompressible", "params": {"rho": 1000, "mu": 0.001, "cp": 4180}});
     let mut cases: Vec<(String, NetworkConfig)> = Vec::new();
     for arr in HeatExchangerArrangement::ALL {
         cases.push((
@@ -643,7 +680,11 @@ fn validation_rejects_bad_pairings_and_parameters() {
         3e5,
         false,
     );
-    assert!(messages(base.clone()).is_empty(), "{:?}", messages(base.clone()));
+    assert!(
+        messages(base.clone()).is_empty(),
+        "{:?}",
+        messages(base.clone())
+    );
 
     let with = |f: &dyn Fn(&mut Value)| {
         let mut v = base.clone();
@@ -652,7 +693,10 @@ fn validation_rejects_bad_pairings_and_parameters() {
     };
     let has = |m: &[String], s: &str| m.iter().any(|x| x.contains(s));
     let m = with(&|v| v["branches"][1]["component"]["otherBranch"] = json!("nope"));
-    assert!(has(&m, "Heat exchanger hx otherBranch nope is not a branch"), "{m:?}");
+    assert!(
+        has(&m, "Heat exchanger hx otherBranch nope is not a branch"),
+        "{m:?}"
+    );
     let m = with(&|v| v["branches"][1]["component"]["otherBranch"] = json!("hx"));
     assert!(has(&m, "otherBranch must name a different branch"));
     let m = with(&|v| v["branches"][1]["component"]["segments"] = json!(10));

@@ -11,14 +11,14 @@ use indexmap::IndexMap;
 
 use super::types::{
     ConductorEntry, ConductorKind, MomentumClosure, SolverBranch, SolverContext, SolverError,
-    SolverHeatExchanger, SolverJunctionEntry, SolverNode, SolverResult, SolverSolidNode,
-    StepState, TempRef,
+    SolverHeatExchanger, SolverJunctionEntry, SolverNode, SolverResult, SolverSolidNode, StepState,
+    TempRef,
 };
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
 use crate::combustion::model::create_combustion_model;
-use crate::components::{HeatExchanger, SharedFluid};
 use crate::components::factory::build_branch_components;
+use crate::components::{HeatExchanger, SharedFluid};
 use crate::correlations::{
     CorrelationBranch, CorrelationConductor, CorrelationCtx, CorrelationNodeKind,
     CustomExpressionCache, DarrHartwigSharedState, TtWfSharedState, TtWfWall,
