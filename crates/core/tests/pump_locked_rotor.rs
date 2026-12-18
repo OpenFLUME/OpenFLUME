@@ -335,10 +335,9 @@ fn a_controller_that_can_stop_an_unlocked_pump_is_a_warning_not_an_error() {
 }
 
 #[test]
-fn among_the_shipped_examples_only_the_speed_ramp_can_stop_an_unlocked_pump() {
-    // electric-pump-feed-speed-ramp clamps its register controller to
-    // [0, 30000] rpm; its ramp never goes below 3000 rpm, but the rule does
-    // not bound the register, so the warning is genuine.
+fn no_shipped_example_can_stop_an_unlocked_pump() {
+    // electric-pump-feed-speed-ramp clamps its controller to [3000, 30000]
+    // rpm, the range of its ramp.
     use openflume_core::validate::controllers::controller_warnings;
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut hits = Vec::new();
@@ -352,5 +351,5 @@ fn among_the_shipped_examples_only_the_speed_ramp_can_stop_an_unlocked_pump() {
             hits.push(path.file_stem().unwrap().to_string_lossy().to_string());
         }
     }
-    assert_eq!(hits, ["electric-pump-feed-speed-ramp"]);
+    assert!(hits.is_empty(), "{hits:?}");
 }

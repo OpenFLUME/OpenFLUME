@@ -1865,8 +1865,8 @@ a warning, not an error: a `pumpSpeed` controller on a pump without the two
 fields warns unless its `limits.min` is above 0, because nothing else bounds
 a register or PID output away from zero. The warning appears in the
 readiness checklist ("Check stopped pumps") and as a `warning:` line of the
-CLI. The shipped `electric-pump-feed-speed-ramp` example raises it: its
-limits are [0, 30 000] rpm, although its ramp never goes below 3000 rpm. Both fields
+CLI. No shipped example raises it; `electric-pump-feed-speed-ramp` clamps
+its controller to [3000, 30 000] rpm, the range of its ramp. Both fields
 are formula-bindable and need `ratedSpeed`. The tests check the closed form
 at $N = 0$ in both directions, continuity of value and slope across the
 blend, a shaft coast-down to rest that ends on the series flow of the
