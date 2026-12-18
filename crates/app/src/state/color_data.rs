@@ -31,7 +31,14 @@ pub type ColorBy = Option<ChannelField>;
 /// Transient-only quantities are included: a steady result simply has no values
 /// for them and the diagram greys out.
 pub fn color_by_options() -> Vec<ChannelFieldInfo> {
+    // Interfaces are drawn as ties without a colour of their own.
     list_channel_fields()
+        .into_iter()
+        .filter_map(|mut info| {
+            info.entities.retain(|e| *e != ChannelEntity::Interface);
+            (!info.entities.is_empty()).then_some(info)
+        })
+        .collect()
 }
 
 /// Options grouped under the element kind that carries each quantity; a field
@@ -172,6 +179,7 @@ impl ColorData {
             ChannelEntity::Branch => self.branch_values.get(id),
             ChannelEntity::SolidNode => self.solid_values.get(id),
             ChannelEntity::Conductor => self.conductor_values.get(id),
+            ChannelEntity::Interface => None,
         }
         .copied()
     }

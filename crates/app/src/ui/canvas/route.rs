@@ -264,6 +264,7 @@ fn kind_rank(kind: &EdgeKind) -> u8 {
             "convection" => 2,
             _ => 3,
         },
+        EdgeKind::Interface(_) => 4,
     }
 }
 

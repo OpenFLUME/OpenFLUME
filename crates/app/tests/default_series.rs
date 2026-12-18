@@ -45,7 +45,7 @@ fn labels(c: &NetworkConfig, ids: &[openflume_app::state::channels::ChannelId]) 
                     .iter()
                     .find(|b| b.id == ch.id)
                     .and_then(|b| b.label.clone()),
-                ChannelEntity::Conductor => None,
+                ChannelEntity::Conductor | ChannelEntity::Interface => None,
             };
             label.unwrap_or_else(|| ch.id.clone())
         })
@@ -221,4 +221,37 @@ fn the_thruster_anchors_are_distinct_places() {
             "{q:?}: one chamber line, not three: {names:?}"
         );
     }
+}
+
+#[test]
+fn piston_tank_lists_the_interface_channels() {
+    use openflume_app::state::channels::{
+        ChannelData, ChannelField, list_channels, resolve_channel,
+    };
+    let (c, r) = solve("piston-tank-blowdown");
+    let chans = list_channels(&c, Some(&r));
+    let piston: Vec<_> = chans
+        .iter()
+        .filter(|d| d.channel.entity == ChannelEntity::Interface)
+        .collect();
+    let fields: Vec<_> = piston.iter().map(|d| d.channel.field).collect();
+    assert_eq!(
+        fields,
+        [
+            ChannelField::Position,
+            ChannelField::Velocity,
+            ChannelField::VolumeFrom,
+            ChannelField::VolumeTo,
+            ChannelField::InterfaceForce,
+            ChannelField::StopForce,
+            ChannelField::BottomedOut,
+        ]
+    );
+    assert_eq!(piston[0].label, "Free piston, 80 mm bore · Position");
+    let Some(ChannelData::Series { values, .. }) = resolve_channel(Some(&r), &piston[6].channel)
+    else {
+        panic!("bottomedOut is a series");
+    };
+    assert_eq!(values.first(), Some(&0.0));
+    assert_eq!(values.last(), Some(&1.0));
 }

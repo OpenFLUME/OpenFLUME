@@ -178,6 +178,44 @@ pub fn draw_branch(
 
 /// Draw a conductor's dashed run along `path` with its kind's mark at the
 /// curve's middle, turned to its tangent.
+/// A moving-boundary interface: a dotted tie between the two chambers with
+/// the boundary across its middle (a bar for a piston or diaphragm, a
+/// zig-zag for a bellows).
+pub fn draw_interface(
+    painter: &Painter,
+    path: EdgePath,
+    kind: &str,
+    zoom: f32,
+    tint: Option<Color32>,
+) {
+    let color = tint.unwrap_or(theme::EDGE_BRANCH);
+    painter.extend(Shape::dashed_line(
+        path.pts,
+        theme::stroke(1.4, color),
+        2.0,
+        3.0,
+    ));
+    let (mid, dir) = (path.mid, path.dir);
+    let n = vec2(-dir.y, dir.x);
+    let s = 7.0 * zoom;
+    match kind {
+        "bellows" => {
+            let pts: Vec<Pos2> = (0..=6)
+                .map(|i| {
+                    let t = i as f32 / 6.0 - 0.5;
+                    let side = if i % 2 == 0 { -0.35 } else { 0.35 };
+                    mid + n * (t * s * 2.0) + dir * (side * s)
+                })
+                .collect();
+            painter.add(Shape::line(pts, theme::stroke(1.8, color)));
+        }
+        _ => {
+            let w = if kind == "piston" { 2.6 } else { 1.6 };
+            painter.line_segment([mid - n * s, mid + n * s], theme::stroke(w, color));
+        }
+    }
+}
+
 pub fn draw_conductor(
     painter: &Painter,
     path: EdgePath,

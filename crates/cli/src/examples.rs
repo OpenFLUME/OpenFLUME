@@ -87,6 +87,14 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../examples/phase-change-battery-buffer.fn"),
     ),
     (
+        "water-hammer-accumulator.fn",
+        include_str!("../../../examples/water-hammer-accumulator.fn"),
+    ),
+    (
+        "piston-tank-blowdown.fn",
+        include_str!("../../../examples/piston-tank-blowdown.fn"),
+    ),
+    (
         "water-water-counterflow-heat-exchanger.fn",
         include_str!("../../../examples/water-water-counterflow-heat-exchanger.fn"),
     ),

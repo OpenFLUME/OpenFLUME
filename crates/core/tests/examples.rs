@@ -20,7 +20,7 @@ fn close(a: f64, e: f64, digits: i32) -> bool {
     (a - e).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
-const ALL: [&str; 20] = [
+const ALL: [&str; 22] = [
     "sanity-orifice-hand-calc",
     "three-pipe-junction",
     "tank-blowdown",
@@ -41,6 +41,8 @@ const ALL: [&str; 20] = [
     "heat-pipe-cold-plate",
     "thermoelectric-detector-cooler",
     "phase-change-battery-buffer",
+    "water-hammer-accumulator",
+    "piston-tank-blowdown",
 ];
 
 fn arr<'a>(v: &'a Value, k: &str) -> &'a Vec<Value> {
@@ -646,4 +648,76 @@ fn phase_change_battery_buffer_melts_each_pulse_and_clips_the_peak() {
         - f[last].iter().copied().fold(f64::INFINITY, f64::min);
     assert!(swing > 0.2 && swing < 1.0, "{swing}");
     assert!(solids["packBare"].melt_fraction.is_none());
+}
+
+fn series_max(v: &[f64]) -> f64 {
+    v.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+}
+
+#[test]
+fn water_hammer_accumulator_halves_the_surge() {
+    let base = example("water-hammer-accumulator");
+    let with = transient_converges("water-hammer-accumulator");
+    let spec = base
+        .variants
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|v| v.id == "noAccumulator");
+    let bare = openflume_core::variants::apply_variant(&base, spec).unwrap();
+    assert!(bare.interfaces.as_ref().is_none_or(Vec::is_empty));
+    let without = transient(&bare);
+    assert!(without.converged);
+    let p0 = with.nodes["n10"].pressure[0];
+    let rise_with = series_max(&with.nodes["n10"].pressure) - p0;
+    let rise_without = series_max(&without.nodes["n10"].pressure) - p0;
+    // Joukowsky ρ·a·Δv with a = 1/√(ρ·C/V) from the node compliance.
+    let a = 1.0 / (998.0_f64 * (1.0 / 2.2e9 + 0.025 / (2.0e11 * 0.0034))).sqrt();
+    let v0 = with.branches["valve"].mdot[0] / 998.0 / (std::f64::consts::PI * 0.025 * 0.025 / 4.0);
+    let joukowsky = 998.0 * a * v0;
+    assert!(
+        (rise_without / joukowsky - 1.0).abs() < 0.1,
+        "{rise_without} vs {joukowsky}"
+    );
+    assert!(
+        rise_with < 0.5 * rise_without,
+        "{rise_with} vs {rise_without}"
+    );
+    let acc = &with.interfaces.as_ref().unwrap()["acc"];
+    assert!(!acc.bottomed_out.iter().any(|b| *b));
+    // Total volume is conserved: the diaphragm moves volume between the two.
+    let v_gas0 = acc.volume_to[0];
+    for (k, x) in acc.position.iter().enumerate() {
+        assert!((acc.volume_to[k] - (v_gas0 - 0.01 * x)).abs() < 1e-15);
+    }
+}
+
+#[test]
+fn piston_tank_blowdown_expands_adiabatically_and_bottoms_out() {
+    let res = transient_converges("piston-tank-blowdown");
+    let pis = &res.interfaces.as_ref().unwrap()["piston"];
+    let gas = &res.nodes["ullage"];
+    let hit = pis
+        .bottomed_out
+        .iter()
+        .position(|b| *b)
+        .expect("piston reaches its stop");
+    assert!((pis.position[hit] - 0.39).abs() < 1e-12);
+    assert!(pis.bottomed_out[hit..].iter().all(|b| *b));
+    // Before the stop: P·V^γ and T·V^(γ−1) of the ullage stay at their
+    // initial values (adiabatic, the piston friction work goes to neither).
+    let v0 = pis.volume_from[0];
+    for k in (0..hit).step_by(50) {
+        let r = pis.volume_from[k] / v0;
+        let pv = gas.pressure[k] * r.dpowf(1.4) / gas.pressure[0];
+        let tv = gas.temperature[k] * r.dpowf(0.4) / gas.temperature[0];
+        assert!(
+            (pv - 1.0).abs() < 2e-3 && (tv - 1.0).abs() < 2e-3,
+            "{k}: {pv} {tv}"
+        );
+    }
+    // After the stop the propellant side vents to the catch tank.
+    let last = res.times.len() - 1;
+    assert!((res.nodes["propellant"].pressure[last] - 1e5).abs() < 1e3);
+    assert!(res.branches["injector"].mdot[last].abs() < 1e-3);
 }

@@ -4,7 +4,7 @@ use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::hash::Hash;
 
-use openflume_core::schema::{BranchId, ConductorId};
+use openflume_core::schema::{BranchId, ConductorId, InterfaceId};
 
 /// First free `<prefix><n>` (n from 1), of the same id type as `existing`
 /// (a `NodeId` among node ids, a `String` for notes and groups).
@@ -144,14 +144,15 @@ fn base36(mut n: u64) -> String {
     digits.iter().rev().collect()
 }
 
-/// One connection on the canvas: a fluid branch or a thermal conductor.
-/// Branch and conductor ids are separate namespaces (a branch and a
-/// conductor may share an id), so a key for either carries its kind.
-/// Ordered by id text first, then branches before conductors.
+/// One connection on the canvas: a fluid branch, a thermal conductor or a
+/// moving-boundary interface.  The three id namespaces are separate (a
+/// branch and a conductor may share an id), so a key carries its kind.
+/// Ordered by id text first, then branches, conductors, interfaces.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum EdgeId {
     Branch(BranchId),
     Conductor(ConductorId),
+    Interface(InterfaceId),
 }
 
 impl EdgeId {
@@ -159,11 +160,20 @@ impl EdgeId {
         match self {
             EdgeId::Branch(id) => id.as_str(),
             EdgeId::Conductor(id) => id.as_str(),
+            EdgeId::Interface(id) => id.as_str(),
         }
     }
 
     pub fn is_conductor(&self) -> bool {
         matches!(self, EdgeId::Conductor(_))
+    }
+
+    fn rank(&self) -> u8 {
+        match self {
+            EdgeId::Branch(_) => 0,
+            EdgeId::Conductor(_) => 1,
+            EdgeId::Interface(_) => 2,
+        }
     }
 }
 
@@ -171,7 +181,7 @@ impl Ord for EdgeId {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.as_str()
             .cmp(other.as_str())
-            .then_with(|| self.is_conductor().cmp(&other.is_conductor()))
+            .then_with(|| self.rank().cmp(&other.rank()))
     }
 }
 

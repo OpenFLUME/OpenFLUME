@@ -127,6 +127,20 @@
       "file": "phase-change-battery-buffer.fn"
     },
     {
+      "slug": "water-hammer-accumulator",
+      "name": "Water hammer accumulator",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "water-hammer-accumulator.fn"
+    },
+    {
+      "slug": "piston-tank-blowdown",
+      "name": "Piston tank blowdown",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "piston-tank-blowdown.fn"
+    },
+    {
       "slug": "water-water-counterflow-heat-exchanger",
       "name": "Water-water counterflow heat exchanger",
       "group": "Benchmarks",

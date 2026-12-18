@@ -38,13 +38,15 @@ pub enum ChannelEntity {
     Branch,
     SolidNode,
     Conductor,
+    Interface,
 }
 
-pub const ENTITY_KINDS: [ChannelEntity; 4] = [
+pub const ENTITY_KINDS: [ChannelEntity; 5] = [
     ChannelEntity::Node,
     ChannelEntity::Branch,
     ChannelEntity::SolidNode,
     ChannelEntity::Conductor,
+    ChannelEntity::Interface,
 ];
 
 impl ChannelEntity {
@@ -54,6 +56,7 @@ impl ChannelEntity {
             ChannelEntity::Branch => "branch",
             ChannelEntity::SolidNode => "solidNode",
             ChannelEntity::Conductor => "conductor",
+            ChannelEntity::Interface => "interface",
         }
     }
 
@@ -68,6 +71,7 @@ impl ChannelEntity {
             ChannelEntity::Branch => ChannelField::Mdot,
             ChannelEntity::SolidNode => ChannelField::Temperature,
             ChannelEntity::Conductor => ChannelField::HeatRate,
+            ChannelEntity::Interface => ChannelField::Position,
         }
     }
 
@@ -78,6 +82,7 @@ impl ChannelEntity {
             ChannelEntity::Branch => "Branches",
             ChannelEntity::SolidNode => "Solid nodes",
             ChannelEntity::Conductor => "Conductors",
+            ChannelEntity::Interface => "Interfaces",
         }
     }
 
@@ -87,6 +92,8 @@ impl ChannelEntity {
             ChannelEntity::Branch => Selection::Branch(id.into()),
             ChannelEntity::SolidNode => Selection::SolidNode(id.into()),
             ChannelEntity::Conductor => Selection::Conductor(id.into()),
+            // Interfaces are not selectable on the canvas.
+            ChannelEntity::Interface => Selection::None,
         }
     }
 }
@@ -136,6 +143,13 @@ pub enum ChannelField {
     HeatRejected,
     ElectricPower,
     Cop,
+    // moving-boundary interfaces
+    Position,
+    VolumeFrom,
+    VolumeTo,
+    InterfaceForce,
+    StopForce,
+    BottomedOut,
 }
 
 impl ChannelField {
@@ -180,6 +194,12 @@ impl ChannelField {
             HeatRejected => "heatRejected",
             ElectricPower => "power",
             Cop => "cop",
+            Position => "position",
+            VolumeFrom => "volumeFrom",
+            VolumeTo => "volumeTo",
+            InterfaceForce => "force",
+            StopForce => "stopForce",
+            BottomedOut => "bottomedOut",
         }
     }
 
@@ -190,7 +210,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 37] = [
+const ALL_FIELDS: [ChannelField; 43] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -228,6 +248,12 @@ const ALL_FIELDS: [ChannelField; 37] = [
     F::HeatRejected,
     F::ElectricPower,
     F::Cop,
+    F::Position,
+    F::VolumeFrom,
+    F::VolumeTo,
+    F::InterfaceForce,
+    F::StopForce,
+    F::BottomedOut,
 ];
 
 /// Which result mode(s) can carry the channel.
@@ -385,6 +411,26 @@ const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 11] = [
     (F::Cop, meta("COP", Q::Dimensionless, Both, true)),
 ];
 
+// No force quantity in the unit system: SI newtons.
+const INTERFACE_FIELDS: [(ChannelField, FieldMeta); 7] = [
+    (F::Position, meta("Position", Q::Length, Both, true)),
+    (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
+    (F::VolumeFrom, meta("Volume (from)", Q::Volume, Both, false)),
+    (F::VolumeTo, meta("Volume (to)", Q::Volume, Both, false)),
+    (
+        F::InterfaceForce,
+        meta("Pressure force (N)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::StopForce,
+        meta("Stop force (N)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::BottomedOut,
+        meta("Bottomed out (0/1)", Q::Dimensionless, Both, false),
+    ),
+];
+
 /// The declared fields of an entity, in canonical order.
 pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMeta)] {
     match entity {
@@ -392,6 +438,7 @@ pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMet
         ChannelEntity::Branch => &BRANCH_FIELDS,
         ChannelEntity::SolidNode => &SOLID_FIELDS,
         ChannelEntity::Conductor => &CONDUCTOR_FIELDS,
+        ChannelEntity::Interface => &INTERFACE_FIELDS,
     }
 }
 
@@ -660,6 +707,19 @@ fn steady_source(
                 _ => None,
             }
         }
+        ChannelEntity::Interface => {
+            let i = r.interfaces.as_ref()?.get(id)?;
+            match field {
+                F::Position => Some(i.position),
+                F::Velocity => Some(i.velocity),
+                F::VolumeFrom => i.volume_from,
+                F::VolumeTo => i.volume_to,
+                F::InterfaceForce => Some(i.force),
+                F::StopForce => Some(i.stop_force),
+                F::BottomedOut => Some(if i.bottomed_out { 1.0 } else { 0.0 }),
+                _ => None,
+            }
+        }
     }
 }
 
@@ -789,6 +849,30 @@ fn transient_source<'a>(
                 _ => None,
             }
         }
+        ChannelEntity::Interface => {
+            let i = r.interfaces.as_ref()?.get(id)?;
+            // A boundary node's volume is NaN throughout: not a channel.
+            let volume = |v: &'a Vec<f64>| {
+                v.iter()
+                    .any(|x| x.is_finite())
+                    .then_some(Cow::Borrowed(v.as_slice()))
+            };
+            match field {
+                F::Position => Some(Cow::Borrowed(i.position.as_slice())),
+                F::Velocity => Some(Cow::Borrowed(i.velocity.as_slice())),
+                F::VolumeFrom => volume(&i.volume_from),
+                F::VolumeTo => volume(&i.volume_to),
+                F::InterfaceForce => Some(Cow::Borrowed(i.force.as_slice())),
+                F::StopForce => Some(Cow::Borrowed(i.stop_force.as_slice())),
+                F::BottomedOut => Some(Cow::Owned(
+                    i.bottomed_out
+                        .iter()
+                        .map(|b| if *b { 1.0 } else { 0.0 })
+                        .collect::<Vec<f64>>(),
+                )),
+                _ => None,
+            }
+        }
     }
 }
 
@@ -832,6 +916,13 @@ fn element_ids(config: &NetworkConfig) -> Vec<(ChannelEntity, String)> {
             .flatten()
             .map(|c| (ChannelEntity::Conductor, c.id.to_string())),
     );
+    out.extend(
+        config
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|i| (ChannelEntity::Interface, i.id.to_string())),
+    );
     out
 }
 
@@ -858,6 +949,9 @@ pub fn build_label_map(
     for c in config.conductors.iter().flatten() {
         put(ChannelEntity::Conductor, c.id.as_str(), c.label.as_deref());
     }
+    for i in config.interfaces.iter().flatten() {
+        put(ChannelEntity::Interface, i.id.as_str(), i.label.as_deref());
+    }
     map
 }
 
@@ -882,6 +976,12 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .iter()
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Conductor, k.to_string())),
+            );
+            out.extend(
+                r.interfaces
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Interface, k.to_string())),
             );
         }
         SolveOutput::Transient(r) => {
@@ -914,6 +1014,12 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .iter()
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Conductor, k.to_string())),
+            );
+            out.extend(
+                r.interfaces
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Interface, k.to_string())),
             );
         }
     }

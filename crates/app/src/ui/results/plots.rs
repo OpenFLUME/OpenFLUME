@@ -83,7 +83,7 @@ fn glyph_for(config: &NetworkConfig, d: &ChannelDescriptor) -> GlyphSpec {
                 .find(|n| n.id == id)
                 .is_some_and(|n| n.solid_type == SolidKind::Ambient),
         },
-        ChannelEntity::Conductor => GlyphSpec::Conductor {
+        ChannelEntity::Conductor | ChannelEntity::Interface => GlyphSpec::Conductor {
             kind: String::new(),
         },
     }

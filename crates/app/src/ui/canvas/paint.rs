@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
-use super::glyphs::{EdgePath, draw_branch, draw_conductor, draw_node};
+use super::glyphs::{EdgePath, draw_branch, draw_conductor, draw_interface, draw_node};
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
 use crate::state::canvas_geometry::edge_glyph_scale;
@@ -287,6 +287,7 @@ fn label_text<'a>(
                 let entity = match e.kind {
                     EdgeKind::Branch(_) => ChannelEntity::Branch,
                     EdgeKind::Conductor(_) => ChannelEntity::Conductor,
+                    EdgeKind::Interface(_) => ChannelEntity::Interface,
                 };
                 readouts?.get(entity, &e.id).map(Cow::Borrowed)
             } else {
@@ -733,6 +734,25 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
                         true,
                         forced,
                         8,
+                        at,
+                        align,
+                        None,
+                        theme::TEXT_3,
+                        opacity,
+                    );
+                }
+            }
+            EdgeKind::Interface(kind) => {
+                let tint = c.tint(ChannelEntity::Interface, &e.id);
+                draw_interface(painter, path, kind, zoom, tint);
+                if c.show_labels && tier >= ZoomTier::Full {
+                    let beside = (7.0 * zoom + 4.0).max(8.0);
+                    let (at, align) = edge_label_anchor(mid, n, 18.0, beside);
+                    push(
+                        LabelOwner::Edge(ei),
+                        false,
+                        false,
+                        7,
                         at,
                         align,
                         None,

@@ -229,10 +229,13 @@ fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> O
         let tol = EDGE_INTERACTION_WIDTH as f32 / 2.0 / zoom;
         for e in scene.edges.iter().rev() {
             if e.near(world, tol.max(6.0 / zoom), zoom) {
-                return Some(match e.kind {
-                    EdgeKind::Branch(_) => Hit::Branch(e.id.clone()),
-                    EdgeKind::Conductor(_) => Hit::Conductor(e.id.clone()),
-                });
+                match e.kind {
+                    EdgeKind::Branch(_) => return Some(Hit::Branch(e.id.clone())),
+                    EdgeKind::Conductor(_) => return Some(Hit::Conductor(e.id.clone())),
+                    // Interfaces are drawn, not selectable: edit them in the
+                    // .fn text.
+                    EdgeKind::Interface(_) => {}
+                }
             }
         }
     }
