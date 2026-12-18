@@ -27,6 +27,15 @@ pub struct GoldenCase {
 pub fn load_case(kind: &str, id: &str) -> GoldenCase {
     let gpath = root().join(format!("tests/golden/{kind}/{id}.json"));
     let golden: Value = serde_json::from_str(&fs::read_to_string(&gpath).unwrap()).unwrap();
+    GoldenCase {
+        golden,
+        ..load_model(kind, id)
+    }
+}
+
+/// Load the config of an example or builder alone (`golden` is null), for
+/// tiers that compare two Rust solves and need no TypeScript result.
+pub fn load_model(kind: &str, id: &str) -> GoldenCase {
     let cfg_path = if kind == "examples" {
         root().join(format!("../../examples/{id}.fn"))
     } else {
@@ -38,7 +47,7 @@ pub fn load_case(kind: &str, id: &str) -> GoldenCase {
     GoldenCase {
         id: id.to_string(),
         config: parsed.config.unwrap(),
-        golden,
+        golden: Value::Null,
     }
 }
 
