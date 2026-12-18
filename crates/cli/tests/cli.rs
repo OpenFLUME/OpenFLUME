@@ -76,7 +76,7 @@ fn examples_list_names_every_example() {
     assert_eq!(out.stdout.lines().count(), 15);
     assert!(out.stdout.contains("tank-blowdown"));
     assert!(out.stdout.contains("Tank blowdown"));
-    assert_eq!(slugs().len(), 15);
+    assert_eq!(slugs().len(), 17);
 }
 
 #[test]

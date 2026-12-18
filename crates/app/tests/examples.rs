@@ -8,7 +8,7 @@ use openflume_core::text::{parse_text, serialize_text};
 #[test]
 fn the_index_lists_fifteen_embedded_examples_in_four_groups() {
     let all = examples();
-    assert_eq!(all.len(), 15, "every index entry has its file embedded");
+    assert_eq!(all.len(), 17, "every index entry has its file embedded");
     let groups: Vec<(String, usize)> = example_groups()
         .into_iter()
         .map(|(g, l)| (g, l.len()))
@@ -17,7 +17,7 @@ fn the_index_lists_fifteen_embedded_examples_in_four_groups() {
         groups,
         [
             ("Verify-by-inspection".to_string(), 1),
-            ("Applications".to_string(), 9),
+            ("Applications".to_string(), 11),
             ("Benchmarks".to_string(), 3),
             ("Extensibility".to_string(), 2)
         ]
