@@ -44,7 +44,8 @@ pub struct Pump {
     /// Operating speed written by a controller or a driving shaft \[rpm\];
     /// wins over `speed.operating` once set.
     pub speed_override: Option<f64>,
-    /// Hydraulic over shaft power, for the shaft torque; `None` is 1.
+    /// Hydraulic over shaft power, for the shaft torque and the shaft power
+    /// into the fluid; `None` is 1.
     pub efficiency: Option<f64>,
     /// Locked-rotor resistance at low speed.
     pub locked_rotor: Option<LockedRotor>,
@@ -111,7 +112,8 @@ impl Pump {
         (r < LOCKED_ROTOR_BLEND).then_some((lr, r))
     }
 
-    /// Pump efficiency (hydraulic over shaft power) for the shaft torque.
+    /// Pump efficiency (hydraulic over shaft power) for the shaft torque and
+    /// the shaft power into the fluid.
     pub fn with_efficiency(mut self, efficiency: Option<f64>) -> Self {
         self.efficiency = efficiency;
         self

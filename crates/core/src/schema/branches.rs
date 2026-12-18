@@ -356,7 +356,8 @@ pub enum BranchComponent {
         /// Operating shaft speed \[rpm\]. Requires `ratedSpeed`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         speed: Option<Param>,
-        /// Pump efficiency, hydraulic over shaft power, for the shaft torque.
+        /// Pump efficiency, hydraulic over shaft power, for the shaft torque
+        /// and the shaft power the fluid takes.
         /// Default 1.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         efficiency: Option<Param>,
