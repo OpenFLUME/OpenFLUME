@@ -49,7 +49,7 @@ const fn def(
 
 /// In chooser order (common, then advanced, then custom, within the array's own
 /// order).
-pub const BRANCH_COMPONENTS: [BranchComponentDef; 19] = [
+pub const BRANCH_COMPONENTS: [BranchComponentDef; 20] = [
     def("pipe", "Pipe", Common),
     def("valve", "Valve", Common),
     def("orifice", "Orifice", Common),
@@ -67,6 +67,7 @@ pub const BRANCH_COMPONENTS: [BranchComponentDef; 19] = [
     def("dpTable", "Pressure drop table", Custom),
     def("rectChannel", "Rectangular channel", Common),
     def("capillaryChannel", "Capillary channel", Advanced),
+    def("heatExchanger", "Heat exchanger", Advanced),
     def("customResistance", "Custom resistance", Custom),
     def("userComponent", "Local component", Custom),
 ];
@@ -220,6 +221,14 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             initial_fill: None,
             initial_fill_from: None,
             stop_valve: None,
+        },
+        "heatExchanger" => B::HeatExchanger {
+            other_branch: openflume_core::schema::BranchId::from(""),
+            arrangement: openflume_core::schema::HeatExchangerArrangement::Counterflow,
+            ua: p(1000.0),
+            k: p(1.0),
+            area: p(0.001),
+            segments: None,
         },
         "customResistance" => B::CustomResistance {
             k: openflume_core::schema::ResistanceK::Constant(1.0),

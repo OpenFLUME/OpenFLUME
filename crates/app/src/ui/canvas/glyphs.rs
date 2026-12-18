@@ -340,6 +340,21 @@ fn draw_symbol(
                 fill,
             );
         }
+        "heatExchanger" => {
+            // Exchanger symbol: a circle crossed by a zigzag coil.
+            painter.circle_filled(c, s * 1.1, fill);
+            painter.circle_stroke(c, s * 1.1, stroke);
+            let pts: Vec<Pos2> = vec![
+                pt(-1.1, 0.0),
+                pt(-0.55, 0.0),
+                pt(-0.3, -0.6),
+                pt(0.0, 0.6),
+                pt(0.3, -0.6),
+                pt(0.55, 0.0),
+                pt(1.1, 0.0),
+            ];
+            painter.add(Shape::line(pts, stroke));
+        }
         _ => {
             // rectChannel, capillaryChannel, userComponent, unknown: a labelled box.
             let r = egui::Rect::from_center_size(c, vec2(s * 2.0, s * 1.4));

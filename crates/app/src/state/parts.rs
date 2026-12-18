@@ -128,6 +128,7 @@ fn branch_keywords(type_name: &str) -> &'static str {
         "heatedPipe" => "heat exchanger wall tube",
         "rectChannel" => "duct slot",
         "capillaryChannel" => "wick microchannel",
+        "heatExchanger" => "plate shell tube recuperator precooler chiller cdu ntu",
         "bend" => "elbow fitting",
         "areaChange" => "expansion contraction reducer fitting",
         "resistance" => "loss k factor",

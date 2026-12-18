@@ -174,6 +174,12 @@ fn branch_parameter_rows(
             }
         }
         "userComponent" => push_plain(r, "Component", c.get("component"), ""),
+        "heatExchanger" => {
+            push_plain(r, "Other stream", c.get("otherBranch"), "");
+            push_plain(r, "Arrangement", c.get("arrangement"), "");
+            push_plain(r, "UA", c.get("ua"), " W/K");
+            push_plain(r, "Zones", c.get("segments"), "");
+        }
         "rectChannel" | "capillaryChannel" => {
             push(r, "Width", c.get("width"), Q::Length, prefs);
             push(r, "Height", c.get("height"), Q::Length, prefs);
