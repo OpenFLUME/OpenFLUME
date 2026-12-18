@@ -43,6 +43,8 @@ pub enum SweepTarget {
     SolidNode { id: String, field: String },
     Branch { id: String, field: String },
     Conductor { id: String, field: String },
+    Interface { id: String, field: String },
+    Shaft { id: String, field: String },
 }
 
 impl SweepTarget {
@@ -75,6 +77,18 @@ impl SweepTarget {
             field: field.into(),
         }
     }
+    pub fn interface(id: &str, field: &str) -> Self {
+        SweepTarget::Interface {
+            id: id.into(),
+            field: field.into(),
+        }
+    }
+    pub fn shaft(id: &str, field: &str) -> Self {
+        SweepTarget::Shaft {
+            id: id.into(),
+            field: field.into(),
+        }
+    }
 
     pub fn field(&self) -> &str {
         match self {
@@ -82,7 +96,9 @@ impl SweepTarget {
             | SweepTarget::Node { field, .. }
             | SweepTarget::SolidNode { field, .. }
             | SweepTarget::Branch { field, .. }
-            | SweepTarget::Conductor { field, .. } => field,
+            | SweepTarget::Conductor { field, .. }
+            | SweepTarget::Interface { field, .. }
+            | SweepTarget::Shaft { field, .. } => field,
         }
     }
 
@@ -93,7 +109,9 @@ impl SweepTarget {
             SweepTarget::Node { id, .. }
             | SweepTarget::SolidNode { id, .. }
             | SweepTarget::Branch { id, .. }
-            | SweepTarget::Conductor { id, .. } => Some(id),
+            | SweepTarget::Conductor { id, .. }
+            | SweepTarget::Interface { id, .. }
+            | SweepTarget::Shaft { id, .. } => Some(id),
         }
     }
 }

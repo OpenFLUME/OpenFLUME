@@ -1103,6 +1103,13 @@ unique pipe path. The syntax, scope and allowlist are in
 | `closureFluidState`       | `current` / `lagged`         | no              | `current`                   | Transient: fluid state at which convection h correlations are evaluated — the current iterate, or the start of the step with the wall temperature still implicit (section 4.4.1) |
 | `maxOuterIterations`      | positive integer             | no              | 1000                        | Transient: cap on the outer coupling iterations of one step attempt; a safety net (section 4.4.1)                                                                                |
 
+A steady solve of a model with a `realFluid`, `incompCoolant` or
+`thermallyPerfectGas` fluid takes the real-fluid path, which certifies on the
+raw residual. Its momentum rows are in pascals, and at MPa pressures rounding
+alone leaves about $10^{-10}$, so a `tolerance` below $10^{-9}$ can never be
+met there. Validation warns about it (readiness checklist, CLI `warning:`);
+the model still runs.
+
 ### 3.12 Presentation and variant records
 
 Three top-level arrays serve the reader, not the solver: `groups`, `notes` and
@@ -1297,8 +1304,10 @@ internal node with no branch) to fix the position.
 
 The interface fields are plain numbers and are not formula-bindable. In the
 `.fn` text an interface is one record line (Appendix C). The editor draws an
-interface as a dotted tie between its nodes with a mark across the middle; edit
-its fields in **Model text**. Results report `position`, `velocity`,
+interface as a dotted tie between its nodes with a mark across the middle: a
+bar for a piston or diaphragm, a zig-zag for a bellows. Create one from
+**Moving boundaries** in **Parts** and edit it in the property panel (sections
+6.4 and 6.5). Results report `position`, `velocity`,
 `volumeFrom`, `volumeTo`, the pressure `force`, the `stopForce` and the
 `bottomedOut` flag, and the Results views list them under **Interfaces**.
 
@@ -1327,7 +1336,8 @@ equations.
 A member turns at `gearRatio` (default 1) times the shaft speed, and its
 torque reaches the shaft multiplied by the same ratio. Validation rejects an
 unknown member, a member that is not a pump, turbine or compressor, a
-machine on two shafts, a pump without `ratedSpeed`, a pump also driven
+machine on two shafts, a pump without `ratedSpeed` or without
+`lockedRotorK` and `lockedRotorArea`, a pump also driven
 by a `pumpSpeed` controller, a member on two shafts, negative losses, a
 transient shaft without `inertia`, and a shaft that
 starts at rest with a fixed-efficiency turbine on it (that turbine has no
@@ -1339,9 +1349,16 @@ or the shaft a positive `speed`). A `.fn` file carries the list on a
 shafts: [{"id":"turbopump","members":[{"branch":"turbine"},{"branch":"pump"}],"speed":0,"inertia":0.0003,"frictionTorque":0.02}]
 ```
 
-Results carry `shafts`, keyed by id: `speed`, `motorTorque`, `lossTorque`
-and `netTorque`, plus `memberTorques` and the outer `iterations` in a steady
-solve. A network without shafts gives the same results as before, to the
+In the editor you never type that line. Create a shaft with **Shaft** under
+**Pumps and turbomachinery** in **Parts** (section 6.4) and edit it in the
+property panel (section 6.5). The canvas draws it as a round badge with a
+dashed spoke to each member's symbol.
+
+Results carry `shafts`, keyed by id: `speed`, `motorTorque`, `lossTorque`,
+`netTorque` and `memberTorques` (series in a transient solve), plus the
+outer `iterations` in a steady solve. The Results views list them under **Shafts**. Each member
+branch also gets a **Shaft power** channel: its torque on the shaft times the
+shaft speed, positive when it drives the shaft. A network without shafts gives the same results as before, to the
 bit.
 
 ## 4. Mathematical formulation
@@ -1901,9 +1918,52 @@ speed from the shaft and loads it with the torque
 $\tau = Q\,\Delta P_\text{rise}/(\eta\,\omega)$, where `efficiency` $\eta$
 (default 1, formula-bindable) is hydraulic over shaft power. By the affinity
 laws $\tau$ scales with $N^2$ at a fixed flow coefficient, and it is
-finite at $\omega \to 0$. A shaft pump needs `ratedSpeed`, and a
-`pumpSpeed` controller may not also drive it. A pump at rest passes flow
-freely: its rise is zero, so it is not a closed valve.
+finite at $\omega \to 0$. A shaft pump needs `ratedSpeed` and the
+locked-rotor fields below, and a `pumpSpeed` controller may not also drive
+it.
+
+**Locked rotor.** The affinity-scaled rise vanishes at $N = 0$, so without
+more a stopped pump would pass flow like an open pipe. A stopped impeller is
+a flow resistance: at zero speed the four-quadrant characteristic of a pump
+is a square law in the flow through the origin, for forward and reverse flow
+(the complete characteristics of Stepanoff 1957 and Brennen 1994, references 47 and 48). With `lockedRotorK` $K_{lr}$
+on the reference area `lockedRotorArea` $A$ (m², for example the suction
+nozzle), the stopped pump drops
+
+$$\Delta P_{lr} = \frac{K_{lr}\,\dot m\,|\dot m|}{2\rho A^2}$$
+
+Below the speed ratio $r_b = 0.1$ the pump blends the two:
+
+$$\Delta P = (1 - w)\,\Delta P_{lr} - w\,\Delta P_\text{rise}(Q, N),\qquad w = 3s^2 - 2s^3,\quad s = \frac{N}{r_b N_0}$$
+
+The value and the first derivatives in $\dot m$ and $N$ are continuous: at
+$N = 0$ the drop is $\Delta P_{lr}$ with zero slope in $N$, and at $r_b$ it
+meets the affinity-scaled curve with matching slope. At and above $r_b$ the
+pump evaluates the curve with the arithmetic of a pump without these fields.
+$r_b$ is a numerical blending width, not a pump property; at $r_b$ the scaled
+rise is 1 % of the rated rise. Reverse flow through a stopped or slow pump
+meets the same resistance, with the sign of the flow. The locked-rotor loss
+is dissipated in the casing and exerts no shaft torque; the hydraulic torque
+fades out with $w$. A pump with these fields has an analytic Jacobian, and
+one without keeps its finite-difference row.
+
+No published default for $K_{lr}$ is general enough to ship: it depends on
+the specific speed and the casing, and four-quadrant data at zero speed
+exist only for particular pumps. The two fields are therefore required
+wherever the speed can reach zero: on a shaft member and at `speed` 0. They
+are optional on a pump driven by a `pumpSpeed` controller; without them a
+controller that stops the pump leaves it passing flow freely. That case is
+a warning, not an error: a `pumpSpeed` controller on a pump without the two
+fields warns unless its `limits.min` is above 0, because nothing else bounds
+a register or PID output away from zero. The warning appears in the
+readiness checklist ("Check stopped pumps") and as a `warning:` line of the
+CLI. No shipped example raises it; `electric-pump-feed-speed-ramp` clamps
+its controller to [3000, 30 000] rpm, the range of its ramp. Both fields
+are formula-bindable and need `ratedSpeed`. The tests check the closed form
+at $N = 0$ in both directions, continuity of value and slope across the
+blend, a shaft coast-down to rest that ends on the series flow of the
+locked rotor and an orifice to $10^{-8}$, and the Jacobian against finite
+differences (`crates/core/tests/pump_locked_rotor.rs`).
 
 #### 4.3.11 Bend
 
@@ -2226,10 +2286,15 @@ $$u_e = \sqrt{\frac{2\gamma}{\gamma-1} R T_0 \left[1 - \left(\frac{p_e}{p_0}\rig
 $$F = \zeta_F\left[\dot m u_e + (p_e - p_a) A_e\right],\qquad I_{sp} = \frac{F}{\dot m g_0},\qquad c^\ast = \frac{p_0 A_t}{\dot m},\qquad C_F = \frac{F}{p_0 A_t}$$
 
 with $g_0 = 9.80665$ m/s². For a real fluid the same balance runs along the
-HEOS isentrope through the chamber state (frozen isentropic expansion), and for
-a thermally perfect gas along its exact isentrope: the
-throat is the maximum of the mass flux $\rho\sqrt{2(h_0 - h)}$, and the exit
-pressure is the supersonic root of $A_e G(p_e) = A_t G^\ast$.
+HEOS isentrope through the chamber state (frozen isentropic expansion), and
+for a thermally perfect gas along its exact isentrope: the
+throat is the maximum of the mass flux $G = \rho\sqrt{2(h_0 - h)}$, and the exit
+pressure is the supersonic root of $A_e G(p_e) = A_t G^\ast$. Along the
+isentrope $\partial G/\partial p = (u^2 - a^2)/(a^2 u)$, so the throat is the
+sonic point $u = a$, found by Brent's method in $\ln p$. An isentrope that
+enters the dome, where the equilibrium state has no speed of sound, takes a
+golden-section search for the maximum instead. A convergent nozzle
+($A_e/A_t = 1$) exits at the throat state.
 
 The back pressure $p_a$ sets the regime (Anderson, _Modern Compressible
 Flow_, 3rd ed., McGraw-Hill, 2003, ch. 5). Above the first critical pressure
@@ -2245,9 +2310,12 @@ over-expanded nozzle is not modeled. For a real fluid, $p_{c2}$ uses the
 ideal normal-shock ratio with $\kappa = a^2\rho/p$ at the exit, and a
 two-phase exit has no Mach number or shock check.
 
-The nozzle needs a compressible fluid (`idealGas`, `thermallyPerfectGas` or `realFluid`). The
-ideal-gas row has an analytic Jacobian; the real-fluid row is patched by
-finite differences. Results carry `nozzle` on each nozzle branch (steady) or a
+The nozzle needs a compressible fluid (`idealGas`, `thermallyPerfectGas` or
+`realFluid`). The ideal-gas row has an analytic Jacobian. The real-fluid and
+thermally perfect rows are differentiated exactly too: the choked flow is a maximum, so its partials are those of $G$ at
+fixed $p^\ast$, through $\partial s_0/\partial p_0 = -1/(\rho_0 T_0)$,
+$\partial s_0/\partial h_0 = 1/T_0$ and, at fixed $p$,
+$\partial h/\partial s = T$, $\partial \rho/\partial s = T\,\partial \rho/\partial h$. Results carry `nozzle` on each nozzle branch (steady) or a
 per-step `nozzle` history (transient) with `regime`, `thrust`,
 `specificImpulse`, `characteristicVelocity`, `thrustCoefficient`, `exitMach`,
 `exitPressure` and `exitVelocity`.
@@ -2328,10 +2396,13 @@ thermally perfect gas (section 4.2). The power extracted is
 $\dot W = \dot m\,\eta\,\Delta h_s$ and leaves the energy row of the exhaust
 node, so the exhaust total temperature is the turbine exit temperature; the
 torque is $\dot W/\omega$. Reversed flow and $\text{PR} \le 1$ do no work.
-The ideal-gas and thermally perfect rows have analytic Jacobians; the
-real-fluid work and the real-fluid and thermally perfect nozzle flow are
-patched by finite differences. A turbine needs a compressible fluid
-(`idealGas`, `thermallyPerfectGas` or `realFluid`) and no species.
+The rows have analytic Jacobians. For a real fluid,
+$\partial \Delta h_s/\partial p_\text{out} = 1/\rho_\text{out}$ and the inlet
+partials follow from $T\,ds = dh - dp/\rho$ at both ends; a thermally perfect
+gas's isentrope is closed form in the dual scalar. The real-fluid nozzle flow
+is differentiated as the nozzle's (section 4.3.22). A turbine needs a
+compressible fluid (`idealGas`, `thermallyPerfectGas` or `realFluid`) and no
+species.
 
 The `speed` field (rpm, formula-bindable) is the operating speed; on a shaft
 it is the initial speed and the shaft sets it. Results carry
@@ -2400,6 +2471,22 @@ the vapor temperature $T_v = (T_\text{from} + T_\text{to})/2$. Saturation
 properties of the working fluid come from CoolProp HEOS, sampled on a 1 K grid
 from 1 K above the triple point to $0.95\,T_c$ and interpolated linearly.
 
+**Limit blend.** The corner of the minimum is rounded so the heat rate has a
+continuous slope. A kink there makes the thermal Newton iteration cycle
+between the two branches. With $D = G\,|\Delta T|$ and
+$w = 0.01\,\dot Q_\max$, the magnitude of $\dot Q$ is $D$ for
+$D \le \dot Q_\max - w$ and $\dot Q_\max$ for $D \ge \dot Q_\max + w$.
+Between the two it is
+
+$$|\dot Q| = \dot Q_\max - \frac{(D - \dot Q_\max - w)^2}{4w}$$
+
+which matches both lines in value and slope at the band edges. The blend lies
+below the minimum by at most $w/4$, 0.25 % of $\dot Q_\max$, at
+$D = \dot Q_\max$. The band scales with $\dot Q_\max$ and has no floor. A
+reversed pipe tilted against gravity has $\dot Q_\max = 0$, its band is empty,
+and it carries no heat at $\Delta T = 0$. `limitMargin` and `atLimit` use the
+unblended $D$ and $\dot Q_\max$. `atLimit` is true when $D \ge \dot Q_\max$.
+
 **Geometry.** $r_o$ is half the outer diameter, $r_i = r_o - t_w$ and
 $r_v = r_i - t_\text{wick}$. $L_e$, $L_a$ and $L_c$ are the section lengths,
 $L_\text{eff} = L_e/2 + L_a + L_c/2$ and $L_t = L_e + L_a + L_c$.
@@ -2418,7 +2505,7 @@ condensation interface resistances and axial conduction in the wall.
 
 **Limits.** Each is per pipe and is multiplied by $N$. $\dot Q_\max$ is the
 smallest. The result names it as `governingLimit` and reports
-`limitMargin` $= 1 - |\dot Q|/\dot Q_\max$, which is 0 at the limit.
+`limitMargin` $= 1 - \min(D, \dot Q_\max)/\dot Q_\max$, which is 0 at the limit.
 
 - Capillary (Chi 1976, ch. 2). The pumping head balances the liquid and vapor
   drops and gravity, with tilt $\psi$:
@@ -2449,12 +2536,18 @@ the worked example of the _Heat Pipe Design Handbook_ (B&K Engineering 1979,
 NTRS 19810065690, §5.3.4) within 0.3 % after scaling for property data. The
 handbook's sonic limit follows Levy's form, which the test reproduces within
 1 %. Busse's form, used here, gives 12.6 % less. Reversal is symmetric, and the
-analytic Jacobian matches central differences.
+analytic Jacobian matches central differences. The blend stays within $w/4$ of
+the minimum and is C¹ at the band edges. The heat rate passes through 0 at
+$\Delta T = 0$ from both sides. The cold-plate example converges on its
+capillary limit and with its demand inside the band.
 
-**Solution.** The capped and uncapped branches have different slopes. With a
-heat pipe or a phase-change node in the network, the thermal Newton step
-stops where a pipe switches branch or reverses, and a backtracking line search
-on the residual norm follows. Networks without them use the original step.
+**Solution.** With a heat pipe or a phase-change node in the network, the
+thermal Newton iteration backtracks on the residual norm. On the capped branch
+the heat rate depends on $T_v$ alone, so the Newton step carries no information
+about $\Delta T$ and can push a pipe through $\Delta T = 0$ onto its reversed
+limit. The step stops where a pipe reverses, which puts it on its conductance
+branch for the next iteration. Other networks take the full Newton
+step.
 
 **Scope.** The model has no variable-conductance (gas-loaded) mode, no
 loop heat pipes and no start-up from a frozen state.
@@ -2493,9 +2586,20 @@ $\dot Q_{c,\max}$ = 60.2 W against the listed 61.4 W (−2.0 %).
 A solid node with `phaseChange` melts over the range
 $[T_m - \Delta T_m/2,\ T_m + \Delta T_m/2]$. Its specific enthalpy is
 
-$$h(T) = \int c_p\,dT + L\,f(T), \qquad f(T) = \min\!\left(1, \max\!\left(0, \frac{T - T_m}{\Delta T_m} + \frac12\right)\right)$$
+$$h(T) = \int c_p\,dT + L\,f(T), \qquad x = \frac{T - T_m}{\Delta T_m} + \frac12$$
 
-with latent heat $L$ and melt fraction $f$. The transient storage term is
+with latent heat $L$ and melt fraction $f$. $f$ rises linearly from 0 to 1
+across the range, $f = x$. Its two corners are rounded by the quadratic blend
+of the heat-pipe limit (section 4.3.23), with half-width $b = 0.01$ in $x$:
+$f = (x + b)^2/(4b)$ for $|x| < b$ and $f = 1 - (1 + b - x)^2/(4b)$ for
+$|x - 1| < b$. $f$ and $h$ have continuous slopes, so the thermal Newton
+iteration does not cycle across a corner. $f$ is 0 below
+$T_m - 0.51\,\Delta T_m$ and 1 above $T_m + 0.51\,\Delta T_m$, and the latent
+heat across the transition is exactly $L$. Inside a band $f$ differs from the
+linear ramp by at most 0.0025, above it at the solidus and below it at the
+liquidus. A node whose enthalpy falls in a band sits at most
+$0.02\,\Delta T_m$ from the temperature of the linear ramp. Elsewhere
+temperature and melt fraction are those of the linear ramp. The transient storage term is
 $m\,[h(T) - h(T_\text{old})]/\Delta t$. The latent heat crossed in a step is
 therefore exact at any step size; an apparent-heat-capacity spike can step
 over the range and lose it. This is the enthalpy method of Voller and Cross
@@ -2503,7 +2607,8 @@ over the range and lose it. This is the enthalpy method of Voller and Cross
 and the node reports the melt fraction of its temperature.
 
 **Checks.** The tests compare a node melting under constant heat input with
-the closed form at $\Delta t$ = 10 s and 1500 s.
+the closed form at $\Delta t$ = 10 s and 1500 s, to 1e-6 K. They check the
+blended melt fraction and its slope against the closed form.
 
 ### 4.4 Convection correlations
 
@@ -3253,7 +3358,8 @@ the boundary pressures and run. It disappears when you place the first element.
 6.11). **Parts** opens for an empty model and **Outline** for a built one; your
 choice then holds for the session. Parts are grouped as **Nodes** (Boundary,
 Volume node, Text note), **Pipes and fittings**, **Valves and orifices**,
-**Pumps and turbomachinery**, **Thermal: solids and conductors** (Solid node,
+**Pumps and turbomachinery** (with **Shaft**), **Moving boundaries** (Piston,
+Bellows, Diaphragm), **Thermal: solids and conductors** (Solid node,
 Ambient, and the conduction, convection and radiation ties) and **Library
 components** (your local components, with **New component…**, refresh and
 **Component library…** beside the heading). Each flow section lists its common
@@ -3264,10 +3370,12 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
 - **Nodes, solids, ambients and notes**: drag the part onto the canvas, or click
   it and then click the canvas. A clicked part follows the pointer until you
   place it or press Escape.
-- **Flow components and thermal ties**: click the part to arm it for
-  click-then-click connecting (section 6.4); click it again, or press Escape, to
-  release it. Dragging a flow part onto an existing branch changes that branch's
-  type, and a thermal tie retypes a conductor the same way.
+- **Flow components, interfaces and thermal ties**: click the part to arm it
+  for click-then-click connecting (section 6.4); click it again, or press
+  Escape, to release it. Dragging a flow part onto an existing branch changes
+  that branch's type. A thermal tie retypes a conductor and an interface part
+  retypes an interface the same way.
+- **Shaft**: links machines rather than nodes (section 6.4).
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
 Space-drag, middle-drag and right-drag also pan. Pinch, or Ctrl/Cmd + scroll,
@@ -3373,7 +3481,41 @@ above it, right-click it and choose **Change type…**, double-click it, or use
 **Click, then click.** Arm a component (click it in **Parts**, or press **P**,
 **V** or **O** for a pipe, valve or orifice), click a source node, then click a
 target node. The connection is created with the component's defaults, and the
-tool stays armed for the next one. A hint at the bottom of the canvas reads
+tool stays armed for the next one. A port drag from one fluid node to another
+while a tool is armed creates the same connection.
+
+**Interfaces.** Arm **Piston**, **Bellows** or **Diaphragm** under **Moving
+boundaries** and connect two fluid nodes, by click-then-click or by a port drag
+onto the second node. The first node is `from`, the second `to`. A new
+interface has 0.01 m² of area and stops at ±0.05 m, a piston a 1 kg mass and a
+bellows a spring rate of 10⁴ N/m. Its type chip lists the three types. An armed
+interface dropped on empty canvas creates nothing, since both chambers must
+exist.
+
+**Shafts.** A shaft links pump, turbine and compressor branches (section
+3.15). There are three ways to make one:
+
+- Select the machines (Shift-click) and click **Shaft** in **Parts**.
+- Select the machines and choose **Link on a new shaft** in the selection
+  bar, the right-click menu or the multi-selection panel.
+- With nothing selected, click **Shaft** to arm it, then click each machine.
+  The first click makes a new shaft and the later ones add to it. Clicking
+  empty canvas starts another shaft.
+
+Dropping **Shaft** on a machine links that machine the same way. A new shaft
+starts at the first stated machine speed (0 rpm when none states one) with an
+inertia of 0.01 kg·m². A pump with no `ratedSpeed` gets the shaft's speed as
+its rated speed (3000 rpm for a shaft at rest). Its **Locked-rotor K** and
+**Locked-rotor area** have no default: until you enter them (from vendor data
+or a four-quadrant test), the pump is flagged and its **Shaft** section offers
+**Enter locked-rotor values**, which focuses the field. Clicking the issue in
+the issues list does the same. Pipes, valves and machines already on a shaft are refused with a red
+banner.
+
+The canvas draws a shaft as a round badge with a dashed spoke to each member's
+symbol. The badge sits at the centre of its members, lifted above them when
+they are in a row. Click the badge or a spoke to select the shaft; selected
+or hovered, its members are ringed. A hint at the bottom of the canvas reads
 _click a source node, then click a target node to connect_, then _now click the
 target node_. Click the source again to release it. A port drag while a tool is
 armed creates that tool's component.
@@ -3389,19 +3531,27 @@ tool. Clicking empty canvas drops a pending source and clears the selection, but
 leaves the tool armed.
 
 Connection rules are enforced on creation, with a red banner that explains a
-rejection: fluid branches join only fluid nodes; conduction and radiation join
-only thermal nodes; convection needs one fluid end and one thermal end. The
+rejection: fluid branches and interfaces join only fluid nodes; conduction and
+radiation join only thermal nodes; convection needs one fluid end and one
+thermal end. The
 banner stays until your next action.
 
 Connecting to a group container asks **Select member node** when more than one
 member qualifies, and connects directly when exactly one does.
 
-**To select,** click an element; the property panel shows it, and after a
+**To select,** click an element (an interface is picked anywhere along its
+dotted tie, a shaft by its badge or a spoke); the property panel shows it, and after a
 converged run its solved values head the panel (section 6.5). A drag on empty
 canvas selects the nodes the box touches. Shift-click toggles an element, and
 Shift-drag adds a box to the selection; clicking empty canvas clears it. A bar
-above the selection offers, for a single connection, its type button, then
-**Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original) and **Delete**.
+above the selection offers, for a single connection or interface, its type
+button, then **Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original;
+a single connection or interface is copied in parallel) and **Delete**.
+Duplicating a shaft copies it together with parallel copies of its machines,
+because a machine sits on one shaft. Duplicating, or copying and pasting,
+nodes copies a shaft when all of its machines come along. Deleting a shaft
+leaves its machines. Deleting a machine takes it off its shaft, and a shaft
+left with no machines goes with it.
 **More selection actions** holds **Repeat as chain…** and **Split…** (section
 3.13) and **Create subnetwork**. Right-click an element for the same actions,
 with **Change type…** first on a connection.
@@ -3422,7 +3572,8 @@ a subnetwork tab stays there.
 
 With nothing selected the panel reads _Select a node, branch, or group to edit
 properties._ Otherwise its title names the selection: **Node**, **Solid node**,
-**Branch**, **Conductor**, **Subnetwork**, **Note** or **N selected**.
+**Branch**, **Conductor**, **Interface**, **Shaft**, **Subnetwork**, **Note** or **N
+selected**.
 
 **Results.** After a converged steady run, or a transient with at least two
 time steps, a **Results (N)** section opens at the top with every solved value
@@ -3493,12 +3644,40 @@ parameters. Convection conductors have a heat-transfer-model editor with
 per-model inputs and suitability warnings; **Specified h (constant or
 equation)** takes a number or an equation (the `custom` model).
 
+**Interface.** **Label**, **From**, **To** and **Type** (Piston, Bellows or
+Diaphragm), then **Area**, the optional fields the type accepts (section 3.14:
+**Mass**, **Spring rate**, **Preload**, **Damping**, **Seal friction**,
+**Friction velocity**, **Pressure difference held**, **Initial position**,
+**Initial velocity**) and the **Lower stop** and **Upper stop**. Lengths,
+areas, pressures and velocities use your display units; mass, spring rate,
+forces and damping are in kg, N/m, N and N·s/m. A blank optional field is
+absent. Changing **Type** keeps the label, the ends, the area, the stops and
+every field the new type accepts, drops the rest, and gives a bellows its
+required spring rate. Validation messages about the interface, such as a stop
+that empties a chamber, appear below the fields. After a run, the **Results**
+section shows its position, velocity, chamber volumes, forces and whether it is
+on a stop.
+
+**Shaft.** **Label** and **Members**. Each member row has a remove button, the
+machine's name (click it to select the branch) and its **Gear ratio** (blank
+is 1). **Add** lists the machines that are on no shaft yet. **Rotor** holds
+**Speed** (rpm), **Inertia** (kg·m²), **Bearing friction** and **Motor
+torque** (N·m) and **Damping** (N·m·s/rad), all formula-capable. A transient
+model adds the **Motor torque schedule**. Validation messages about the shaft
+appear below the fields. After a run, **Torque balance** shows the speed, each
+member's torque and power on the shaft (positive drives it), the motor torque,
+the losses and the net torque, at the selected time step in a transient. The
+**Results** section lists the shaft's speed and torque channels for plotting.
+A pump, turbine or compressor's own panel ends with a **Shaft** section: the
+shaft that drives it (click to select it), or **Put on a new shaft**.
+
 **Subnetwork.** **Label**, position, member count, **Open tab**, **Ungroup**.
 
 **Note.** **Text**, **X**, **Y**, **Width**, **Height**, **Delete note**.
 
 **Multi-selection** groups the selection by kind and edits shared numeric fields
-in bulk, marking differing values **Mixed**. Labels, endpoints, schedules, gas
+in bulk, marking differing values **Mixed**. Interfaces in a multi-selection
+are counted and edited one at a time. Labels, endpoints, schedules, gas
 cushions, property specs, convection models and physical positions are not
 bulk-edited.
 
@@ -3791,7 +3970,8 @@ never written to the model file or to browser storage. For larger studies,
 take any number of parameters, addressed by path into the model.
 
 Under **Define a sweep**, pick a **Sweep target** from the grouped list of
-settings, fluid-node, solid-node, branch and conductor fields (with a filter box
+settings, fluid-node, solid-node, branch, conductor, interface and shaft fields
+(with a filter box
 for large models), then set **Start**, **End** and **Variants** (1 to 25,
 linear spacing including both ends). Values are in SI whatever the display
 units. **Run sweep** creates and starts the job, **Create** defines it without
@@ -3838,7 +4018,7 @@ variant and marks everything below as belonging to it. Below it:
   Units and Extensibility, each with its current value. A click opens the
   Setup tab on that section.
 - **Element sections**: fluid nodes, branches, solid nodes, conductors,
-  subnetworks and notes. Each row carries the symbol the canvas draws: a circle
+  interfaces, shafts, subnetworks and notes. Each row carries the symbol the canvas draws: a circle
   for an internal node, a rounded square for a boundary, a diamond for a solid
   (dashed when ambient), and the component's P&ID glyph for branches and
   conductors. A click selects the element and brings it into view.
@@ -4565,7 +4745,7 @@ balance finds the speed.
 The spool runs 0.33 % fast, and the flow, pressures and work follow it; the
 fuel–air ratio is low by the same 0.55 % as the flow is high, because the
 fuel flow is fixed. The paper prints FAR 0.30 at station 48, a typo for
-0.03. T-MATS applies $C_v$ to the momentum thrust only,
+0.03 (the AIAA version, AIAA 2014-3929, has the same table). T-MATS applies $C_v$ to the momentum thrust only,
 $F_g = C_v \dot m V + (p_s - p_a) A$, where the `nozzle` applies its
 `thrustEfficiency` to both terms; with the choked exit carrying about
 3700 lbf of pressure thrust that makes this model's $F_g$ about 0.35 % lower
@@ -4832,7 +5012,7 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `pipe`              | Pipe                | `length`, `diameter`, `roughness`, `elevationChange?`, `inertia?`, `frictionFactor?`, `diameterOut?` | §4.3.1   | `inertia` transient-only                                       |
 | `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`                                                        | §4.3.6   | `position` on [0,1]                                            |
 | `orifice`           | Orifice             | `area`, `cd`                                                                                         | §4.3.2   | $Y(r,\kappa)$ from the branch fluid; chokes when $r < r_*$     |
-| `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm)                           | §4.3.10  | rise must decrease monotonically                               |
+| `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm), `efficiency?`, `lockedRotorK?`, `lockedRotorArea?` | §4.3.10  | rise must decrease monotonically; locked-rotor fields at `speed` 0 and on a shaft |
 | `checkValve`        | Check valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
 | `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`  | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1] |
 | `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
@@ -5076,15 +5256,19 @@ the active one first. Runs are filed under the variant that produced them.
     interpolation," _SIAM Journal on Numerical Analysis_, Vol. 17, No. 2,
     1980, pp. 238–246. doi:10.1137/0717021.
 46. Chapman, J. W., Lavelle, T. M., May, R. D., Litt, J. S., and Guo,
-    T.-H., _Propulsion System Simulation Using the Toolbox for the Modeling
-    and Analysis of Thermodynamic Systems (T-MATS)_, NASA/TM-2014-218410,
-    2014.
-47. McBride, B. J., Zehe, M. J., and Gordon, S., _NASA Glenn Coefficients
+    T.-H., "Propulsion System Simulation Using the Toolbox for the Modeling
+    and Analysis of Thermodynamic Systems (T-MATS)," AIAA 2014-3929, 2014;
+    also NASA/TM-2014-218410.
+47. Stepanoff, A. J., _Centrifugal and Axial Flow Pumps_, 2nd ed., Wiley,
+    1957.
+48. Brennen, C. E., _Hydrodynamics of Pumps_, Oxford University Press,
+    1994.
+49. McBride, B. J., Zehe, M. J., and Gordon, S., _NASA Glenn Coefficients
     for Calculating Thermodynamic Properties of Individual Species_,
     NASA/TP-2002-211556, 2002.
-48. Chase, M. W., Jr., _NIST-JANAF Thermochemical Tables_, 4th ed., Journal
+50. Chase, M. W., Jr., _NIST-JANAF Thermochemical Tables_, 4th ed., Journal
     of Physical and Chemical Reference Data Monograph 9, 1998.
-49. White, F. M., _Viscous Fluid Flow_, 3rd ed., McGraw-Hill, 2006.
+51. White, F. M., _Viscous Fluid Flow_, 3rd ed., McGraw-Hill, 2006.
 
 ## Companion documentation
 

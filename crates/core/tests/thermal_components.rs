@@ -181,6 +181,91 @@ mod heat_pipe {
         assert!((ratio - 0.874).abs() < 0.005, "Busse / handbook = {ratio}");
     }
 
+    /// The corner of min(G·ΔT, Q_max) is blended over |D − Q_max| < w,
+    /// w = 0.01·Q_max.  ΔT is swept through the band at T_v = 323.3 K
+    /// (0.3 K from a property-table knot).  Outside the band q equals
+    /// min(D, Q_max) bit for bit; inside it lies in [min − w/4, min].  The
+    /// Dual slope dq/dT_from matches central differences (δ = 1e-6 K) to
+    /// 1e-6 relative: q is smooth in the band, so the FD truncation error
+    /// is O(δ²) on top of rounding of order 1e-10/δ.  The reported margin
+    /// and `at_limit` use the unblended D and Q_max.
+    #[test]
+    fn the_limit_corner_is_blended_within_a_quarter_of_the_band() {
+        use openflume_core::dual::{constant, variable};
+        let m = model(screen_pipe());
+        let tv = 323.3;
+        let at = |dt: f64| m.evaluate(tv + 0.5 * dt, tv - 0.5 * dt);
+        // ΔT where D = Q_max (D − Q_max rises with ΔT at fixed T_v).
+        let (mut lo, mut hi) = (0.0, 100.0);
+        assert!(at(hi).demand > at(hi).q_limit);
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if at(mid).demand < at(mid).q_limit {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let dt_knee = 0.5 * (lo + hi);
+        let g = at(dt_knee).conductance;
+        let mut inside = 0;
+        for k in -300..=300 {
+            let dt = dt_knee * (1.0 + f64::from(k) * 1e-4);
+            let e = at(dt);
+            let w = 0.01 * e.q_limit;
+            let exact = e.demand.min(e.q_limit);
+            if (e.demand - e.q_limit).abs() >= w {
+                assert_eq!(e.q, exact, "dt {dt}");
+            } else {
+                inside += 1;
+                assert!(e.q <= exact && e.q >= exact - 0.25 * w, "dt {dt}: {e:?}");
+                let (tf, tt) = (tv + 0.5 * dt, tv - 0.5 * dt);
+                let d = m.evaluate(variable(tf), constant(tt)).q.d;
+                let delta = 1e-6;
+                let fd =
+                    (m.evaluate(tf + delta, tt).q - m.evaluate(tf - delta, tt).q) / (2.0 * delta);
+                assert!((d - fd).abs() < 1e-6 * g, "dt {dt}: {d} vs {fd}");
+            }
+            assert_eq!(e.at_limit(), e.demand >= e.q_limit);
+            let margin = 1.0 - exact / e.q_limit;
+            assert_eq!(e.margin(), margin);
+        }
+        assert!(inside > 100, "{inside} samples in the band");
+        let mid = at(dt_knee);
+        assert!((mid.q - (mid.q_limit - 0.0025 * mid.q_limit)).abs() < 1e-6 * mid.q_limit);
+    }
+
+    /// Through ΔT = 0 the heat rate passes through 0 from both sides.  At
+    /// −30° tilt the reversed pipe has no capillary head, so Q_max = 0 in
+    /// reverse; the band width scales with Q_max and is empty there, and
+    /// the reversed pipe carries exactly 0 W.  Forward, G·ΔT is far below
+    /// the limit and q = G·ΔT exactly.
+    #[test]
+    fn the_heat_rate_is_continuous_through_reversal() {
+        let mut v = screen_pipe();
+        v["tiltAngle"] = json!(-30);
+        let m = model(v);
+        let t = 323.3;
+        assert_eq!(m.evaluate(t, t).q, 0.0);
+        for eps in [1e-9, 1e-6, 1e-3, 0.1] {
+            let fwd = m.evaluate(t + 0.5 * eps, t - 0.5 * eps);
+            let rev = m.evaluate(t - 0.5 * eps, t + 0.5 * eps);
+            assert_eq!(fwd.q, fwd.demand, "eps {eps}");
+            assert_eq!(rev.q_limit, 0.0, "eps {eps}");
+            assert_eq!(rev.q, 0.0, "eps {eps}");
+            assert!(fwd.q > 0.0 && fwd.q <= fwd.conductance * eps * (1.0 + 1e-12));
+        }
+        // Without tilt both directions carry ±G·ΔT near ΔT = 0.
+        let mut v = screen_pipe();
+        v["tiltAngle"] = json!(0);
+        let m = model(v);
+        let eps = 1e-3;
+        let fwd = m.evaluate(t + 0.5 * eps, t - 0.5 * eps);
+        let rev = m.evaluate(t - 0.5 * eps, t + 0.5 * eps);
+        assert_eq!(fwd.q, -rev.q);
+        assert_eq!(fwd.q, fwd.demand);
+    }
+
     /// With equal evaporator and condenser lengths and no tilt the pipe is
     /// symmetric: swapping the endpoint temperatures flips the sign.
     #[test]
@@ -393,20 +478,39 @@ mod phase_change {
     const T0: f64 = 300.0;
     const Q: f64 = 100.0;
 
+    /// The blended melt fraction in closed form: the linear ramp over
+    /// [T_m − ΔT_m/2, T_m + ΔT_m/2] with each corner replaced by the
+    /// parabola that joins it with matching slope over ±0.01·ΔT_m.
+    fn blended_fraction(t: f64) -> f64 {
+        let b = 0.01;
+        let x = (t - (TM - 0.5 * DTM)) / DTM;
+        if x <= -b || x >= 1.0 + b {
+            if x <= -b { 0.0 } else { 1.0 }
+        } else if x < b {
+            (x + b) * (x + b) / (4.0 * b)
+        } else if x <= 1.0 - b {
+            x
+        } else {
+            1.0 - (1.0 + b - x) * (1.0 + b - x) / (4.0 * b)
+        }
+    }
+
     /// Exact temperature of an insulated node heated at Q from T0:
-    /// m·(cp (T − T0) + L f(T)) = Q t, inverted piecewise.
+    /// m·(cp (T − T0) + L f(T)) = Q t, inverted by bisection to 1e-12 K
+    /// (h is strictly increasing in T).
     fn exact_t(t: f64) -> f64 {
         let e = Q * t / M;
-        let ts = TM - 0.5 * DTM;
-        let e_solidus = CP * (ts - T0);
-        let e_liquidus = e_solidus + CP * DTM + L;
-        if e <= e_solidus {
-            T0 + e / CP
-        } else if e <= e_liquidus {
-            ts + (e - e_solidus) / (CP + L / DTM)
-        } else {
-            ts + DTM + (e - e_liquidus) / CP
+        let h = |temp: f64| CP * (temp - T0) + L * blended_fraction(temp);
+        let (mut lo, mut hi) = (T0, T0 + e / CP + 1.0);
+        while hi - lo > 1e-12 {
+            let mid = 0.5 * (lo + hi);
+            if h(mid) < e {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
         }
+        0.5 * (lo + hi)
     }
 
     fn config(dt: f64) -> Value {
@@ -453,7 +557,10 @@ mod phase_change {
         }
     }
 
-    /// The melt fraction is linear in T over the range and clamped outside.
+    /// The melt fraction is linear in T over the range and clamped outside,
+    /// with C¹ corners: at the solidus and liquidus it sits a quarter of
+    /// the band (0.0025) inside the ramp, and the slope is half the ramp
+    /// slope there.  Values to 1e-14, slopes exact.
     #[test]
     fn melt_fraction_is_a_linear_ramp_over_the_range() {
         let pc = PhaseChangeModel {
@@ -467,6 +574,19 @@ mod phase_change {
         assert_eq!(pc.melt_fraction(311.2), 1.0);
         assert_eq!(pc.melt_fraction_slope(310.0), 0.5);
         assert_eq!(pc.melt_fraction_slope(312.0), 0.0);
+        assert!((pc.melt_fraction(309.0) - 0.0025).abs() < 1e-14);
+        assert!((pc.melt_fraction(311.0) - 0.9975).abs() < 1e-14);
+        assert!((pc.melt_fraction_slope(309.0) - 0.25).abs() < 1e-14);
+        assert!((pc.melt_fraction_slope(311.0) - 0.25).abs() < 1e-14);
+        assert_eq!(pc.melt_fraction(308.97), 0.0);
+        assert_eq!(pc.melt_fraction(311.03), 1.0);
+        for k in 0..=400 {
+            let t = 308.9 + f64::from(k) * 0.0055;
+            assert!(
+                (pc.melt_fraction(t) - blended_fraction(t)).abs() < 1e-14,
+                "{t}"
+            );
+        }
     }
 
     /// A steady solve reports the melt fraction at the converged T.

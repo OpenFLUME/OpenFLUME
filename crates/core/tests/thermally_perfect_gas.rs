@@ -296,14 +296,7 @@ fn a_nozzle_passes_the_flow_of_its_exact_isentrope() {
     // Boundary chamber at 1700 K, 10 bar, choked convergent-divergent nozzle
     // through an orifice-fed plenum: the nozzle flow equals the thermally
     // perfect gas's own choked flow from the plenum state.
-    let v = line(
-        json!({ "type": "orifice", "area": 5.0e-3, "cd": 1.0 }),
-        json!({ "type": "nozzle", "throatArea": 1.0e-3, "areaRatio": 3.0 }),
-        (1.0e6, 1700.0),
-        1.0e5,
-        1.5,
-    );
-    let r = steady_json(v);
+    let r = steady_json(nozzle_line());
     assert!(r.converged, "{:?}", r.warnings);
     let air = ThermallyPerfectGas::air();
     let mid = &r.nodes["mid"];
@@ -450,39 +443,52 @@ fn a_heat_exchanger_between_hot_products_and_air_closes_its_duty() {
     assert!(rel(q_cold, hx.duty) < 1e-8, "{q_cold} vs {}", hx.duty);
 }
 
-#[test]
-fn the_turbine_jacobian_is_analytic_and_matches_finite_differences() {
-    // The thermally perfect isentrope carries derivatives, so the turbine's
-    // momentum and energy entries are analytic; they agree with the pure-FD
-    // Jacobian at the initial state to FD accuracy.
-    let c = cfg(turbine_line());
-    let ctx = build_solver_context(&c).unwrap();
-    let state = create_initial_state(&ctx, &c).unwrap();
-    let p = probe_jacobians(
-        &ctx,
-        &state,
-        ProbeOptions {
-            dt: None,
-            t: None,
-            prev_state: None,
-        },
-        None,
+fn nozzle_line() -> Value {
+    line(
+        json!({ "type": "orifice", "area": 5.0e-3, "cd": 1.0 }),
+        json!({ "type": "nozzle", "throatArea": 1.0e-3, "areaRatio": 3.0 }),
+        (1.0e6, 1700.0),
+        1.0e5,
+        1.5,
     )
-    .unwrap();
-    let (a, b) = (p.hybrid.to_rows(), p.fd.to_rows());
-    let n = p.x.len();
-    for i in 0..n {
-        let scale = (0..n)
-            .map(|k| a[i][k].abs().max(b[i][k].abs()))
-            .fold(0.0, f64::max);
-        for k in 0..n {
-            let tol = (1e-9 * scale).max(1e-4 * a[i][k].abs().max(b[i][k].abs()));
-            assert!(
-                (a[i][k] - b[i][k]).abs() <= tol,
-                "J[{i}][{k}]: {} vs {}",
-                a[i][k],
-                b[i][k]
-            );
+}
+
+#[test]
+fn turbine_and_nozzle_jacobians_match_finite_differences() {
+    // The thermally perfect isentrope carries derivatives (the turbine's
+    // closed form in the dual scalar, the nozzle's choked-flow partials), so
+    // those entries are analytic; they agree with the pure-FD Jacobian at the
+    // initial state to FD accuracy.
+    for (label, v) in [("turbine", turbine_line()), ("nozzle", nozzle_line())] {
+        let c = cfg(v);
+        let ctx = build_solver_context(&c).unwrap();
+        let state = create_initial_state(&ctx, &c).unwrap();
+        let p = probe_jacobians(
+            &ctx,
+            &state,
+            ProbeOptions {
+                dt: None,
+                t: None,
+                prev_state: None,
+            },
+            None,
+        )
+        .unwrap();
+        let (a, b) = (p.hybrid.to_rows(), p.fd.to_rows());
+        let n = p.x.len();
+        for i in 0..n {
+            let scale = (0..n)
+                .map(|k| a[i][k].abs().max(b[i][k].abs()))
+                .fold(0.0, f64::max);
+            for k in 0..n {
+                let tol = (1e-9 * scale).max(1e-4 * a[i][k].abs().max(b[i][k].abs()));
+                assert!(
+                    (a[i][k] - b[i][k]).abs() <= tol,
+                    "{label} J[{i}][{k}]: {} vs {}",
+                    a[i][k],
+                    b[i][k]
+                );
+            }
         }
     }
 }
@@ -630,4 +636,34 @@ fn burner_validation_names_each_bad_input() {
 
     // Valid as built, without kineticEnergy (unlike ceaTable).
     assert_eq!(errs(burner(json!(0.1), 1.0)), "");
+}
+
+#[test]
+fn a_tolerance_below_rounding_on_the_real_fluid_path_is_a_warning() {
+    use openflume_core::validate::solver_settings::solver_settings_warnings;
+    let warn = |v: Value| {
+        solver_settings_warnings(&cfg(v))
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
+    let mut v = burner(json!(0.1), 1.0);
+    v["settings"]["tolerance"] = json!(1e-10);
+    let w = warn(v.clone());
+    assert_eq!(w.len(), 1);
+    assert!(
+        w[0].contains("settings.tolerance 1e-10 is below rounding"),
+        "{w:?}"
+    );
+    assert!(w[0].contains("residuals are in Pa"), "{w:?}");
+    // Not an error: the model still validates.
+    assert!(validate_network(&cfg(v.clone())).is_empty());
+    // 1e-9 is the floor and passes; a constant-γ gas never takes the path.
+    v["settings"]["tolerance"] = json!(1e-9);
+    assert!(warn(v).is_empty());
+    let mut ideal = burner(json!(0.1), 1.0);
+    ideal["fluid"] = json!({ "model": "idealGas", "preset": "air" });
+    ideal["fluids"] = json!({ "products": { "model": "idealGas", "preset": "air" } });
+    ideal["settings"]["tolerance"] = json!(1e-12);
+    assert!(warn(ideal).is_empty());
 }

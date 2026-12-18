@@ -9,7 +9,6 @@ use crate::state::problem_templates::{ProblemTemplate, problem_templates};
 use crate::state::repeat_selection::*;
 use crate::state::selection::Selection;
 use crate::state::store::Store;
-use crate::state::validation::match_selection_from_error;
 use crate::ui::components::ButtonKind;
 use crate::ui::icons::{Icon, icon_text_button, icon_text_button_kind};
 use crate::ui::theme;
@@ -339,8 +338,7 @@ pub fn issues(ctx: &egui::Context, store: &mut Store, issues: &[String]) -> bool
                         .clicked()
                     {
                         // Select the element the issue names and go to the canvas.
-                        if let Some(sel) = match_selection_from_error(issue, store.config()) {
-                            store.jump_to(sel);
+                        if store.jump_to_issue(issue) {
                             close = true;
                         }
                     }

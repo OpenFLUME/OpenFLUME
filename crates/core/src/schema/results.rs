@@ -719,6 +719,14 @@ pub struct ShaftHistory {
     pub loss_torque: Vec<f64>,
     #[serde(deserialize_with = "nan::vec")]
     pub net_torque: Vec<f64>,
+    /// Torque each member applies to the shaft \[N·m\] (gear ratio
+    /// included), keyed by branch id.
+    #[serde(
+        default,
+        skip_serializing_if = "IndexMap::is_empty",
+        deserialize_with = "nan::map_vec"
+    )]
+    pub member_torques: IndexMap<String, Vec<f64>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

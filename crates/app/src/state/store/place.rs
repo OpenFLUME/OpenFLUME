@@ -4,18 +4,19 @@
 use std::collections::HashSet;
 
 use openflume_core::schema::{
-    Branch, BranchId, Conductor, ConductorId, FluidNode, NetworkConfig, NodeId, NodeKind, Note,
-    Param, SolidKind, SolidNode,
+    Branch, BranchId, Conductor, ConductorId, FluidNode, InterfaceId, InterfaceKind, NetworkConfig,
+    NodeId, NodeKind, Note, Param, ShaftMember, SolidKind, SolidNode,
 };
 
 use super::Store;
 use crate::state::canvas_geometry::*;
-use crate::state::component_registry::{default_component, default_conductor};
+use crate::state::component_registry::{default_component, default_conductor, default_interface};
 use crate::state::connection_rules::{
-    ConductorKind, conductor_endpoint_error, fluid_branch_endpoint_error,
+    ConductorKind, conductor_endpoint_error, fluid_branch_endpoint_error, interface_endpoint_error,
 };
 use crate::state::ids::{EdgeId, FlowRect, create_id, find_free_position};
 use crate::state::selection::Selection;
+use crate::state::shaft_ui::{member_error, new_shaft};
 
 /// Where a new element lands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -245,7 +246,169 @@ impl Store {
         self.set_selection(Selection::Conductor(id.clone()));
         Ok(id)
     }
+
+    /// Create a moving-boundary interface of `kind` with its defaults
+    /// ([`default_interface`]) and select it.
+    pub fn connect_interface(
+        &mut self,
+        from: &str,
+        to: &str,
+        kind: InterfaceKind,
+    ) -> Result<InterfaceId, String> {
+        if let Some(err) = interface_endpoint_error(&self.config, from, to) {
+            return Err(err.to_string());
+        }
+        let taken: HashSet<InterfaceId> = self
+            .config
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|i| i.id.clone())
+            .collect();
+        let id: InterfaceId = create_id("i", &taken);
+        self.add_interface(default_interface(kind, id.as_str(), from, to));
+        self.set_selection(Selection::Interface(id.clone()));
+        Ok(id)
+    }
+
+    /// Put `members` (pump, turbine or compressor branches on no other
+    /// shaft) on a new shaft with its defaults (`shaft_ui::new_shaft`) and
+    /// select it: one undo step.
+    pub fn create_shaft(&mut self, members: &[BranchId]) -> Result<String, String> {
+        if members.is_empty() {
+            return Err("Select the pump, turbine and compressor branches to link".into());
+        }
+        for m in members {
+            if let Some(err) = member_error(&self.config, m.as_str()) {
+                return Err(err);
+            }
+        }
+        let taken: HashSet<String> = self
+            .config
+            .shafts
+            .iter()
+            .flatten()
+            .map(|s| s.id.clone())
+            .collect();
+        let id: String = create_id("shaft", &taken);
+        let mut unique: Vec<BranchId> = Vec::new();
+        for m in members {
+            if !unique.contains(m) {
+                unique.push(m.clone());
+            }
+        }
+        let shaft = new_shaft(&self.config, &id, &unique);
+        let speed = shaft.speed.value().unwrap_or(0.0);
+        self.edit(|c| {
+            for m in &unique {
+                rate_pump(c, m.as_str(), speed);
+            }
+            c.shafts.get_or_insert_with(Vec::new).push(shaft);
+        });
+        self.set_selection(Selection::Shaft(id.clone()));
+        self.notice = format!(
+            "Linked {} on shaft {id}",
+            unique
+                .iter()
+                .map(BranchId::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        Ok(id)
+    }
+
+    /// The selected pumps, turbines and compressors that are on no shaft
+    /// yet (a branch or a multi-selection), in selection order: what "Link on
+    /// a shaft" puts on a new shaft.
+    pub fn selected_free_machines(&self) -> Vec<BranchId> {
+        let ids: Vec<BranchId> = match &self.selection {
+            Selection::Branch(id) => vec![id.clone()],
+            Selection::Multi(items) => items
+                .iter()
+                .filter_map(|i| match i {
+                    crate::state::selection::MultiItem::Branch(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        ids.into_iter()
+            .filter(|b| member_error(&self.config, b.as_str()).is_none())
+            .collect()
+    }
+
+    /// The armed shaft tool's click on `branch`: it joins the selected shaft,
+    /// or a new shaft when no shaft is selected.  Returns the shaft's id.
+    pub fn shaft_tool_pick(&mut self, branch: &str) -> Result<String, String> {
+        if let Selection::Shaft(id) = self.selection.clone()
+            && self.config.shafts.iter().flatten().any(|s| s.id == id)
+        {
+            self.add_shaft_member(&id, branch)?;
+            self.notice = format!("Put {branch} on shaft {id}");
+            return Ok(id);
+        }
+        self.create_shaft(&[branch.into()])
+    }
+
+    /// Add `branch` to shaft `shaft` at gear ratio 1: one undo step.
+    pub fn add_shaft_member(&mut self, shaft: &str, branch: &str) -> Result<(), String> {
+        if !self.config.shafts.iter().flatten().any(|s| s.id == shaft) {
+            return Err(format!("Shaft {shaft} does not exist"));
+        }
+        if let Some(err) = member_error(&self.config, branch) {
+            return Err(err);
+        }
+        self.edit(|c| {
+            let Some(s) = c.shafts.iter_mut().flatten().find(|s| s.id == shaft) else {
+                return;
+            };
+            s.members.push(ShaftMember {
+                branch: branch.into(),
+                gear_ratio: None,
+            });
+            let speed = s.speed.value().unwrap_or(0.0);
+            rate_pump(c, branch, speed);
+        });
+        Ok(())
+    }
+
+    /// Take `branch` off shaft `shaft` (the shaft stays, even when empty, so
+    /// the next member can be added in its panel).
+    pub fn remove_shaft_member(&mut self, shaft: &str, branch: &str) -> bool {
+        self.update_shaft(shaft, |s| s.members.retain(|m| m.branch != branch))
+    }
+
+    /// Set (`Some`) or clear the gear ratio of `branch` on shaft `shaft`.
+    pub fn set_shaft_gear_ratio(&mut self, shaft: &str, branch: &str, ratio: Option<f64>) -> bool {
+        self.update_shaft(shaft, |s| {
+            if let Some(m) = s.members.iter_mut().find(|m| m.branch == branch) {
+                m.gear_ratio = ratio;
+            }
+        })
+    }
 }
+
+/// A pump joining a shaft needs a rated speed (the affinity laws scale its
+/// curve from it): one it lacks becomes the shaft's speed (3000 rpm for a
+/// shaft at rest), so the curve holds at the starting speed.  Its
+/// locked-rotor fields are left as they are: they have no citable default,
+/// so validation asks for them on the pump.
+fn rate_pump(c: &mut NetworkConfig, branch: &str, shaft_speed: f64) {
+    if let Some(b) = c.branches.iter_mut().find(|b| b.id == branch)
+        && let openflume_core::schema::BranchComponent::Pump { rated_speed, .. } = &mut b.component
+        && rated_speed.is_none()
+    {
+        let rpm = if shaft_speed > 0.0 {
+            shaft_speed
+        } else {
+            DEFAULT_PUMP_RATED_SPEED
+        };
+        *rated_speed = Some(Param::Value(rpm));
+    }
+}
+
+/// [`rate_pump`]'s rated speed for a pump joining a shaft at rest \[rpm\].
+pub const DEFAULT_PUMP_RATED_SPEED: f64 = 3000.0;
 
 /// What a port drag released over empty canvas created.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,6 +574,13 @@ impl Store {
         } else {
             Err("Connections start from a node".into())
         }
+    }
+
+    /// Change interface `id` to `kind` in place, as one undo step (see
+    /// `migrate_interface`).
+    pub fn set_interface_type(&mut self, id: &str, kind: InterfaceKind) -> bool {
+        use crate::state::component_registry::migrate_interface;
+        self.update_interface(id, |i| *i = migrate_interface(i, kind))
     }
 
     /// Change a branch's component type, keeping its endpoints, label and the

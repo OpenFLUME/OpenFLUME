@@ -162,6 +162,12 @@ pub enum ComponentProblem {
     PumpCurveFlowNotIncreasing,
     #[error("speed requires ratedSpeed (the speed the curve was measured at)")]
     PumpSpeedNeedsRatedSpeed,
+    #[error("lockedRotorK and lockedRotorArea must be given together, with ratedSpeed")]
+    PumpLockedRotorIncomplete,
+    #[error(
+        "speed 0 requires lockedRotorK and lockedRotorArea (a stopped pump is a flow resistance, not an open pipe)"
+    )]
+    PumpStoppedNeedsLockedRotor,
     #[error(
         "requires an idealGas, thermallyPerfectGas or realFluid fluid model (a compressible expansion)"
     )]
@@ -484,6 +490,22 @@ pub enum ValidationIssue {
     ControllerInitialOutputNotFinite { id: String },
     #[error("Controller {id} output pump \"{target}\" needs a ratedSpeed to take a speed")]
     ControllerPumpWithoutRatedSpeed { id: String, target: BranchId },
+    /// A warning, not an error: see [`super::controllers::controller_warnings`].
+    #[error(
+        "Controller {id} can drive pump \"{target}\" to zero speed, and the pump has no lockedRotorK and lockedRotorArea: stopped, it will pass flow freely like an open pipe. Set lockedRotorK and lockedRotorArea, or a limits.min above 0"
+    )]
+    ControllerPumpCanStopWithoutLockedRotor { id: String, target: BranchId },
+
+    // ---- settings ----
+    /// A warning, not an error: see
+    /// [`super::solver_settings::solver_settings_warnings`].
+    #[error(
+        "settings.tolerance {tolerance} is below rounding on the real-fluid solve path this model takes (realFluid, incompCoolant or thermallyPerfectGas): its steady residuals are in Pa, where 1e-9 is the smallest tolerance that can be met. Use 1e-9 or larger"
+    )]
+    ToleranceBelowRealFluidRounding {
+        /// As written, e.g. `1e-10`.
+        tolerance: String,
+    },
 
     // ---- everything else ----
     /// A message attributed to the singleton field `field` rather than to an
@@ -579,9 +601,11 @@ impl ValidationIssue {
             | ValidationIssue::ControllerValveLimits { .. }
             | ValidationIssue::ControllerBoundaryLimits { .. }
             | ValidationIssue::ControllerInitialOutputNotFinite { .. }
-            | ValidationIssue::ControllerPumpWithoutRatedSpeed { .. } => {
+            | ValidationIssue::ControllerPumpWithoutRatedSpeed { .. }
+            | ValidationIssue::ControllerPumpCanStopWithoutLockedRotor { .. } => {
                 Some(IssueField::Controllers)
             }
+            ValidationIssue::ToleranceBelowRealFluidRounding { .. } => Some(IssueField::Settings),
             ValidationIssue::Field { field, .. } => Some(*field),
             _ => None,
         }

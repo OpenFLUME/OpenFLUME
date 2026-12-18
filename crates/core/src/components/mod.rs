@@ -117,7 +117,7 @@ pub use injector::{Injector, InjectorInlet};
 pub use nozzle::{IdealChamber, Nozzle, NozzleOperatingPoint};
 pub use orifice::{Orifice, critical_pressure_ratio, expansibility_y, orifice_kappa};
 pub use pipe::Pipe;
-pub use pump::{Pump, PumpSpeed};
+pub use pump::{LOCKED_ROTOR_BLEND, LockedRotor, Pump, PumpSpeed};
 pub use rect_channel::{
     RectChannel, rect_hydraulic_diameter, rect_laminar_resistance, rect_poiseuille_number,
     rect_shape_factor,

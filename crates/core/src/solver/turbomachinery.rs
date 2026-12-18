@@ -76,6 +76,10 @@ pub(crate) struct MachineIn<S> {
     /// Isobaric specific heat at the inlet (ideal-gas isentrope).
     pub cp: S,
     pub p_out: S,
+    /// Real-fluid isentropic enthalpy change \[J/kg\], when the caller has
+    /// evaluated it (the Newton kernel, from its memo and with its
+    /// partials); otherwise it is flashed here.
+    pub dh_real: Option<S>,
 }
 
 /// The ideal-gas `(γ, R)` of a fluid, if it is one.
@@ -92,13 +96,6 @@ pub(crate) fn thermally_perfect(fluid: &dyn FluidModel) -> Option<&ThermallyPerf
     fluid.as_any().downcast_ref::<ThermallyPerfectGas>()
 }
 
-/// Whether the isentrope of `fluid` carries derivatives: the constant-γ
-/// and the thermally perfect gases do; a real fluid's (P, s) flash is
-/// value-only and its Jacobian entries are finite-differenced.
-pub(crate) fn isentrope_is_differentiable(fluid: &dyn FluidModel) -> bool {
-    ideal_gas(fluid).is_some() || thermally_perfect(fluid).is_some()
-}
-
 /// Isentropic enthalpy change inlet → outlet \[J/kg\] (negative for an
 /// expansion).
 pub(crate) fn isentropic_dh<S: Scalar>(
@@ -111,12 +108,15 @@ pub(crate) fn isentropic_dh<S: Scalar>(
     if let Some(tpg) = thermally_perfect(fluid) {
         return Ok(tpg.isentropic_dh(m.t_in, m.p_in, m.p_out)?);
     }
-    Ok(S::constant(real_isentropic_dh(
-        fluid,
-        m.p_in.value(),
-        m.h_in,
-        m.p_out.value(),
-    )?))
+    Ok(match m.dh_real {
+        Some(dh) => dh,
+        None => S::constant(real_isentropic_dh(
+            fluid,
+            m.p_in.value(),
+            m.h_in,
+            m.p_out.value(),
+        )?),
+    })
 }
 
 /// Power the machine on branch `b` adds to the fluid \[W\] (negative for a
@@ -191,6 +191,7 @@ pub(crate) fn machine_in_at_state(
         h_in,
         cp: state_cp(fluid, p_in, &st)?,
         p_out: state.node_p[b.to_idx],
+        dh_real: None,
     })
 }
 
@@ -525,6 +526,9 @@ pub fn record_shafts(
         h.motor_torque.push(r.motor_torque);
         h.loss_torque.push(r.loss_torque);
         h.net_torque.push(r.net_torque);
+        for (b, tq) in &r.member_torques {
+            h.member_torques.entry(b.to_string()).or_default().push(*tq);
+        }
     }
     Ok(())
 }

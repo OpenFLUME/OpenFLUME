@@ -54,6 +54,28 @@ pub fn paint(painter: &Painter, rect: Rect, glyph: &GlyphSpec) {
                 2.0,
             ));
         }
+        GlyphSpec::Interface { kind } => {
+            painter.extend(Shape::dashed_line(
+                &[pos2(rect.left(), c.y), pos2(rect.right(), c.y)],
+                theme::stroke(1.2, theme::EDGE_BRANCH),
+                2.0,
+                2.0,
+            ));
+            let w = if kind == "piston" { 2.4 } else { 1.4 };
+            painter.line_segment(
+                [pos2(c.x, c.y - h), pos2(c.x, c.y + h)],
+                theme::stroke(w, theme::EDGE_BRANCH),
+            );
+        }
+        GlyphSpec::Shaft => {
+            crate::ui::canvas::glyphs::shaft_mark(
+                painter,
+                c,
+                h * 0.8,
+                theme::EDGE_SHAFT,
+                theme::BG_0,
+            );
+        }
         GlyphSpec::Group => {
             painter.rect_stroke(
                 rect.shrink(2.0),

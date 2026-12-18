@@ -46,7 +46,7 @@ fn set_json(store: &mut Store, id: &str, key: &str, value: Option<Value>) {
 }
 
 /// Endpoint select: every fluid node, tagged with its subnetwork.
-fn endpoint_select(
+pub(super) fn endpoint_select(
     ui: &mut Ui,
     ctx: &FieldCtx,
     salt: &str,
@@ -431,6 +431,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         } => user_component(ui, store, ctx, id, &salt, component, params.as_ref()),
         _ => {}
     }
+    super::shaft::branch_section(ui, store, ctx, id);
     let _ = ParamChange::Clear;
 }
 

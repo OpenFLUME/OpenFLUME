@@ -65,6 +65,7 @@ pub mod nodes;
 pub mod references;
 pub mod shafts;
 pub mod solid_nodes;
+pub mod solver_settings;
 pub mod species;
 pub mod transient_settings;
 

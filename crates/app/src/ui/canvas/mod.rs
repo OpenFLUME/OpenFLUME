@@ -5,7 +5,7 @@
 //! a plain drag on empty canvas draws a selection box.  Geometry and painting
 //! live in the sibling modules; this one owns the interaction state machine.
 
-mod glyphs;
+pub(crate) mod glyphs;
 mod header;
 mod overlays;
 mod paint;
@@ -21,12 +21,12 @@ use std::collections::{HashMap, HashSet};
 use egui::{CursorIcon, Id, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, vec2};
 use openflume_core::schema::NodeId;
 
-pub use overlays::{CanvasRequest, ChooserState, PlaceKind, TypeChip};
+pub use overlays::{CanvasRequest, ChooserState, LINK_ON_SHAFT, PlaceKind, TypeChip};
 use paint::{
-    DrawnEdges, Hit, LabelScratch, PaintCtx, draw_grid, draw_ground_grid, draw_handles, draw_scene,
+    DrawnEdges, LabelScratch, PaintCtx, draw_grid, draw_ground_grid, draw_handles, draw_scene,
     handle_points,
 };
-pub use paint::{LabelOwner, PlacedLabel};
+pub use paint::{Hit, LabelOwner, PlacedLabel};
 use scene::{EdgeKind, Scene};
 pub use view::View;
 use view::p;
@@ -189,6 +189,11 @@ impl CanvasState {
         self.grid_lines_2d
     }
 
+    /// The element under the pointer last frame (hover highlight).
+    pub fn hovered(&self) -> Option<&Hit> {
+        self.hover.as_ref()
+    }
+
     pub fn drawn_labels(&self) -> &[PlacedLabel] {
         &self.labels.placed
     }
@@ -202,6 +207,15 @@ impl CanvasState {
     /// How many edge bundles the router curved last frame.
     pub fn bowed_bundles(&self) -> usize {
         self.router.bowed
+    }
+}
+
+/// The entity kind an edge of the scene stands for.
+fn edge_entity(kind: &EdgeKind) -> EntityKind {
+    match kind {
+        EdgeKind::Branch(_) => EntityKind::Branch,
+        EdgeKind::Conductor(_) => EntityKind::Conductor,
+        EdgeKind::Interface(_) => EntityKind::Interface,
     }
 }
 
@@ -226,16 +240,37 @@ fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> O
         }
     }
     if kind_filter_edges {
+        // A shaft's badge sits over the branches it drives.
+        let r = glyphs::SHAFT_BADGE_RADIUS.max(5.0 / zoom) + slop;
+        for s in scene.shafts.iter().rev() {
+            let (badge, _) = scene.shaft_geometry(s);
+            if (world - badge).length() <= r * 1.5 {
+                return Some(Hit::Shaft(s.id.clone()));
+            }
+        }
+    }
+    if kind_filter_edges {
         let tol = EDGE_INTERACTION_WIDTH as f32 / 2.0 / zoom;
         for e in scene.edges.iter().rev() {
             if e.near(world, tol.max(6.0 / zoom), zoom) {
-                match e.kind {
-                    EdgeKind::Branch(_) => return Some(Hit::Branch(e.id.clone())),
-                    EdgeKind::Conductor(_) => return Some(Hit::Conductor(e.id.clone())),
-                    // Interfaces are drawn, not selectable: edit them in the
-                    // .fn text.
-                    EdgeKind::Interface(_) => {}
-                }
+                return Some(match e.kind {
+                    EdgeKind::Branch(_) => Hit::Branch(e.id.clone()),
+                    EdgeKind::Conductor(_) => Hit::Conductor(e.id.clone()),
+                    EdgeKind::Interface(_) => Hit::Interface(e.id.clone()),
+                });
+            }
+        }
+    }
+    if kind_filter_edges {
+        // Then its spokes, under every edge.
+        let tol = 4.0 / zoom;
+        for s in scene.shafts.iter().rev() {
+            let (badge, mids) = scene.shaft_geometry(s);
+            if mids
+                .iter()
+                .any(|m| glyphs::near_segment(world, badge, *m, tol))
+            {
+                return Some(Hit::Shaft(s.id.clone()));
             }
         }
     }
@@ -259,6 +294,7 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
         }),
         Hit::Branch(id) => Some(MultiItem::Branch(id.clone().into())),
         Hit::Conductor(id) => Some(MultiItem::Conductor(id.clone().into())),
+        Hit::Interface(id) => Some(MultiItem::Interface(id.clone().into())),
         _ => None,
     };
     if additive && let Some(item) = item {
@@ -270,6 +306,7 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
                 Selection::SolidNode(id) => vec![MultiItem::SolidNode(id)],
                 Selection::Branch(id) => vec![MultiItem::Branch(id)],
                 Selection::Conductor(id) => vec![MultiItem::Conductor(id)],
+                Selection::Interface(id) => vec![MultiItem::Interface(id)],
                 _ => vec![],
             },
         };
@@ -323,6 +360,8 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
         Hit::Note(id) => Selection::Note(id.clone()),
         Hit::Branch(id) => Selection::Branch(id.clone().into()),
         Hit::Conductor(id) => Selection::Conductor(id.clone().into()),
+        Hit::Interface(id) => Selection::Interface(id.clone().into()),
+        Hit::Shaft(id) => Selection::Shaft(id.clone()),
     };
     store.set_selection(sel);
 }
@@ -499,12 +538,19 @@ pub fn show(
                 .iter()
                 .find(|n| n.id == req.id)
                 .map(|n| n.rect().center()),
-            EntityKind::Branch | EntityKind::Conductor => {
-                scene.edges.iter().find(|e| e.id == req.id).map(|e| {
+            EntityKind::Shaft => scene
+                .shafts
+                .iter()
+                .find(|s| s.id == req.id)
+                .map(|s| scene.shaft_geometry(s).0),
+            EntityKind::Branch | EntityKind::Conductor | EntityKind::Interface => scene
+                .edges
+                .iter()
+                .find(|e| e.id == req.id && edge_entity(&e.kind) == req.kind)
+                .map(|e| {
                     let (a, b) = e.run();
                     a + (b - a) * 0.5
-                })
-            }
+                }),
         };
         if let Some(t) = target {
             let v = st.views.entry(key.clone()).or_default();
@@ -595,7 +641,9 @@ pub fn show(
 
     // ── primary-button interactions ─────────────────────────────────────
     let shift = ui.input(|i| i.modifiers.shift);
-    let any_tool = store.view.branch_tool.is_some() || store.view.conductor_tool.is_some();
+    let any_tool = store.view.branch_tool.is_some()
+        || store.view.conductor_tool.is_some()
+        || store.view.interface_tool.is_some();
 
     if response.drag_started_by(PointerButton::Primary)
         && let Some(origin) = ui.input(|i| i.pointer.press_origin())
@@ -793,6 +841,24 @@ pub fn show(
                     group_tab,
                 );
             }
+        } else if store.view.shaft_tool {
+            // The shaft tool takes machines; a shaft picks which one they join.
+            match hit {
+                Some(Hit::Branch(id)) => {
+                    if let Err(e) = store.shaft_tool_pick(&id) {
+                        st.connect_error = Some(e);
+                    }
+                }
+                Some(Hit::Shaft(id)) => store.set_selection(Selection::Shaft(id)),
+                None => {
+                    // The next machine starts a new shaft.
+                    store.set_selection(Selection::None);
+                    store.set_canvas_selection(vec![]);
+                }
+                Some(_) => {
+                    st.connect_error = Some(crate::state::shaft_ui::NOT_A_MACHINE.to_string());
+                }
+            }
         } else {
             match hit {
                 Some(Hit::Node(id)) if any_tool => {
@@ -824,12 +890,20 @@ pub fn show(
         && let Some(cur) = pointer
     {
         match hit_test(&scene, world_at(&view, cur), view.zoom, true) {
-            Some(hit @ (Hit::Branch(_) | Hit::Conductor(_) | Hit::Node(_))) => {
+            Some(
+                hit @ (Hit::Branch(_)
+                | Hit::Conductor(_)
+                | Hit::Interface(_)
+                | Hit::Shaft(_)
+                | Hit::Node(_)),
+            ) => {
                 if !selected_item_keys(store, &scene).contains(&hit.id().to_string())
                     && !store.selection().contains(
                         match hit {
                             Hit::Branch(_) => EntityKind::Branch,
                             Hit::Conductor(_) => EntityKind::Conductor,
+                            Hit::Interface(_) => EntityKind::Interface,
+                            Hit::Shaft(_) => EntityKind::Shaft,
                             _ => EntityKind::Node,
                         },
                         hit.id(),
@@ -857,6 +931,10 @@ pub fn show(
             Some(Hit::Conductor(id)) => {
                 store.set_selection(Selection::Conductor(id.clone().into()));
                 st.type_chip = Some(TypeChip::new(&id, true, true));
+            }
+            Some(Hit::Interface(id)) => {
+                store.set_selection(Selection::Interface(id.clone().into()));
+                st.type_chip = Some(TypeChip::interface(&id, true));
             }
             _ => {}
         }
@@ -1119,6 +1197,7 @@ fn select_items(store: &mut Store, items: Vec<MultiItem>, additive: bool) {
             Selection::SolidNode(id) => vec![MultiItem::SolidNode(id)],
             Selection::Branch(id) => vec![MultiItem::Branch(id)],
             Selection::Conductor(id) => vec![MultiItem::Conductor(id)],
+            Selection::Interface(id) => vec![MultiItem::Interface(id)],
             _ => vec![],
         }
     } else {
@@ -1240,9 +1319,15 @@ fn keys(
         {
             store.set_pending_source_node_id(None);
             store.set_pending_conductor_source_id(None);
-        } else if store.view.branch_tool.is_some() || store.view.conductor_tool.is_some() {
+        } else if store.view.branch_tool.is_some()
+            || store.view.conductor_tool.is_some()
+            || store.view.interface_tool.is_some()
+            || store.view.shaft_tool
+        {
             store.set_branch_tool(None);
             store.set_conductor_tool(None);
+            store.set_interface_tool(None);
+            store.set_shaft_tool(false);
         } else if st.connect_error.is_some() {
             st.connect_error = None;
         }

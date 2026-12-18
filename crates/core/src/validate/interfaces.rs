@@ -23,18 +23,6 @@ fn optional_fields(itf: &Interface) -> [(&'static str, Option<f64>); 9] {
     ]
 }
 
-/// Whether an interface of `kind` accepts the optional field `field`.
-fn applies(kind: InterfaceKind, field: &str) -> bool {
-    match kind {
-        InterfaceKind::Piston => field != "pressureDifference",
-        InterfaceKind::Bellows => !matches!(
-            field,
-            "pressureDifference" | "frictionForce" | "frictionVelocity"
-        ),
-        InterfaceKind::Diaphragm => matches!(field, "pressureDifference" | "initialPosition"),
-    }
-}
-
 /// Check every interface and every node's wall compliance.
 pub fn validate_interfaces(config: &NetworkConfig) -> Vec<ValidationIssue> {
     let mut errors = super::references::interface_reference_issues(config);
@@ -98,7 +86,7 @@ pub fn validate_interfaces(config: &NetworkConfig) -> Vec<ValidationIssue> {
         }
         for (field, value) in optional_fields(itf) {
             let Some(v) = value else { continue };
-            if !applies(itf.kind, field) {
+            if !itf.kind.accepts(field) {
                 errors.push(ValidationIssue::InterfaceFieldNotApplicable {
                     id: id.clone(),
                     field,

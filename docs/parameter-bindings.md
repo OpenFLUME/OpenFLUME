@@ -75,7 +75,7 @@ Fluid-node `pressure`/`temperature`/`volume`/`heatInput`; solid-node
 `height`/`length`/`roughness`/`elevationChange`; `capillaryChannel` `width`/
 `height`/`length`/`elevationChange`/`contactAngle` (+ `Top`/`Bottom`/`Sides`)/
 `surfaceTension`/`capillaryPressure`/`gasViscosity`/`initialFill`; `heatExchanger`
-`ua`/`k`/`area`; `pump` `ratedSpeed`/`speed`/`efficiency`; `injector` `area`/`cd`; `nozzle`
+`ua`/`k`/`area`; `pump` `ratedSpeed`/`speed`/`efficiency`/`lockedRotorK`/`lockedRotorArea`; `injector` `area`/`cd`; `nozzle`
 `throatArea`/`areaRatio`/`dischargeCoefficient`/`thrustEfficiency`; `turbine`
 `speed`/`designMassFlow`/`designInletPressure`/`designInletTemperature`/
 `designPressureRatio`/`nozzleArea`/`dischargeCoefficient`/`efficiency`/

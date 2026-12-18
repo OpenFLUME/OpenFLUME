@@ -307,6 +307,21 @@ pub fn real_isentropic_dh(
     Ok(ise.state(p_out)?.h - h_in)
 }
 
+/// [`real_isentropic_dh`] (the same value) with its partials
+/// `(∂/∂p_in, ∂/∂h_in, ∂/∂p_out)`: `(T_out ∂s/∂p_in, T_out ∂s/∂h_in − 1,
+/// 1/ρ_out)` by `T ds = dh − dp/ρ` at both ends.
+pub fn real_isentropic_dh_with_partials(
+    fluid: &dyn FluidModel,
+    p_in: f64,
+    h_in: f64,
+    p_out: f64,
+) -> FluidResult<(f64, [f64; 3])> {
+    let ise = super::isentrope::Isentrope::new(fluid, p_in, h_in)?;
+    let out = ise.state(p_out)?;
+    let [a, b, c] = ise.enthalpy_partials(&out)?;
+    Ok((out.h - h_in, [a, b - 1.0, c]))
+}
+
 // ---------------------------------------------------------------------------
 // Compressor
 // ---------------------------------------------------------------------------
@@ -815,6 +830,21 @@ impl Turbine {
         match &self.flow {
             TurbineFlow::Nozzle(nz) => nz.real_mass_flow(fluid, p_in, h_in, p_out),
             _ => Ok(0.0),
+        }
+    }
+
+    /// [`real_nozzle_flow`](Self::real_nozzle_flow) with its partials
+    /// `(∂/∂p_in, ∂/∂h_in, ∂/∂p_out)`.
+    pub fn real_nozzle_flow_with_partials(
+        &self,
+        fluid: &dyn FluidModel,
+        p_in: f64,
+        h_in: f64,
+        p_out: f64,
+    ) -> FluidResult<(f64, [f64; 3])> {
+        match &self.flow {
+            TurbineFlow::Nozzle(nz) => nz.real_mass_flow_with_partials(fluid, p_in, h_in, p_out),
+            _ => Ok((0.0, [0.0; 3])),
         }
     }
 

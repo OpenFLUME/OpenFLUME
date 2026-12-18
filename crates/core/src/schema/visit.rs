@@ -249,11 +249,15 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             rated_speed,
             speed,
             efficiency,
+            locked_rotor_k,
+            locked_rotor_area,
             ..
         } => {
             optional!("ratedSpeed", rated_speed);
             optional!("speed", speed);
             optional!("efficiency", efficiency);
+            optional!("lockedRotorK", locked_rotor_k);
+            optional!("lockedRotorArea", locked_rotor_area);
         }
         BranchComponent::Turbine {
             speed,

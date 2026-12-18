@@ -92,10 +92,20 @@ pub fn validate_shafts(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue> {
                 None => out.push(issue(format!(
                     "Shaft {id} member {b} is not a branch of the network"
                 ))),
-                Some(BranchComponent::Pump { rated_speed, .. }) => {
+                Some(BranchComponent::Pump {
+                    rated_speed,
+                    locked_rotor_k,
+                    locked_rotor_area,
+                    ..
+                }) => {
                     if rated_speed.is_none() {
                         out.push(issue(format!(
                             "Shaft {id} member {b} is a pump without ratedSpeed; the shaft sets its speed through the affinity laws"
+                        )));
+                    }
+                    if locked_rotor_k.is_none() || locked_rotor_area.is_none() {
+                        out.push(issue(format!(
+                            "Pump {b} on shaft {id} can stop. Set lockedRotorK and lockedRotorArea: the stopped rotor's loss coefficient and the flow area it refers to, from vendor data or a four-quadrant test"
                         )));
                     }
                 }

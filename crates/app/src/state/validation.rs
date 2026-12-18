@@ -22,6 +22,7 @@ pub fn is_authored(config: &NetworkConfig) -> bool {
         + config.solid_nodes.as_ref().map_or(0, Vec::len)
         + config.branches.len()
         + config.conductors.as_ref().map_or(0, Vec::len)
+        + config.interfaces.as_ref().map_or(0, Vec::len)
         > 0
 }
 
@@ -136,6 +137,19 @@ pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Opti
                 (|id: String| Selection::Conductor(id.into())) as fn(String) -> Selection,
             )
         }))
+        .chain(config.interfaces.iter().flatten().map(|i| {
+            (
+                i.id.as_str(),
+                (|id: String| Selection::Interface(id.into())) as fn(String) -> Selection,
+            )
+        }))
+        .chain(
+            config
+                .shafts
+                .iter()
+                .flatten()
+                .map(|s| (s.id.as_str(), Selection::Shaft as fn(String) -> Selection)),
+        )
         .chain(
             config
                 .groups
@@ -153,6 +167,25 @@ pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Opti
         }
     }
     best.map(|(_, sel)| sel)
+}
+
+/// The inspector field a validation message names on the element
+/// `match_selection_from_error` picked, as its parameter path
+/// (`branch 'p1'.lockedRotorK`): the earliest field key in the message.
+pub fn match_field_from_error(
+    message: &str,
+    config: &NetworkConfig,
+    sel: &Selection,
+) -> Option<String> {
+    let Selection::Branch(id) = sel else {
+        return None;
+    };
+    let branch = config.branches.iter().find(|b| b.id == *id)?;
+    super::fields::branch_fields(branch.component.type_name())
+        .iter()
+        .filter_map(|d| find_word(message, d.key).map(|i| (i, d.key)))
+        .min_by_key(|(i, _)| *i)
+        .map(|(_, key)| format!("branch '{id}'.{key}"))
 }
 
 fn is_word_char(c: char) -> bool {

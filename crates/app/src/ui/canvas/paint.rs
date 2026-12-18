@@ -2,7 +2,10 @@
 
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
-use super::glyphs::{EdgePath, draw_branch, draw_conductor, draw_interface, draw_node};
+use super::glyphs::{
+    EdgePath, SHAFT_BADGE_RADIUS, draw_branch, draw_conductor, draw_interface, draw_node,
+    draw_shaft,
+};
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
 use crate::state::canvas_geometry::edge_glyph_scale;
@@ -24,6 +27,8 @@ pub enum Hit {
     Note(String),
     Branch(String),
     Conductor(String),
+    Interface(String),
+    Shaft(String),
 }
 
 impl Hit {
@@ -34,7 +39,9 @@ impl Hit {
             | Hit::Group(i)
             | Hit::Note(i)
             | Hit::Branch(i)
-            | Hit::Conductor(i) => i,
+            | Hit::Conductor(i)
+            | Hit::Interface(i)
+            | Hit::Shaft(i) => i,
         }
     }
 }
@@ -662,7 +669,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
         let opacity = scene.edge_opacity(e);
         let faded = faded_painter(painter, opacity);
         let painter = &faded;
-        let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) if h == &e.id);
+        let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) | (EdgeKind::Interface(_), Some(Hit::Interface(h))) if h == &e.id);
         match &e.kind {
             EdgeKind::Branch(component) => {
                 let selected = c.selected(EntityKind::Branch, &e.id);
@@ -743,16 +750,34 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
                 }
             }
             EdgeKind::Interface(kind) => {
+                let selected = c.selected(EntityKind::Interface, &e.id);
                 let tint = c.tint(ChannelEntity::Interface, &e.id);
-                draw_interface(painter, path, kind, zoom, tint);
-                if c.show_labels && tier >= ZoomTier::Full {
+                draw_interface(painter, path, kind, zoom, selected, hovered, tint);
+                let forced = selected || hovered;
+                if c.show_labels && (tier >= ZoomTier::Full || forced) {
                     let beside = (7.0 * zoom + 4.0).max(8.0);
                     let (at, align) = edge_label_anchor(mid, n, 18.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         false,
-                        false,
+                        forced,
                         7,
+                        at,
+                        align,
+                        None,
+                        if selected {
+                            theme::SELECT
+                        } else {
+                            theme::TEXT_3
+                        },
+                        opacity,
+                    );
+                    let (at, align) = edge_label_anchor(mid, n, 30.0, beside);
+                    push(
+                        LabelOwner::Edge(ei),
+                        true,
+                        forced,
+                        8,
                         at,
                         align,
                         None,
@@ -760,6 +785,39 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
                         opacity,
                     );
                 }
+            }
+        }
+    }
+
+    // Shafts over the branches they drive, under the nodes.
+    for s in &scene.shafts {
+        let (badge, mids) = scene.shaft_geometry(s);
+        let badge = c.s(badge);
+        let mids: Vec<Pos2> = mids.into_iter().map(|m| c.s(m)).collect();
+        let selected = c.selected(EntityKind::Shaft, &s.id);
+        let hovered = c.hover == Some(&Hit::Shaft(s.id.clone()));
+        draw_shaft(painter, badge, &mids, zoom, selected, hovered);
+        if c.show_labels && (tier >= ZoomTier::Names || selected || hovered) {
+            let at = badge + vec2((SHAFT_BADGE_RADIUS * zoom).max(5.0) * 1.6 + 4.0, 0.0);
+            painter.text(
+                at,
+                Align2::LEFT_CENTER,
+                &s.label,
+                font::LABEL.font_id(),
+                if selected {
+                    theme::SELECT
+                } else {
+                    theme::TEXT_3
+                },
+            );
+            if let Some(v) = c.readout(ChannelEntity::Shaft, &s.id) {
+                painter.text(
+                    at + vec2(0.0, 12.0),
+                    Align2::LEFT_CENTER,
+                    v,
+                    font::LABEL.font_id(),
+                    theme::TEXT_3,
+                );
             }
         }
     }

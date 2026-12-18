@@ -90,6 +90,8 @@ pub fn preselect_target<'a>(
         | (Selection::SolidNode(id), SweepTarget::SolidNode { id: t, .. }) => id == t,
         (Selection::Branch(id), SweepTarget::Branch { id: t, .. }) => id == t,
         (Selection::Conductor(id), SweepTarget::Conductor { id: t, .. }) => id == t,
+        (Selection::Interface(id), SweepTarget::Interface { id: t, .. }) => id == t,
+        (Selection::Shaft(id), SweepTarget::Shaft { id: t, .. }) => id == t,
         _ => false,
     };
     descriptors
@@ -106,6 +108,8 @@ pub fn sweep_target_group_label(target: &SweepTarget) -> &'static str {
         SweepTarget::SolidNode { .. } => "Solid nodes",
         SweepTarget::Branch { .. } => "Branches",
         SweepTarget::Conductor { .. } => "Conductors",
+        SweepTarget::Interface { .. } => "Interfaces",
+        SweepTarget::Shaft { .. } => "Shafts",
     }
 }
 

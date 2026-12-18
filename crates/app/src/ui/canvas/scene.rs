@@ -263,6 +263,19 @@ pub fn segments_for(bow_px: f32) -> usize {
     (n as usize).clamp(2, 64)
 }
 
+/// A shaft: drawn as a badge above its member machines, with a spoke to
+/// each member's symbol (it is not a node-to-node link).
+#[derive(Debug, Clone)]
+pub struct SceneShaft {
+    pub id: String,
+    pub label: String,
+    /// Indices into [`Scene::edges`] of the member branches shown here.
+    pub members: Vec<usize>,
+}
+
+/// How far a shaft's badge sits above its members' symbols (world px).
+pub const SHAFT_RISE: f32 = 44.0;
+
 /// A node of another subnetwork shown in a subnetwork tab as a port.
 #[derive(Debug, Clone)]
 pub struct Ghost {
@@ -283,6 +296,7 @@ pub struct Scene {
     pub notes: Vec<SceneNote>,
     pub edges: Vec<SceneEdge>,
     pub ghosts: Vec<Ghost>,
+    pub shafts: Vec<SceneShaft>,
 }
 
 fn depth_of(depth: &HashMap<String, f32>, id: &str) -> f32 {
@@ -597,8 +611,32 @@ impl Scene {
                 label_side: 1.0,
             });
         }
+        let mut shafts = Vec::new();
+        for s in cfg.shafts.iter().flatten() {
+            if !vis.fluid_branches {
+                break;
+            }
+            let members: Vec<usize> = s
+                .members
+                .iter()
+                .filter_map(|m| {
+                    edges.iter().position(|e| {
+                        matches!(e.kind, EdgeKind::Branch(_)) && e.id == m.branch.as_str()
+                    })
+                })
+                .collect();
+            if members.is_empty() {
+                continue;
+            }
+            shafts.push(SceneShaft {
+                id: s.id.clone(),
+                label: label_of(&s.label, &s.id),
+                members,
+            });
+        }
         scene.edges = edges;
         scene.ghosts = ghosts;
+        scene.shafts = shafts;
         if let Some(depth) = depth {
             scene.depth = depth.clone();
             // Nearest first: hit testing takes the first match, painting walks
@@ -654,6 +692,28 @@ impl Scene {
             ));
         }
         r
+    }
+
+    /// A shaft's badge centre and its members' symbol centres (world),
+    /// following this frame's routing: the badge sits at the members'
+    /// centroid, lifted [`SHAFT_RISE`] when that is on or near a member's
+    /// symbol (one member, or members in a row).
+    pub fn shaft_geometry(&self, s: &SceneShaft) -> (Pos2, Vec<Pos2>) {
+        let mids: Vec<Pos2> = s
+            .members
+            .iter()
+            .filter_map(|i| self.edges.get(*i))
+            .map(SceneEdge::mid_point)
+            .collect();
+        let n = mids.len().max(1) as f32;
+        let c = (mids.iter().fold(Vec2::ZERO, |a, p| a + p.to_vec2()) / n).to_pos2();
+        let crowded = mids.iter().any(|m| (*m - c).length() < SHAFT_RISE);
+        let badge = if crowded {
+            c - vec2(0.0, SHAFT_RISE)
+        } else {
+            c
+        };
+        (badge, mids)
     }
 
     pub fn element_count(&self) -> usize {

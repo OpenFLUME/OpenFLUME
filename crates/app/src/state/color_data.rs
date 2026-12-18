@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 use openflume_core::fluid_assignment::resolve_fluid_spec;
 use openflume_core::schema::{
-    BranchId, ConductorId, FluidModelKind, FluidNode, FluidPreset, NetworkConfig, NodeId, Param,
+    BranchId, ConductorId, FluidModelKind, FluidNode, FluidPreset, InterfaceId, NetworkConfig,
+    NodeId, Param,
 };
 
 use super::channels::{
@@ -31,11 +32,12 @@ pub type ColorBy = Option<ChannelField>;
 /// Transient-only quantities are included: a steady result simply has no values
 /// for them and the diagram greys out.
 pub fn color_by_options() -> Vec<ChannelFieldInfo> {
-    // Interfaces are drawn as ties without a colour of their own.
+    // Interfaces and shafts are drawn without a colour of their own.
     list_channel_fields()
         .into_iter()
         .filter_map(|mut info| {
-            info.entities.retain(|e| *e != ChannelEntity::Interface);
+            info.entities
+                .retain(|e| !matches!(e, ChannelEntity::Interface | ChannelEntity::Shaft));
             (!info.entities.is_empty()).then_some(info)
         })
         .collect()
@@ -179,7 +181,7 @@ impl ColorData {
             ChannelEntity::Branch => self.branch_values.get(id),
             ChannelEntity::SolidNode => self.solid_values.get(id),
             ChannelEntity::Conductor => self.conductor_values.get(id),
-            ChannelEntity::Interface => None,
+            ChannelEntity::Interface | ChannelEntity::Shaft => None,
         }
         .copied()
     }
@@ -682,6 +684,10 @@ pub struct Snapshot {
     pub branches: HashMap<BranchId, BranchSnapshot>,
     pub solid_nodes: HashMap<NodeId, Option<f64>>,
     pub conductors: HashMap<ConductorId, Option<f64>>,
+    /// Interface displacement \[m\].
+    pub interfaces: HashMap<InterfaceId, Option<f64>>,
+    /// Shaft speed \[rpm\].
+    pub shafts: HashMap<String, Option<f64>>,
 }
 
 pub fn resolve_snapshot(
@@ -703,6 +709,12 @@ pub fn resolve_snapshot(
     }
     for c in config.conductors.iter().flatten() {
         s.conductors.insert(c.id.clone(), None);
+    }
+    for i in config.interfaces.iter().flatten() {
+        s.interfaces.insert(i.id.clone(), None);
+    }
+    for sh in config.shafts.iter().flatten() {
+        s.shafts.insert(sh.id.clone(), None);
     }
     let source = match (running, result, live_result) {
         (_, Some(SolveOutput::Steady(_)), _) => result,
@@ -738,6 +750,12 @@ pub fn resolve_snapshot(
             for (id, c) in r.conductors.iter().flatten() {
                 s.conductors.insert(id.clone(), Some(c.heat_rate));
             }
+            for (id, i) in r.interfaces.iter().flatten() {
+                s.interfaces.insert(id.clone(), Some(i.position));
+            }
+            for (id, sh) in r.shafts.iter().flatten() {
+                s.shafts.insert(id.clone(), Some(sh.speed));
+            }
         }
         Some(SolveOutput::Transient(t)) if !t.times.is_empty() => {
             let idx = time_index
@@ -768,6 +786,12 @@ pub fn resolve_snapshot(
             }
             for (id, c) in t.conductors.iter().flatten() {
                 s.conductors.insert(id.clone(), at(&c.heat_rate));
+            }
+            for (id, i) in t.interfaces.iter().flatten() {
+                s.interfaces.insert(id.clone(), at(&i.position));
+            }
+            for (id, sh) in t.shafts.iter().flatten() {
+                s.shafts.insert(id.clone(), at(&sh.speed));
             }
         }
         _ => {}

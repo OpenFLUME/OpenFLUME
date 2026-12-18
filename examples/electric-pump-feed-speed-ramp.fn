@@ -4,7 +4,7 @@ settings: {"mode":"transient","dt":0.02,"endTime":2,"tolerance":0.000001,"maxIte
 fluid: {"model":"incompressible","params":{"rho":998,"mu":0.001,"cp":4180}}
 registers: {"n":3000}
 logic: [{"id":"speedRamp","on":"stepStart","when":"1","set":{"n":"30000 * clamp(t / 1.0, 0.1, 1)"}}]
-controllers: [{"id":"motorDrive","type":"register","register":"n","output":{"kind":"pumpSpeed","id":"pump"},"limits":{"min":0,"max":30000}}]
+controllers: [{"id":"motorDrive","type":"register","register":"n","output":{"kind":"pumpSpeed","id":"pump"},"limits":{"min":3000,"max":30000}}]
 node "tank" boundary @ (2, 2) data: {"pressure":300000,"temperature":293,"label":"Propellant tank (3 bar)","position":{"x":0,"y":0,"z":0}}
 node "pumpOut" internal @ (232, 2) data: {"pressure":300000,"temperature":293,"volume":0.0001,"label":"Pump discharge","position":{"x":0.2,"y":0,"z":0}}
 node "manifold" internal @ (462, 2) data: {"pressure":300000,"temperature":293,"volume":0.0001,"label":"Injector manifold","position":{"x":2.2,"y":0,"z":0}}

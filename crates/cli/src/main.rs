@@ -276,12 +276,8 @@ struct ServeArgs {
     /// which containers and shells often set for other purposes.)
     #[arg(long, env = "OPENFLUME_HOST", default_value = serve::DEFAULT_HOST)]
     host: String,
-    #[arg(
-        long,
-        env = "PORT",
-        default_value_t = serve::DEFAULT_PORT,
-        value_parser = clap::value_parser!(u16).range(1..)
-    )]
+    /// TCP port; 0 binds a free port, named on the first stdout line.
+    #[arg(long, env = "PORT", default_value_t = serve::DEFAULT_PORT)]
     port: u16,
     /// Enable POST /api/library/components on a non-loopback bind. Anyone who
     /// can reach the port can then add code to your library.
@@ -491,8 +487,11 @@ fn prepare(args: &ModelArgs) -> Result<(NetworkConfig, Vec<String>), Failure> {
     Ok((config, issues))
 }
 
-/// Advisory model warnings (`model_advisor::transport_model_warnings`): the
-/// model is runnable, but part of the answer rests on a fallback.
+/// Advisory model warnings (`model_advisor::transport_model_warnings`,
+/// `validate::controllers::controller_warnings`,
+/// `validate::solver_settings::solver_settings_warnings`): the model is
+/// runnable, but part of the answer rests on a fallback or a setting cannot
+/// be met.
 fn model_warnings(config: &NetworkConfig) -> Vec<String> {
     transport_model_warnings(config)
         .into_iter()
@@ -500,6 +499,12 @@ fn model_warnings(config: &NetworkConfig) -> Vec<String> {
             config,
         ))
         .map(|w| w.message)
+        .chain(
+            openflume_core::validate::controllers::controller_warnings(config)
+                .iter()
+                .chain(&openflume_core::validate::solver_settings::solver_settings_warnings(config))
+                .map(ToString::to_string),
+        )
         .collect()
 }
 
