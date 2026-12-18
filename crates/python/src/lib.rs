@@ -744,7 +744,12 @@ fn combustion_gas<'py>(
     let p: CombustionPropellants = serde_json::from_value(json!(propellants)).map_err(|_| {
         value_error(
             py,
-            format!("unknown propellant pair {propellants:?} (lox-rp1, lox-ch4)"),
+            format!(
+                "unknown propellant pair {propellants:?} ({})",
+                CombustionPropellants::ALL
+                    .map(CombustionPropellants::as_str)
+                    .join(", ")
+            ),
         )
     })?;
     let r = lookup_combustion_gas(p, pc, of).map_err(|e| value_error(py, e.to_string()))?;

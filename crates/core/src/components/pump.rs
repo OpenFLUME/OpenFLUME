@@ -44,7 +44,8 @@ pub struct Pump {
     /// Operating speed written by a controller or a driving shaft \[rpm\];
     /// wins over `speed.operating` once set.
     pub speed_override: Option<f64>,
-    /// Hydraulic over shaft power, for the shaft torque; `None` is 1.
+    /// Hydraulic over shaft power, for the shaft torque and the shaft power
+    /// into the fluid; `None` is 1.
     pub efficiency: Option<f64>,
     /// Locked-rotor resistance at low speed.
     pub locked_rotor: Option<LockedRotor>,
@@ -111,7 +112,8 @@ impl Pump {
         (r < LOCKED_ROTOR_BLEND).then_some((lr, r))
     }
 
-    /// Pump efficiency (hydraulic over shaft power) for the shaft torque.
+    /// Pump efficiency (hydraulic over shaft power) for the shaft torque and
+    /// the shaft power into the fluid.
     pub fn with_efficiency(mut self, efficiency: Option<f64>) -> Self {
         self.efficiency = efficiency;
         self
@@ -124,8 +126,10 @@ impl Pump {
     }
 
     /// Torque the pump draws from its shaft \[N·m\] at volumetric flow `q`
-    /// \[m³/s\]: shaft power `q ΔP_rise(q)/η` over ω; 0 at rest (the rise
-    /// vanishes with speed) and without a rated speed.
+    /// \[m³/s\]: the absorbed power [`absorbed_power`](Self::absorbed_power)
+    /// of the hydraulic power `q ΔP_rise(q)` over ω; 0 at rest (the rise
+    /// vanishes with speed), without a rated speed and where the flow would
+    /// drive the impeller.  Never negative.
     pub fn shaft_torque(&self, q: f64) -> f64 {
         let Some(n) = self.operating_speed() else {
             return 0.0;
@@ -140,7 +144,82 @@ impl Pump {
             Some((_, r)) => Self::blend_weight(r) * self.rise(q),
             None => self.rise(q),
         };
-        q * rise / self.efficiency.unwrap_or(1.0) / omega
+        self.absorbed_power(q * rise) / omega
+    }
+
+    /// Shaft power \[W\] a pump absorbs at hydraulic power `h = Q ΔP_rise`
+    /// \[W\], sign included: `h/η` while the pump works on the fluid
+    /// (h ≥ 0), and 0 when h < 0.  The pump never delivers power to its
+    /// shaft.
+    ///
+    /// h < 0 with the impeller turning forward is reverse flow against the
+    /// rise, or forward flow beyond free delivery.  Both lie in the
+    /// dissipation and braking regions of the four-quadrant (complete)
+    /// characteristic, where a centrifugal pump absorbs shaft power rather
+    /// than delivering it (Knapp, *Trans. ASME* 59, 1937; Stepanoff,
+    /// *Centrifugal and Axial Flow Pumps*, 2nd ed., Wiley 1957; Brennen,
+    /// *Hydrodynamics of Pumps*, Oxford 1994).  A single-quadrant curve
+    /// carries no torque there, so the pump takes the energy-safe lower
+    /// bound: no torque either way.  The braking torque of a real machine
+    /// is not modeled; a four-quadrant characteristic in Suter's form
+    /// (Suter, *Escher Wyss Mitteilungen*, 1966) would be the extension.
+    ///
+    /// The law is continuous at h = 0 (both branches are 0) with a kink in
+    /// slope, 1/η against 0.  The kink is kept: the energy row's Jacobian at
+    /// exactly h = 0 takes the h ≥ 0 branch, as the upwinding takes the
+    /// forward branch at ṁ = 0.
+    pub fn absorbed_power<S: Scalar>(&self, h: S) -> S {
+        if h.value() >= 0.0 {
+            h / self.efficiency.unwrap_or(1.0)
+        } else {
+            S::constant(0.0)
+        }
+    }
+
+    /// Hydraulic power `Q ΔP_rise(Q)` \[W\] at mass flow `mdot` \[kg/s\]
+    /// and density `rho` \[kg/m³\] of the node the flow leaves, Q = ṁ/ρ,
+    /// sign included (negative for reverse flow against a positive rise).
+    /// Inside the locked-rotor blend only the hydraulic part `w ΔP_rise`
+    /// counts, as in [`shaft_torque`](Self::shaft_torque).
+    pub fn hydraulic_power<S: Scalar>(&self, mdot: S, rho: S) -> S {
+        let q = mdot / rho;
+        let rise = match self.locked_ratio() {
+            Some((_, r)) => self.rise_s(q) * Self::blend_weight(r),
+            None => self.rise_s(q),
+        };
+        q * rise
+    }
+
+    /// Shaft power \[W\] at mass flow `mdot` and upstream density `rho`:
+    /// the [`absorbed_power`](Self::absorbed_power) of the
+    /// [`hydraulic_power`](Self::hydraulic_power), in either flow
+    /// direction; ω times [`shaft_torque`](Self::shaft_torque) on a shaft,
+    /// to rounding.
+    pub fn shaft_power<S: Scalar>(&self, mdot: S, rho: S) -> S {
+        self.absorbed_power(self.hydraulic_power(mdot, rho))
+    }
+
+    /// Power the pump adds to the energy balance of the fluid \[W\], in
+    /// either flow direction, at the node the flow discharges into.  Where
+    /// the fluid's enthalpy carries the flow work it is the absorbed shaft
+    /// power P, so shaft and fluid work close exactly (and h does not change
+    /// across the pump for h < 0).  Where it does not
+    /// ([`FluidModel::enthalpy_includes_flow_work`](crate::fluids::FluidModel::enthalpy_includes_flow_work))
+    /// it is the dissipation P − H: `H (1/η − 1)` for H ≥ 0 and `|H|` for
+    /// H < 0, never negative and continuous at H = 0.
+    pub fn power_into_fluid<S: Scalar>(&self, mdot: S, rho: S, flow_work: bool) -> S {
+        let h = self.hydraulic_power(mdot, rho);
+        let w = self.absorbed_power(h);
+        if flow_work { w } else { w - h }
+    }
+
+    /// [`rise`](Self::rise) in a generic scalar.
+    fn rise_s<S: Scalar>(&self, q: S) -> S {
+        match self.speed_ratio() {
+            None => self.interpolate_s(q),
+            Some(r) if r > 0.0 => self.interpolate_s(q / r) * (r * r),
+            Some(_) => S::constant(0.0),
+        }
     }
 
     /// The curve at rated speed `rated`, run at `operating` \[rpm\].

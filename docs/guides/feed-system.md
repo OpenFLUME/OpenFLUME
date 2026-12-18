@@ -238,8 +238,9 @@ print(net.solve().branch("inj")["mdot"])
 - Cavitation is checked only at a `cavitatingVenturi` closure. Valves,
   orifices, pumps and low-pressure liquid nodes are not checked. If you throttle a liquid line
   close to saturation, check local pressure against vapor pressure yourself.
-- A pump is a pressure-rise-versus-volumetric-flow curve only, with no
-  shaft-work term, so pump heating of the fluid is not captured.
+- A pump is a pressure-rise-versus-volumetric-flow curve with one
+  efficiency. Its shaft power heats the propellant (user manual §4.3.10),
+  with no NPSH or cavitation check.
 - Two-phase flow uses the homogeneous equilibrium model (HEM), which matters if
   your line flashes or is still chilling down; see the
   [chilldown tutorial](cryogenic-chilldown.md).

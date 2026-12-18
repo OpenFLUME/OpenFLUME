@@ -25,6 +25,8 @@ use crate::solver::conductor_h::{HMap, effective_h};
 use crate::solver::interfaces::positions_in;
 use crate::solver::types::{ConductorKind, SolverContext, SolverResult, StepState};
 
+use super::real_fluid_energy::add_pump_work;
+
 /// Mixture-aware property access for the legacy energy update.  In a species
 /// network a node's assigned fluid is the CARRIER continuum, whose
 /// cp/cv/h/u/ρ are NOT the mixture's: reading them mixes substances inside
@@ -345,6 +347,7 @@ impl NodeBalance<'_> {
         for qb in self.branch_heats()? {
             rhs += qb;
         }
+        rhs = add_pump_work(ctx, state, x, node, rhs)?;
         rhs -= self.boundary_work(dt, prev_state);
         let denom = coeff_storage + coeff_out + self.conv_coeff;
         if denom > MIN_BALANCE_DENOM {
@@ -454,6 +457,7 @@ impl NodeBalance<'_> {
                 branch_heat_in = true;
             }
         }
+        h_sum = add_pump_work(ctx, state, x, node, h_sum)?;
         let q = ctx.heat_input_of_node(node);
         // No enthalpy enters the node at all — no inflow, no heat, no
         // convection — so the steady balance does not determine its T: with only

@@ -89,7 +89,7 @@ a new backend:
 
 1. Add the variant to `PropertyBackend` (`fluids/mod.rs`), with `as_str`,
    `parse` and `REAL_FLUID_BACKENDS`.
-2. Add its arm in `create_real_fluid` (`fluids/mod.rs`).
+2. Add its arm in `create_real_fluid` (`fluids/config.rs`).
 3. Either implement `EosState` (with `const BACKEND`) and `EosSource` for the
    new state and data types and construct `EosFluid::<S>::new(name)`
    (tabular), or implement `FluidModel` directly (INCOMP, which also needs a

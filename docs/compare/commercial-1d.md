@@ -75,8 +75,7 @@ current features, licensing, and pricing.
   timing. OpenFLUME has lumped inertia only, with no method of
   characteristics.
 - **Detailed compressor or turbine systems.** Turbines and compressors are
-  lumped map machines on a shaft, with no stage stacking, surge cycle or
-  pump shaft-work heating.
+  lumped map machines on a shaft, with no stage stacking or surge cycle.
 - **Shocks**, separated nozzles, or supersonic-to-subsonic transitions.
 - **High-void-fraction two-phase pressure drop.** OpenFLUME uses HEM only,
   which under-predicts it.

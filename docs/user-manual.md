@@ -410,8 +410,9 @@ single-characteristic machines (sections 4.3.23 and 4.3.24) with no stage
 stacking, blade-row model, tip clearance, heat soak or rotating stall. A
 compressor beyond its surge line is flagged, not modeled: there is no surge
 cycle. The shaft speed is not part of the Newton system (section 4.5.4).
-Pumps stay pump curves: their shaft work does not enter the energy
-equation, so pump heating of the fluid is not captured.
+Pumps are pump curves with a single efficiency: there is no cavitation,
+NPSH or efficiency map, and their shaft work enters the fluid as one
+lumped term (section 4.3.10).
 
 **No general junction mixing.** Unlike fluids cannot meet at a node. Couple them
 thermally through a solid wall or a `heatExchanger` (section 4.3.20). The one exception is a declared reacting
@@ -1455,8 +1456,10 @@ $$\frac{d}{dt}(m u) = \sum_\text{in} \dot mh_\text{upwind} - \sum_\text{out} \do
 
 with $m = \rho V$, $u$ the specific internal energy, and $h$ the specific
 enthalpy. $\dot Q_\text{in}$ collects the node `heatInput`, convective heat from
-attached conductors, any branch heat delivered by a `heatedPipe`, and the duty
-of a `heatExchanger` whose stream leaves into the node (section 4.3.20).
+attached conductors, any branch heat delivered by a `heatedPipe`, the duty
+of a `heatExchanger` whose stream leaves into the node (section 4.3.20), and
+the shaft power of a pump, compressor or turbine whose outlet is the node
+(sections 4.3.10, 4.3.23 and 4.3.24).
 
 Storing $u$ and fluxing $h$ is what accounts for flow work. For an ideal gas,
 $c_p - c_v = R$, which gives adiabatic blowdown cooling
@@ -1899,29 +1902,57 @@ $Q = \dot m/\rho$, and returned as a negative drop:
 $$\Delta P_\text{pump} = -\text{interp}(Q)$$
 
 The curve must be monotonically decreasing in rise so that a unique operating
-point exists. The pump adds no shaft work to the energy equation (section
-1.7).
+point exists.
 
-**Speed.** `ratedSpeed` $N_0$ marks the curve as the characteristic at that
-speed, and `speed` $N$ (default $N_0$, both in rpm) is the operating speed.
-The affinity laws for a fixed impeller scale flow with $N$ and head with
-$N^2$ (Karassik et al., _Pump Handbook_, 4th ed., McGraw-Hill, 2008), so at
-constant density
+**Work.** With the hydraulic power $H = Q\,\Delta P_\text{rise}$, sign
+included, and $Q = \dot m/\rho_\text{up}$ at the node the flow leaves, the
+pump absorbs the shaft power
 
-$$\Delta P_\text{rise}(Q, N) = \left(\frac{N}{N_0}\right)^2 \text{interp}\!\left(Q\,\frac{N_0}{N}\right)$$
+$$\dot W = \begin{cases} H/\eta, & H \ge 0 \\ 0, & H < 0 \end{cases}$$
 
-and the rise is zero at $N = 0$. A pump without `ratedSpeed` evaluates the
-curve directly and gives bit-identical results to a pump model without the
-speed fields. Both fields are formula-bindable. In a transient, a register
-controller with output `pumpSpeed` sets the operating speed each step
-([`docs/usercode.md`](usercode.md)); that target needs `ratedSpeed`, and
-validation rejects it otherwise. The `electric-pump-feed-speed-ramp` example
-ramps a feed pump from 10 % to full speed.
+with `efficiency` $\eta$ (default 1). The density is the same as in the
+momentum row. On a shaft $\dot W = \tau\omega$ (below), and inside the
+locked-rotor blend the rise is its hydraulic part $w\,\Delta P_\text{rise}$.
+$H < 0$ with the impeller turning forward is reverse flow against the rise,
+or forward flow beyond free delivery, where the curve's rise is negative.
+Both lie in the dissipation and braking regions of the four-quadrant
+characteristic, where a pump absorbs shaft power and never delivers it
+(Knapp, _Trans. ASME_ 59, 1937; Stepanoff 1957; Brennen 1994). A
+single-quadrant curve gives no torque there, so the pump takes the
+energy-safe lower bound: no torque either way. The braking torque of a real
+pump is not modeled; a four-quadrant characteristic in Suter's form would
+be the extension. The law is continuous at $H = 0$ with a kink in slope;
+the Jacobian there takes the $H \ge 0$ branch.
+
+$\dot W$ enters the energy row of the node the flow discharges into: the
+outlet for forward flow, the inlet for reverse flow. How much of it depends
+on the fluid model's enthalpy. The real-fluid, `incompCoolant`, ideal-gas and
+thermally perfect models use the thermodynamic $h = u + P/\rho$, which
+carries the flow work, so the fluid takes all of $\dot W$:
+$|\dot m|\,\Delta h = \dot W$, and shaft and fluid work close exactly. For
+$H < 0$ the enthalpy does not change across the pump, as across a valve. An
+ideal pump raises $h$ by $\Delta P/\rho_\text{in}$, the reversible
+steady-flow work $\int v\,dP$ at the inlet volume (Çengel and Boles,
+_Thermodynamics: An Engineering Approach_, 9th ed., McGraw-Hill, 2019,
+ch. 7), and $\eta < 1$ adds the dissipation. At $\eta = 1$ a 10 MPa rise
+warms water from 300 K by 0.21 K, liquid oxygen from 90 K by 2.0 K and
+liquid hydrogen from 20 K by 4.5 K ($\Delta h$ = 10.0, 8.75 and
+140 kJ/kg). An isenthalpic outlet would be colder than the inlet in all
+three. The analytic liquids (`incompressible`, `expandableLiquid`) use
+$h = c_p T$, which drops $P/\rho$ (section 4.1.3). Only the dissipation
+$\dot W - H$ heats them: $H(1/\eta - 1)$ for a pump doing work, so
+$\Delta T = \Delta P\,(1/\eta - 1)/(\rho c_p)$ and no change at $\eta = 1$,
+and $|H|$ for $H < 0$, the hydraulic power the fluid gives up. The tests
+close shaft and fluid work for forward flow, reverse flow and negative rise,
+check that reverse flow does not spin up an unpowered shaft, and check the
+term's analytic Jacobian (`crates/core/tests/pump_work.rs`,
+`crates/core/tests/analytic_jacobian.rs`).
 
 **On a shaft.** A pump that is a member of a shaft (section 3.15) takes its
 speed from the shaft and loads it with the torque
-$\tau = Q\,\Delta P_\text{rise}/(\eta\,\omega)$, where `efficiency` $\eta$
-(default 1, formula-bindable) is hydraulic over shaft power. By the affinity
+$\tau = \dot W/\omega$, where `efficiency` $\eta$ (default 1,
+formula-bindable) is hydraulic over shaft power while the pump does work.
+$\tau \ge 0$: the flow never drives the shaft. By the affinity
 laws $\tau$ scales with $N^2$ at a fixed flow coefficient, and it is
 finite at $\omega \to 0$. A shaft pump needs `ratedSpeed` and the
 locked-rotor fields below, and a `pumpSpeed` controller may not also drive
@@ -4517,9 +4548,10 @@ model; ρ, cp and μ are the CoolProp fits at each node's (P, T).
 
 **Check.** `crates/core/tests/incomp_coolant_network.rs` asserts, from the
 INCOMP library directly: one loop flow (0.540 kg/s) and a stagnant tank line;
-ṁ·Δh = 5 kW on the cold plate and −5 kW on the radiator to 1e-5; ṁ·cp·ΔT
-(2.48 K rise, cp at the mean temperature) within 0.2 % of 5 kW; the radiator's
-ε-NTU duty within 0.2 %; supply and return ΔP (8.38 kPa each, Re ≈ 11,400)
+ṁ·Δh = 5 kW on the cold plate to 1e-6; the pump's shaft power
+Q·ΔP ≈ 13 W as ṁ·Δh across the pump to 0.4 %; 5 kW plus that power out of
+the radiator to 1e-5; ṁ·cp·ΔT (2.48 K rise, cp at the mean temperature)
+within 0.2 % of 5 kW; the radiator's ε-NTU duty within 0.2 %; supply and return ΔP (8.38 kPa each, Re ≈ 11,400)
 against Darcy–Weisbach with Swamee–Jain and the fitted viscosity to 1e-7; and
 the tank-to-suction hydrostatic head ρ̄·g·0.5 m to 1e-7.
 
@@ -4541,7 +4573,8 @@ node carries the 20 kW `heatInput`. The `heatExchanger` on the glycol side
 valve to a 200 kPa return, as the named fluid `facility`.
 
 **Check.** About 1.43 kg/s of glycol and 1.42 kg/s of water. The exchanger duty
-equals the rack load to 1e-9, with ε = 0.43, NTU = 0.72 and a 4.9 K approach.
+equals the rack load plus the pump's 84 W of shaft power to 1e-9, with
+ε = 0.43, NTU = 0.72 and a 4.9 K approach.
 The glycol leaves the rack at 26.5 °C and returns at 22.9 °C; the water leaves
 at 21.4 °C (`crates/core/tests/examples.rs`). The pump curve and K values are
 illustrative.
@@ -4724,7 +4757,9 @@ rest. The turbine and pump figures are parametric, not a particular machine.
 torque spins the rotor up, its torque falls with $\nu$ while the pump torque
 grows as $N^2$, and the shaft settles at 34 250 rpm with 7.27 kW on the
 shaft, 41.7 bar at the pump discharge and 0.926 kg/s through the injector.
-The example test checks a monotone spin-up, the final speed within 0.1 % of
+The pump's 7.2 kW of shaft power at efficiency 0.5 dissipates 3.6 kW into
+the water, which leaves the pump 0.93 K warmer
+(`crates/core/tests/pump_work.rs`). The example test checks a monotone spin-up, the final speed within 0.1 % of
 the steady solve of the same network, and the steady power balance
 turbine = pump + friction to $10^{-6}$.
 

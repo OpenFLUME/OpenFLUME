@@ -51,10 +51,7 @@ pub fn propellant_choices() -> Vec<CombustionPropellants> {
 
 /// The persisted name of a propellant pair (`lox-rp1`).
 pub fn propellant_name(p: CombustionPropellants) -> &'static str {
-    match p {
-        CombustionPropellants::LoxRp1 => "lox-rp1",
-        CombustionPropellants::LoxCh4 => "lox-ch4",
-    }
+    p.as_str()
 }
 
 /// The product fluid must be a NAMED entry of the model's product fluid
