@@ -94,6 +94,14 @@ def test_transient_blowdown_pressure_decays():
     assert frame.index.name == "time"
 
 
+def test_piston_tank_interface_histories():
+    result = of.example("piston-tank-blowdown").solve()
+    assert result.converged
+    x = list(result.series("piston", "position"))
+    assert x[0] == 0.0 and x[-1] == pytest.approx(0.39)
+    assert result.interfaces["piston"]["bottomedOut"][-1] is True
+
+
 def test_mode_override():
     net = of.example("Tank blowdown")
     steady = net.solve("steady")
