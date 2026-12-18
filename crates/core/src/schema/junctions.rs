@@ -36,7 +36,8 @@ pub enum CombustionPropellants {
 #[serde(
     tag = "type",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase"
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
 )]
 pub enum JunctionModelConfig {
     /// NASA CEA chamber-equilibrium tables, bilinear in (ln Pc, O/F)

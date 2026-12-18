@@ -204,6 +204,10 @@ pub struct TpgParams<'a> {
 }
 
 impl<'a> TpgParams<'a> {
+    /// Every `params` key the model takes.  Validation rejects any other
+    /// key, so a misspelt one cannot leave the fuel–air ratio at its default.
+    pub const KEYS: [&'static str; 2] = [FUEL_AIR_RATIO_PARAM, FUEL_PARAM];
+
     pub fn read(params: FluidParams<'a>) -> Self {
         TpgParams {
             fuel_air_ratio: params.and_then(|p| p.get(FUEL_AIR_RATIO_PARAM)),

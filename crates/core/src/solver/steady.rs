@@ -138,18 +138,23 @@ pub fn solve_steady(
     let mut shaft_balance = None;
     if !ctx.shafts.is_empty() && res.converged() {
         let mut last = None;
+        // The work of every network solve of the speed search counts; the
+        // last one starts from a balanced state and may need almost none.
+        let mut newton_iterations = res.newton_iterations;
         let balance = balance_shafts(&mut ctx, &mut state, &mut |c, s| {
             let mut opts = controls.options();
             opts.should_abort = Some(&abort);
             opts.cancel = cancel.as_ref();
             let r = solve_state_step(c, s, &mut opts)?;
             let ok = r.converged();
+            newton_iterations += r.newton_iterations;
             last = Some(r);
             Ok(ok)
         })?;
         if let Some(r) = last {
             res = r;
         }
+        res.newton_iterations = newton_iterations;
         shaft_balance = Some(balance);
     }
 
@@ -453,6 +458,7 @@ fn pack_steady_result(
     Ok(SteadyResult {
         converged: res.converged(),
         iterations: res.iterations as u32,
+        newton_iterations: Some(res.newton_iterations as u32),
         residual: res.residual,
         junctions,
         nodes,

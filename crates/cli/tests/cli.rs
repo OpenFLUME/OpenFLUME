@@ -194,6 +194,27 @@ fn examples_write_never_overwrites_without_force() {
     assert_eq!(v["converged"], true);
 }
 
+#[test]
+fn the_steady_summary_counts_the_newton_iterations_of_the_shaft_speed_search() {
+    let out = run(&["solve", "example:single-spool-gas-turbine-nasa-t-mats-maps"]);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    let line = out
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("steady: converged after"))
+        .unwrap_or_else(|| panic!("{}", out.stdout));
+    let v = solve_json(&["example:single-spool-gas-turbine-nasa-t-mats-maps"]);
+    let newton = v["newtonIterations"].as_u64().unwrap();
+    let solves = v["shafts"]["spool"]["iterations"].as_u64().unwrap();
+    assert!(newton > solves, "{line}");
+    assert!(
+        line.contains(&format!(
+            "after {newton} Newton iterations ({solves} shaft speed solves)"
+        )),
+        "{line}"
+    );
+}
+
 // ── validate ───────────────────────────────────────────────────────────────
 
 #[test]

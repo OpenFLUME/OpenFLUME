@@ -215,15 +215,20 @@ pub fn to_summary(solution: &Solution) -> String {
     let converged = solution.converged();
     match solution {
         Solution::Steady(r) => {
+            let shaft_solves = r
+                .shafts
+                .as_ref()
+                .and_then(|m| m.values().find_map(|s| s.iterations))
+                .map_or(String::new(), |n| format!(" ({n} shaft speed solves)"));
             let _ = writeln!(
                 out,
-                "steady: {} after {} iterations, residual {:.3e}",
+                "steady: {} after {} Newton iterations{shaft_solves}, residual {:.3e}",
                 if converged {
                     "converged"
                 } else {
                     "NOT converged"
                 },
-                r.iterations,
+                r.newton_iterations.unwrap_or(0),
                 r.residual
             );
             if let Some(c) = &r.energy_closure {

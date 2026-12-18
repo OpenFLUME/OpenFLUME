@@ -358,6 +358,28 @@ fn steady_shaft_finds_the_runaway_speed() {
     assert!(s.net_torque.abs() < 1e-8 * s.loss_torque);
 }
 
+#[test]
+fn the_t0_sample_reports_no_performance_from_the_unsolved_flow() {
+    // t = 0 records the initial conditions: the branch flow is the
+    // `initialMdot` guess, so the flow-dependent performance is NaN and the
+    // state-only quantities (speed, pressure ratio) are the initial ones.
+    let r = transient_json(free_turbine("transient", 0.0));
+    let perf = r.branches["t"].flow.turbomachine.as_ref().expect("history");
+    assert_eq!(perf.speed.len(), r.times.len());
+    assert_eq!(perf.speed[0], 0.0);
+    assert!(perf.pressure_ratio[0] > 1.0);
+    for v in [
+        perf.power[0],
+        perf.torque[0],
+        perf.efficiency[0],
+        perf.corrected_flow[0],
+        perf.outlet_temperature[0],
+    ] {
+        assert!(v.is_nan(), "{v}");
+    }
+    assert!(perf.power[1..].iter().all(|p| p.is_finite()));
+}
+
 fn turbocharger(friction: f64, damping: f64) -> Value {
     json!({
         "settings": { "mode": "steady", "tolerance": 1e-10, "maxIterations": 200 },

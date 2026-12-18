@@ -881,7 +881,14 @@ pub enum PtcDeltaTau {
 #[serde(rename_all = "camelCase")]
 pub struct SteadyResult {
     pub converged: bool,
+    /// Zero-based index of the last inner Newton iteration that stopped on
+    /// tolerance: 0 when the final outer iteration started converged.
     pub iterations: u32,
+    /// Newton iterations (Jacobian evaluations) of the whole solve: every
+    /// outer iteration and, with shafts, every network solve of the speed
+    /// search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newton_iterations: Option<u32>,
     #[serde(deserialize_with = "nan::scalar")]
     pub residual: f64,
     /// Per-junction coupling summary, keyed by `JunctionConfig.id` — present

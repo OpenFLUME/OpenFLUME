@@ -106,10 +106,18 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     errors
 }
 
-/// `thermallyPerfectGas`: a known fuel and a fuel–air ratio in
-/// `[0, f_stoich]` (lean products of complete combustion).
+/// `thermallyPerfectGas`: only its own parameters, a known fuel and a
+/// fuel–air ratio in `[0, f_stoich]` (lean products of complete combustion).
 fn tpg_spec_errors(spec: &FluidSpec, label: &str) -> Vec<String> {
     let mut errors = Vec::new();
+    for key in spec.params.iter().flat_map(|p| p.keys()) {
+        if !TpgParams::KEYS.contains(&key.as_str()) {
+            errors.push(format!(
+                "{label}: params.{key} is not a thermallyPerfectGas parameter (expected {})",
+                TpgParams::KEYS.join(", ")
+            ));
+        }
+    }
     let tpg = TpgParams::read(spec.params.as_ref());
     let fuel = match tpg.fuel() {
         Ok(f) => Some(f),

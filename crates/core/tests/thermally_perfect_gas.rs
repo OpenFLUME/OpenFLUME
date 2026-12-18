@@ -634,6 +634,16 @@ fn burner_validation_names_each_bad_input() {
         "{e}"
     );
 
+    let mut v = burner(json!(0.1), 1.0);
+    v["fluids"]["products"]["params"]["fuelAirRaito"] = json!(0.03);
+    let e = errs(v);
+    assert!(
+        e.contains(
+            "Named fluid \"products\": params.fuelAirRaito is not a thermallyPerfectGas parameter (expected fuelAirRatio, fuel)"
+        ),
+        "{e}"
+    );
+
     // Valid as built, without kineticEnergy (unlike ceaTable).
     assert_eq!(errs(burner(json!(0.1), 1.0)), "");
 }

@@ -102,6 +102,24 @@ def test_piston_tank_interface_histories():
     assert result.interfaces["piston"]["bottomedOut"][-1] is True
 
 
+def test_shaft_results_and_histories():
+    steady = of.example("single-spool-gas-turbine-nasa-t-mats-maps").solve()
+    assert steady.converged
+    spool = steady.shafts["spool"]
+    assert set(spool["memberTorques"]) == {"hpc", "hpt"}
+    # Steady speed balance: net torque is small against either member torque.
+    assert abs(spool["netTorque"]) < 1e-3 * abs(spool["memberTorques"]["hpt"])
+    assert steady.newton_iterations > spool["iterations"]
+
+    transient = of.example("cold-gas-turbopump-startup").solve()
+    assert transient.converged
+    (shaft_id,) = transient.shafts
+    speed = list(transient.series(shaft_id, "speed"))
+    assert len(speed) == len(transient.times)
+    assert speed[-1] > speed[0]
+    assert list(transient.series(shaft_id, "speed", kind="shafts")) == speed
+
+
 def test_mode_override():
     net = of.example("Tank blowdown")
     steady = net.solve("steady")
