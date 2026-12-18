@@ -102,6 +102,10 @@ pub enum ParamRule {
     UnitHalfOpen,
     /// `(0,180]`
     AngleDegrees,
+    /// `(0,1)`
+    UnitOpen,
+    /// `[-90,90]`
+    ElevationDegrees,
 }
 
 impl fmt::Display for ParamRule {
@@ -117,6 +121,8 @@ impl fmt::Display for ParamRule {
             ParamRule::UnitClosed => "must be in [0,1]",
             ParamRule::UnitHalfOpen => "must be in (0,1]",
             ParamRule::AngleDegrees => "must be in (0,180]",
+            ParamRule::UnitOpen => "must be in (0,1)",
+            ParamRule::ElevationDegrees => "must be in [-90,90]",
         })
     }
 }
@@ -287,6 +293,40 @@ pub enum ValidationIssue {
     TtWfWallEndpoint { id: ConductorId },
     #[error("Conductor {id}: fluidFront gate is only supported for the ttWf correlation model")]
     FluidFrontNotTtWf { id: ConductorId },
+    #[error("Conductor {id} {field} is required for wick type {wick}")]
+    HeatPipeWickField {
+        id: ConductorId,
+        field: &'static str,
+        wick: &'static str,
+    },
+    #[error(
+        "Conductor {id} wallThickness plus wickThickness must leave a vapor core inside outerDiameter"
+    )]
+    HeatPipeNoVaporCore { id: ConductorId },
+    #[error("Conductor {id} wireDiameter must be smaller than the mesh spacing 1/meshNumber")]
+    HeatPipeScreenGeometry { id: ConductorId },
+    #[error(
+        "Conductor {id} thermoelectric needs either seebeck, resistance and conductance, or imax, vmax, deltaTmax and ratedHotTemperature"
+    )]
+    ThermoelectricParameterSet { id: ConductorId },
+    #[error("Conductor {id} deltaTmax must be below ratedHotTemperature")]
+    ThermoelectricRatings { id: ConductorId },
+    #[error(
+        "Conductor {id}: currentSchedule is only supported in transient mode (a time-varying current has no steady-state meaning)"
+    )]
+    ThermoelectricScheduleSteady { id: ConductorId },
+    #[error(
+        "Conductor {id} currentSchedule needs at least 2 points with strictly increasing times"
+    )]
+    ThermoelectricScheduleOrder { id: ConductorId },
+    #[error("Solid node {node} phaseChange {field} {rule}")]
+    PhaseChangeParam {
+        node: NodeId,
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error("Ambient node {node} cannot have a phaseChange")]
+    PhaseChangeOnAmbient { node: NodeId },
 
     // ---- controllers ----
     #[error(

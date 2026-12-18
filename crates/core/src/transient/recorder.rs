@@ -19,13 +19,18 @@ use crate::schema::{
     NodeWetnessHistory, SolidTransientResult, TransientBranchResult, TransientNodeResult,
     TransientResult, TtWfConductorHistory, TtWfRegime,
 };
-use crate::schema::{BranchId, ConductorId, NodeId};
+use crate::schema::{
+    BranchId, ConductorId, HeatPipeSteadyResult, HeatPipeTransientResult, NodeId,
+    ThermoelectricSteadyResult, ThermoelectricTransientResult,
+};
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
 use crate::solver::derived_properties::{
     BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
 };
 use crate::solver::junction_summary::compute_junction_summaries;
-use crate::solver::thermal::compute_conductor_heat_rate;
+use crate::solver::thermal::{
+    compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
+};
 use crate::solver::types::{SolverContext, SolverNode, SolverResult, StepState};
 
 /// Gas-cushion gas volume at pressure `p` (`gasVolume`).
@@ -196,6 +201,7 @@ pub fn init_transient_results(
             s.id.clone(),
             SolidTransientResult {
                 temperature: vec![state.solid_t[k]],
+                melt_fraction: melt_fraction(ctx, k, state.solid_t[k]).map(|f| vec![f]),
             },
         );
     }
@@ -213,6 +219,16 @@ pub fn init_transient_results(
                     .is_convection()
                     .then(|| vec![effective_h(ctx, Some(&h_map), k)]),
                 heat_flux: conductor_heat_flux(c, q).map(|f| vec![f]),
+                heat_pipe: heat_pipe_report(ctx, k, tf, tt).map(|r| {
+                    let mut h = HeatPipeTransientResult::default();
+                    push_heat_pipe(&mut h, r);
+                    h
+                }),
+                thermoelectric: thermoelectric_report(ctx, k, tf, tt, Some(0.0)).map(|r| {
+                    let mut h = ThermoelectricTransientResult::default();
+                    push_thermoelectric(&mut h, r);
+                    h
+                }),
             },
         );
     }
@@ -288,11 +304,14 @@ pub fn record_transient_step(
         append_branch(&mut e.flow, &d);
     }
     for (k, s) in ctx.solid_nodes.iter().enumerate() {
-        acc.solids
-            .get_mut(&s.id)
-            .expect(ACC_SOLID)
-            .temperature
-            .push(state.solid_t[k]);
+        let r = acc.solids.get_mut(&s.id).expect(ACC_SOLID);
+        r.temperature.push(state.solid_t[k]);
+        if let (Some(m), Some(f)) = (
+            r.melt_fraction.as_mut(),
+            melt_fraction(ctx, k, state.solid_t[k]),
+        ) {
+            m.push(f);
+        }
     }
     // Lagged closure fluid state: record h as the step evaluated it.
     let lagged = if config.settings.closure_fluid_state == Some(ClosureFluidState::Lagged) {
@@ -315,6 +334,15 @@ pub fn record_transient_step(
         if let Some(f) = e.heat_flux.as_mut() {
             f.push(conductor_heat_flux(c, q).unwrap_or(f64::NAN));
         }
+        if let (Some(h), Some(r)) = (e.heat_pipe.as_mut(), heat_pipe_report(ctx, k, tf, tt)) {
+            push_heat_pipe(h, r);
+        }
+        if let (Some(h), Some(r)) = (
+            e.thermoelectric.as_mut(),
+            thermoelectric_report(ctx, k, tf, tt, Some(t)),
+        ) {
+            push_thermoelectric(h, r);
+        }
     }
     if let Some(jr) = acc.junctions.as_mut() {
         let summaries = compute_junction_summaries(ctx, state)?.unwrap_or_default();
@@ -325,6 +353,21 @@ pub fn record_transient_step(
         }
     }
     Ok(())
+}
+
+fn push_heat_pipe(h: &mut HeatPipeTransientResult, r: HeatPipeSteadyResult) {
+    h.governing_limit.push(r.governing_limit);
+    h.limit_heat_rate.push(r.limit_heat_rate);
+    h.limit_margin.push(r.limit_margin);
+    h.vapor_temperature.push(r.vapor_temperature);
+}
+
+fn push_thermoelectric(h: &mut ThermoelectricTransientResult, r: ThermoelectricSteadyResult) {
+    h.current.push(r.current);
+    h.heat_rejected.push(r.heat_rejected);
+    h.power.push(r.power);
+    h.voltage.push(r.voltage);
+    h.cop.push(r.cop);
 }
 
 fn sl(v: &[f64], n: usize) -> Vec<f64> {
@@ -582,6 +625,7 @@ pub fn build_partial(
                 id.clone(),
                 SolidTransientResult {
                     temperature: sl(&s.temperature, n),
+                    melt_fraction: sl_opt(&s.melt_fraction, n),
                 },
             )
         })
@@ -596,6 +640,21 @@ pub fn build_partial(
                     heat_rate: sl(&c.heat_rate, n),
                     heat_transfer_coeff: sl_opt(&c.heat_transfer_coeff, n),
                     heat_flux: sl_opt(&c.heat_flux, n),
+                    heat_pipe: c.heat_pipe.as_ref().map(|h| HeatPipeTransientResult {
+                        governing_limit: sl_gen(&h.governing_limit, n),
+                        limit_heat_rate: sl(&h.limit_heat_rate, n),
+                        limit_margin: sl(&h.limit_margin, n),
+                        vapor_temperature: sl(&h.vapor_temperature, n),
+                    }),
+                    thermoelectric: c.thermoelectric.as_ref().map(|h| {
+                        ThermoelectricTransientResult {
+                            current: sl(&h.current, n),
+                            heat_rejected: sl(&h.heat_rejected, n),
+                            power: sl(&h.power, n),
+                            voltage: sl(&h.voltage, n),
+                            cop: sl(&h.cop, n),
+                        }
+                    }),
                 },
             )
         })

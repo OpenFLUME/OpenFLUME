@@ -1095,6 +1095,10 @@ mod tests {
             if conductor_kind == ConductorKind::Conduction {
                 ty.insert("k".into(), json!({ "expr": "1" }));
             }
+            if conductor_kind == ConductorKind::HeatPipe {
+                ty.insert("fluid".into(), json!("water"));
+                ty.insert("wickType".into(), json!("screen"));
+            }
             let mut doc = doc_with_component(json!({"type": "pump", "curve": []}));
             doc["solidNodes"] = json!([]);
             doc["conductors"] = json!([{"id": "c", "from": "a", "to": "b", "type": ty}]);

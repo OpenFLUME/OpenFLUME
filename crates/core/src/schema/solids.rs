@@ -229,6 +229,26 @@ pub struct SolidNode {
     pub heat_input: Option<Param>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature_schedule: Option<Vec<Pair>>,
+    /// Solid-liquid phase change (a phase-change material).  Absent on
+    /// ordinary solids, whose storage term is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_change: Option<PhaseChange>,
+}
+
+/// Melting of a solid node, solved in enthalpy form (`phase_change`).
+///
+/// The latent heat is released or absorbed linearly over the melting range
+/// centered on the melting temperature, so the melt fraction is a single
+/// valued function of T.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhaseChange {
+    /// Melting temperature T_m \[K\], the center of the melting range.
+    pub melting_temperature: Param,
+    /// Specific latent heat of fusion L \[J/kg\].
+    pub latent_heat: Param,
+    /// Width ΔT_m of the melting range \[K\], > 0.
+    pub melting_range: Param,
 }
 
 /// Heat-transfer correlation model of a convection conductor.
@@ -363,6 +383,301 @@ pub enum ConductorType {
         area: Param,
         view_factor: Param,
     },
+    /// Cylindrical capillary-driven heat pipe; `from` is the evaporator end.
+    HeatPipe(HeatPipeSpec),
+    /// Thermoelectric (Peltier) module; `from` is the cold side.
+    Thermoelectric(ThermoelectricSpec),
+}
+
+/// Working fluid of a heat pipe.  Saturation and transport properties come
+/// from `openflume-heos` (CoolProp HEOS formulations).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatPipeFluid {
+    Water,
+    Ammonia,
+    Methanol,
+    Ethanol,
+    Propane,
+}
+
+impl HeatPipeFluid {
+    /// Every working fluid, in schema order.
+    pub const ALL: [HeatPipeFluid; 5] = [
+        HeatPipeFluid::Water,
+        HeatPipeFluid::Ammonia,
+        HeatPipeFluid::Methanol,
+        HeatPipeFluid::Ethanol,
+        HeatPipeFluid::Propane,
+    ];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HeatPipeFluid::Water => "water",
+            HeatPipeFluid::Ammonia => "ammonia",
+            HeatPipeFluid::Methanol => "methanol",
+            HeatPipeFluid::Ethanol => "ethanol",
+            HeatPipeFluid::Propane => "propane",
+        }
+    }
+
+    /// The fluid's CoolProp name in `openflume-heos`.
+    pub fn heos_name(self) -> &'static str {
+        match self {
+            HeatPipeFluid::Water => "Water",
+            HeatPipeFluid::Ammonia => "Ammonia",
+            HeatPipeFluid::Methanol => "Methanol",
+            HeatPipeFluid::Ethanol => "Ethanol",
+            HeatPipeFluid::Propane => "Propane",
+        }
+    }
+
+    /// The fluid with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<HeatPipeFluid> {
+        HeatPipeFluid::ALL.into_iter().find(|f| f.as_str() == name)
+    }
+}
+
+/// Wick structure of a heat pipe.  `screen` and `sinteredPowder` derive the
+/// permeability, effective pore radius and effective conductivity from the
+/// wick geometry (Chi 1976); `custom` takes them directly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatPipeWick {
+    Screen,
+    SinteredPowder,
+    Custom,
+}
+
+impl HeatPipeWick {
+    /// Every wick type, in schema order.
+    pub const ALL: [HeatPipeWick; 3] = [
+        HeatPipeWick::Screen,
+        HeatPipeWick::SinteredPowder,
+        HeatPipeWick::Custom,
+    ];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HeatPipeWick::Screen => "screen",
+            HeatPipeWick::SinteredPowder => "sinteredPowder",
+            HeatPipeWick::Custom => "custom",
+        }
+    }
+
+    /// The wick type with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<HeatPipeWick> {
+        HeatPipeWick::ALL.into_iter().find(|w| w.as_str() == name)
+    }
+
+    /// The optional wick fields this wick type requires.
+    pub fn required_fields(self) -> &'static [&'static str] {
+        match self {
+            HeatPipeWick::Screen => &["meshNumber", "wireDiameter", "wickSolidConductivity"],
+            HeatPipeWick::SinteredPowder => {
+                &["particleDiameter", "porosity", "wickSolidConductivity"]
+            }
+            HeatPipeWick::Custom => &["permeability", "poreRadius", "wickEffectiveConductivity"],
+        }
+    }
+}
+
+/// Fields of a `heatPipe` conductor (see `heat_pipe` for the model).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HeatPipeSpec {
+    pub fluid: HeatPipeFluid,
+    pub wick_type: HeatPipeWick,
+    /// Evaporator length L_e \[m\] (at the `from` end).
+    pub evaporator_length: Param,
+    /// Adiabatic length L_a \[m\] (may be 0).
+    pub adiabatic_length: Param,
+    /// Condenser length L_c \[m\] (at the `to` end).
+    pub condenser_length: Param,
+    /// Outer diameter of the envelope \[m\].
+    pub outer_diameter: Param,
+    /// Envelope wall thickness \[m\].
+    pub wall_thickness: Param,
+    /// Envelope wall thermal conductivity \[W/(m·K)\].
+    pub wall_conductivity: Param,
+    /// Radial wick thickness \[m\].
+    pub wick_thickness: Param,
+    /// screen: mesh number N \[1/m\] (wires per meter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_number: Option<Param>,
+    /// screen: wire diameter d \[m\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire_diameter: Option<Param>,
+    /// sinteredPowder: particle diameter d \[m\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub particle_diameter: Option<Param>,
+    /// sinteredPowder: porosity ε (0..1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub porosity: Option<Param>,
+    /// custom: wick permeability K \[m²\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permeability: Option<Param>,
+    /// custom: effective capillary pore radius r_eff \[m\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pore_radius: Option<Param>,
+    /// screen / sinteredPowder: wick solid conductivity k_s \[W/(m·K)\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wick_solid_conductivity: Option<Param>,
+    /// custom: liquid-saturated wick conductivity k_eff \[W/(m·K)\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wick_effective_conductivity: Option<Param>,
+    /// Elevation angle of the evaporator above the condenser \[deg\];
+    /// positive works against gravity.  Default 0 (horizontal).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt_angle: Option<Param>,
+    /// Nucleation-site radius r_n of the boiling limit \[m\].  Default
+    /// 2.54e-7 m (Chi 1976).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nucleation_radius: Option<Param>,
+    /// Number of identical heat pipes in parallel.  Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<Param>,
+}
+
+impl HeatPipeSpec {
+    /// Every numeric field, by persisted name, in schema order (required
+    /// fields as `Some`).
+    pub fn params(&self) -> [(&'static str, Option<&Param>); 18] {
+        [
+            ("evaporatorLength", Some(&self.evaporator_length)),
+            ("adiabaticLength", Some(&self.adiabatic_length)),
+            ("condenserLength", Some(&self.condenser_length)),
+            ("outerDiameter", Some(&self.outer_diameter)),
+            ("wallThickness", Some(&self.wall_thickness)),
+            ("wallConductivity", Some(&self.wall_conductivity)),
+            ("wickThickness", Some(&self.wick_thickness)),
+            ("meshNumber", self.mesh_number.as_ref()),
+            ("wireDiameter", self.wire_diameter.as_ref()),
+            ("particleDiameter", self.particle_diameter.as_ref()),
+            ("porosity", self.porosity.as_ref()),
+            ("permeability", self.permeability.as_ref()),
+            ("poreRadius", self.pore_radius.as_ref()),
+            ("wickSolidConductivity", self.wick_solid_conductivity.as_ref()),
+            (
+                "wickEffectiveConductivity",
+                self.wick_effective_conductivity.as_ref(),
+            ),
+            ("tiltAngle", self.tilt_angle.as_ref()),
+            ("nucleationRadius", self.nucleation_radius.as_ref()),
+            ("count", self.count.as_ref()),
+        ]
+    }
+
+    /// Mutable access to every numeric field that is set, by persisted name.
+    pub fn for_each_param_mut(&mut self, f: &mut dyn FnMut(&'static str, &mut Param)) {
+        f("evaporatorLength", &mut self.evaporator_length);
+        f("adiabaticLength", &mut self.adiabatic_length);
+        f("condenserLength", &mut self.condenser_length);
+        f("outerDiameter", &mut self.outer_diameter);
+        f("wallThickness", &mut self.wall_thickness);
+        f("wallConductivity", &mut self.wall_conductivity);
+        f("wickThickness", &mut self.wick_thickness);
+        let optional: [(&'static str, &mut Option<Param>); 11] = [
+            ("meshNumber", &mut self.mesh_number),
+            ("wireDiameter", &mut self.wire_diameter),
+            ("particleDiameter", &mut self.particle_diameter),
+            ("porosity", &mut self.porosity),
+            ("permeability", &mut self.permeability),
+            ("poreRadius", &mut self.pore_radius),
+            ("wickSolidConductivity", &mut self.wick_solid_conductivity),
+            (
+                "wickEffectiveConductivity",
+                &mut self.wick_effective_conductivity,
+            ),
+            ("tiltAngle", &mut self.tilt_angle),
+            ("nucleationRadius", &mut self.nucleation_radius),
+            ("count", &mut self.count),
+        ];
+        for (name, slot) in optional {
+            if let Some(p) = slot {
+                f(name, p);
+            }
+        }
+    }
+}
+
+/// Fields of a `thermoelectric` conductor (see `thermoelectric`).  The
+/// module is given either by its lumped properties (`seebeck`,
+/// `resistance`, `conductance`) or by the vendor ratings (`imax`, `vmax`,
+/// `deltaTmax`, `ratedHotTemperature`), never both.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThermoelectricSpec {
+    /// Module Seebeck coefficient α \[V/K\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seebeck: Option<Param>,
+    /// Module electrical resistance R \[Ω\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resistance: Option<Param>,
+    /// Module thermal conductance K \[W/K\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conductance: Option<Param>,
+    /// Rated maximum current I_max \[A\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imax: Option<Param>,
+    /// Rated maximum voltage V_max \[V\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vmax: Option<Param>,
+    /// Rated maximum temperature difference ΔT_max \[K\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_tmax: Option<Param>,
+    /// Hot-side temperature T_h of the ratings \[K\].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rated_hot_temperature: Option<Param>,
+    /// Drive current I \[A\]; positive pumps heat from `from` to `to`.
+    pub current: Param,
+    /// Transient only: drive current as `[[t, I], …]`, piecewise linear in
+    /// time and clamped outside the knots; overrides `current`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_schedule: Option<Vec<Pair>>,
+    /// Number of identical modules, thermally in parallel, each driven at
+    /// the current.  Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<Param>,
+}
+
+impl ThermoelectricSpec {
+    /// Every numeric field, by persisted name, in schema order.
+    pub fn params(&self) -> [(&'static str, Option<&Param>); 9] {
+        [
+            ("seebeck", self.seebeck.as_ref()),
+            ("resistance", self.resistance.as_ref()),
+            ("conductance", self.conductance.as_ref()),
+            ("imax", self.imax.as_ref()),
+            ("vmax", self.vmax.as_ref()),
+            ("deltaTmax", self.delta_tmax.as_ref()),
+            ("ratedHotTemperature", self.rated_hot_temperature.as_ref()),
+            ("current", Some(&self.current)),
+            ("count", self.count.as_ref()),
+        ]
+    }
+
+    /// Mutable access to every numeric field that is set, by persisted name.
+    pub fn for_each_param_mut(&mut self, f: &mut dyn FnMut(&'static str, &mut Param)) {
+        f("current", &mut self.current);
+        let optional: [(&'static str, &mut Option<Param>); 8] = [
+            ("seebeck", &mut self.seebeck),
+            ("resistance", &mut self.resistance),
+            ("conductance", &mut self.conductance),
+            ("imax", &mut self.imax),
+            ("vmax", &mut self.vmax),
+            ("deltaTmax", &mut self.delta_tmax),
+            ("ratedHotTemperature", &mut self.rated_hot_temperature),
+            ("count", &mut self.count),
+        ];
+        for (name, slot) in optional {
+            if let Some(p) = slot {
+                f(name, p);
+            }
+        }
+    }
 }
 
 /// The `kind` tag of a [`ConductorType`], without its fields.
@@ -372,14 +687,18 @@ pub enum ConductorKind {
     Conduction,
     Convection,
     Radiation,
+    HeatPipe,
+    Thermoelectric,
 }
 
 impl ConductorKind {
     /// Every conductor kind, in schema order.
-    pub const ALL: [ConductorKind; 3] = [
+    pub const ALL: [ConductorKind; 5] = [
         ConductorKind::Conduction,
         ConductorKind::Convection,
         ConductorKind::Radiation,
+        ConductorKind::HeatPipe,
+        ConductorKind::Thermoelectric,
     ];
 
     /// The persisted `kind` string.
@@ -388,6 +707,8 @@ impl ConductorKind {
             ConductorKind::Conduction => "conduction",
             ConductorKind::Convection => "convection",
             ConductorKind::Radiation => "radiation",
+            ConductorKind::HeatPipe => "heatPipe",
+            ConductorKind::Thermoelectric => "thermoelectric",
         }
     }
 
@@ -404,6 +725,37 @@ impl ConductorKind {
             ConductorKind::Conduction => &["area", "length"],
             ConductorKind::Convection => &["h", "area"],
             ConductorKind::Radiation => &["emissivity", "area", "viewFactor"],
+            ConductorKind::HeatPipe => &[
+                "evaporatorLength",
+                "adiabaticLength",
+                "condenserLength",
+                "outerDiameter",
+                "wallThickness",
+                "wallConductivity",
+                "wickThickness",
+                "meshNumber",
+                "wireDiameter",
+                "particleDiameter",
+                "porosity",
+                "permeability",
+                "poreRadius",
+                "wickSolidConductivity",
+                "wickEffectiveConductivity",
+                "tiltAngle",
+                "nucleationRadius",
+                "count",
+            ],
+            ConductorKind::Thermoelectric => &[
+                "seebeck",
+                "resistance",
+                "conductance",
+                "imax",
+                "vmax",
+                "deltaTmax",
+                "ratedHotTemperature",
+                "current",
+                "count",
+            ],
         }
     }
 }
@@ -415,6 +767,8 @@ impl ConductorType {
             ConductorType::Conduction { .. } => ConductorKind::Conduction,
             ConductorType::Convection { .. } => ConductorKind::Convection,
             ConductorType::Radiation { .. } => ConductorKind::Radiation,
+            ConductorType::HeatPipe(_) => ConductorKind::HeatPipe,
+            ConductorType::Thermoelectric(_) => ConductorKind::Thermoelectric,
         }
     }
 

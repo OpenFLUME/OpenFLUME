@@ -35,7 +35,8 @@
 //!                  " " componentType " data: " jsonObject
 //! conductorRec ::= "conductor " jsonString ": " jsonString " -> " jsonString
 //!                  " " conductorKind " data: " jsonObject
-//! conductorKind::= "conduction" | "convection" | "radiation"
+//! conductorKind::= "conduction" | "convection" | "radiation" | "heatPipe"
+//!                | "thermoelectric"
 //! groupRec     ::= "group " jsonString " @ (" num ", " num ") data: " jsonObject
 //! noteRec      ::= "note " jsonString " @ (" num ", " num ") data: " jsonObject
 //! closeBrace   ::= "}"

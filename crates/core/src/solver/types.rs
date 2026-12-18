@@ -45,7 +45,10 @@ use crate::schema::{
     ArrheniusReaction, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId, NodeKind,
     SolidNode,
 };
+use crate::heat_pipe::{HeatPipeError, HeatPipeModel};
+use crate::phase_change::PhaseChangeModel;
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
+use crate::thermoelectric::ThermoelectricModel;
 use crate::usercode::expression::ExpressionError;
 
 /// A solver failure.
@@ -151,6 +154,16 @@ pub enum SolverError {
     /// `conductance`, never as a linear conductance.
     #[error("conductor {conductor}: getConductance is undefined for kind \"radiation\"")]
     RadiationConductance { conductor: ConductorId },
+    /// A heat-pipe conductor cannot be resolved.
+    #[error("conductor {conductor}: {source}")]
+    HeatPipe {
+        conductor: ConductorId,
+        source: HeatPipeError,
+    },
+    /// A heat-pipe or thermoelectric conductor reached the linear-conductance
+    /// path, which only conduction and convection take.
+    #[error("conductor {conductor}: no linear conductance for this conductor kind")]
+    NoLinearConductance { conductor: ConductorId },
 
     /// Transient energy storage was evaluated without the previous step's
     /// state.
@@ -345,6 +358,8 @@ pub enum ConductorKind {
         area: f64,
         view_factor: f64,
     },
+    HeatPipe(Box<HeatPipeModel>),
+    Thermoelectric(Box<ThermoelectricModel>),
 }
 
 #[derive(Debug, Clone)]
@@ -366,12 +381,16 @@ pub struct ConductorEntry {
 }
 
 impl ConductorEntry {
-    /// Transfer area \[m²\] of any conductor kind.
+    /// Transfer area \[m²\] of any conductor kind: the evaporator outer
+    /// surface of a heat pipe; NaN for a thermoelectric module, which
+    /// reports no heat flux.
     pub fn area(&self) -> f64 {
-        match self.kind {
+        match &self.kind {
             ConductorKind::Conduction { area, .. }
             | ConductorKind::Convection { area, .. }
-            | ConductorKind::Radiation { area, .. } => area,
+            | ConductorKind::Radiation { area, .. } => *area,
+            ConductorKind::HeatPipe(hp) => hp.evaporator_area(),
+            ConductorKind::Thermoelectric(_) => f64::NAN,
         }
     }
 
@@ -417,6 +436,8 @@ pub struct SolverSolidNode {
     /// Constant cp (`typeof node.cp === "number"`).
     pub cp_const: Option<f64>,
     pub heat_input: Option<f64>,
+    /// Resolved solid-liquid phase change.
+    pub phase_change: Option<PhaseChangeModel>,
     pub config: SolidNode,
 }
 

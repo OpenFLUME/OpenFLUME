@@ -139,6 +139,14 @@ pub fn collect_schedule_breakpoints(config: &ResolvedNetworkConfig, end_time: f6
             }
         }
     }
+    // Thermoelectric drive-current knots are events.
+    for c in config.conductors.iter().flatten() {
+        if let ConductorType::Thermoelectric(te) = &c.spec {
+            for p in te.current_schedule.iter().flatten() {
+                add(p[0]);
+            }
+        }
+    }
     for b in &config.branches {
         match &b.component {
             BranchSpec::Valve {

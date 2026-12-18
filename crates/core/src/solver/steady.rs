@@ -18,7 +18,9 @@ use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
 use super::junction_summary::compute_junction_summaries;
 use super::step::{CancelToken, SolveStepResult, solve_state_step};
 use super::step_controls::{StepControls, steady_step_controls};
-use super::thermal::compute_conductor_heat_rate;
+use super::thermal::{
+    compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
+};
 use super::types::{SolverContext, SolverError, SolverResult, StepState};
 use crate::fluids::FluidModelExt;
 use crate::js_compat::js_number_to_string;
@@ -314,6 +316,7 @@ fn pack_steady_result(
             s.id.clone(),
             SolidSteadyResult {
                 temperature: state.solid_t[k],
+                melt_fraction: melt_fraction(ctx, k, state.solid_t[k]),
             },
         );
     }
@@ -336,6 +339,8 @@ fn pack_steady_result(
                     .is_convection()
                     .then(|| effective_h(ctx, Some(&final_h), k)),
                 heat_flux: conductor_heat_flux(cond, heat_rate),
+                heat_pipe: heat_pipe_report(ctx, k, tf, tt),
+                thermoelectric: thermoelectric_report(ctx, k, tf, tt, None),
             },
         );
     }

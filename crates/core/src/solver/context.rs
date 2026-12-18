@@ -25,8 +25,10 @@ use crate::correlations::{
 use crate::fluid_assignment::{FluidAssignment, FluidAssignmentMaps, create_fluid_assignment};
 use crate::fluid_front::FluidFrontSharedState;
 use crate::fluids::{FluidModelExt, IdealGasMixture, MassFractions, create_fluid_model};
+use crate::heat_pipe::HeatPipeModel;
 use crate::logic_runtime::{LogicStateScope, StateRecord};
 use crate::param_bindings::resolve_network_parameters_or_err;
+use crate::phase_change::PhaseChangeModel;
 use crate::schema::{
     BranchComponent as BranchSpec, BranchId, ConductionK, ConductorType, CorrelationModel,
     FluidModelKind, MomentumFluxScheme, NetworkConfig, NodeId, NodeKind, OptParamExt,
@@ -36,6 +38,7 @@ use crate::solid_properties::{
     PiecewiseLinearProperty, ResolvedSolidProperty, SolidProperty, resolve_solid_property,
     resolve_solid_time_property,
 };
+use crate::thermoelectric::{ModuleProperties, ThermoelectricModel};
 use crate::usercode::expression::{CompiledExpression, ExpressionError, compile_expression};
 
 /// Resolve static parameter bindings (`resolveNetworkParametersOrThrow`).
@@ -522,6 +525,11 @@ fn build_solid_nodes(config: &NetworkConfig) -> SolidTables {
                 _ => None,
             },
             heat_input: s.heat_input.resolved(),
+            phase_change: s.phase_change.as_ref().map(|pc| PhaseChangeModel {
+                melting_temperature: pc.melting_temperature.resolved(),
+                latent_heat: pc.latent_heat.resolved(),
+                melting_range: pc.melting_range.resolved(),
+            }),
             config: s.clone(),
         });
     }
@@ -604,6 +612,42 @@ fn build_conductors(
                 area: area.resolved(),
                 view_factor: view_factor.resolved(),
             },
+            ConductorType::HeatPipe(spec) => ConductorKind::HeatPipe(Box::new(
+                HeatPipeModel::from_spec(spec).map_err(|source| SolverError::HeatPipe {
+                    conductor: c.id.clone(),
+                    source,
+                })?,
+            )),
+            ConductorType::Thermoelectric(spec) => {
+                let props = match (
+                    spec.seebeck.resolved(),
+                    spec.resistance.resolved(),
+                    spec.conductance.resolved(),
+                ) {
+                    (Some(seebeck), Some(resistance), Some(conductance)) => ModuleProperties {
+                        seebeck,
+                        resistance,
+                        conductance,
+                    },
+                    // Validation requires one complete set.
+                    _ => ModuleProperties::from_ratings(
+                        spec.imax.resolved().unwrap_or(f64::NAN),
+                        spec.vmax.resolved().unwrap_or(f64::NAN),
+                        spec.delta_tmax.resolved().unwrap_or(f64::NAN),
+                        spec.rated_hot_temperature.resolved().unwrap_or(f64::NAN),
+                    ),
+                };
+                let current_schedule = match &spec.current_schedule {
+                    Some(knots) => Some(PiecewiseLinearProperty::new(knots)?),
+                    None => None,
+                };
+                ConductorKind::Thermoelectric(Box::new(ThermoelectricModel {
+                    props,
+                    current: spec.current.resolved(),
+                    current_schedule,
+                    count: spec.count.resolved().unwrap_or(1.0),
+                }))
+            }
         };
         conductors.push(ConductorEntry {
             id: c.id.clone(),

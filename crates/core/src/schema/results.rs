@@ -479,6 +479,13 @@ pub struct SteadyBranchResult {
 pub struct SolidSteadyResult {
     #[serde(deserialize_with = "nan::scalar")]
     pub temperature: f64,
+    /// Melt fraction of a phase-change node, 0 solid to 1 liquid.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub melt_fraction: Option<f64>,
 }
 
 /// Steady heat transfer of one conductor.
@@ -501,6 +508,66 @@ pub struct ConductorSteadyResult {
         deserialize_with = "nan::opt_scalar"
     )]
     pub heat_flux: Option<f64>,
+    /// Transport limits of a heat-pipe conductor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_pipe: Option<HeatPipeSteadyResult>,
+    /// Electrical side of a thermoelectric conductor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermoelectric: Option<ThermoelectricSteadyResult>,
+}
+
+/// Heat-pipe state at the converged point.  Limits are for all pipes of
+/// the conductor together \[W\].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatPipeSteadyResult {
+    /// The smallest limit: `capillary`, `sonic`, `entrainment`, `boiling`
+    /// or `viscous`.
+    pub governing_limit: String,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub limit_heat_rate: f64,
+    /// 1 − G·ΔT / Q_max; negative when the limit caps the heat rate.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub limit_margin: f64,
+    pub at_limit: bool,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub capillary_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub sonic_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub entrainment_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub boiling_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub viscous_limit: f64,
+    /// Conductance of the resistance network \[W/K\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub conductance: f64,
+    /// Vapor temperature the properties are evaluated at \[K\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub vapor_temperature: f64,
+}
+
+/// Thermoelectric state at the converged point (all modules together).
+/// The conductor's `heatRate` is the heat absorbed at the cold side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThermoelectricSteadyResult {
+    /// Drive current \[A\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub current: f64,
+    /// Heat rejected at the hot side \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub heat_rejected: f64,
+    /// Electrical power \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub power: f64,
+    /// Voltage across one module \[V\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub voltage: f64,
+    /// Coefficient of performance Q_c / P; NaN at zero power.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub cop: f64,
 }
 
 /// `SteadyResult.energyClosure`: how well the returned steady state closes
@@ -758,6 +825,13 @@ pub struct TransientBranchResult {
 pub struct SolidTransientResult {
     #[serde(deserialize_with = "nan::vec")]
     pub temperature: Vec<f64>,
+    /// Melt fraction of a phase-change node per accepted step.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub melt_fraction: Option<Vec<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -778,6 +852,42 @@ pub struct ConductorTransientResult {
         deserialize_with = "nan::opt_vec"
     )]
     pub heat_flux: Option<Vec<f64>>,
+    /// Heat-pipe limit histories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_pipe: Option<HeatPipeTransientResult>,
+    /// Thermoelectric electrical histories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermoelectric: Option<ThermoelectricTransientResult>,
+}
+
+/// Per accepted step: the fields of [`HeatPipeSteadyResult`] that change
+/// with the operating point.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatPipeTransientResult {
+    pub governing_limit: Vec<String>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub limit_heat_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub limit_margin: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub vapor_temperature: Vec<f64>,
+}
+
+/// Per accepted step: the fields of [`ThermoelectricSteadyResult`].
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThermoelectricTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub current: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub heat_rejected: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub power: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub voltage: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub cop: Vec<f64>,
 }
 
 /// Adaptive-stepping statistics.

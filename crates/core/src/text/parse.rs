@@ -19,7 +19,13 @@ use crate::validate::{EntityKind, ValidationIssue};
 
 const NODE_TYPES: [&str; 2] = ["internal", "boundary"];
 const SOLID_TYPES: [&str; 2] = ["solid", "ambient"];
-const CONDUCTOR_KINDS: [&str; 3] = ["conduction", "convection", "radiation"];
+const CONDUCTOR_KINDS: [&str; 5] = [
+    "conduction",
+    "convection",
+    "radiation",
+    "heatPipe",
+    "thermoelectric",
+];
 
 /// Optional entity arrays whose present-but-empty state must survive the round
 /// trip (records already imply a present non-empty array).  A present-empty
@@ -746,7 +752,7 @@ impl Parser {
             self.syntax(
                 line_no,
                 format!(
-                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation')"
+                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation' | 'heatPipe' | 'thermoelectric')"
                 ),
             );
             return;
@@ -755,10 +761,10 @@ impl Parser {
         let Some(kind) = kind.filter(|k| CONDUCTOR_KINDS.contains(k)) else {
             let message = match kind {
                 None => format!(
-                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation')"
+                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation' | 'heatPipe' | 'thermoelectric')"
                 ),
                 Some(k) => format!(
-                    "{ctx}: unknown conductor kind {} (expected 'conduction' | 'convection' | 'radiation')",
+                    "{ctx}: unknown conductor kind {} (expected 'conduction' | 'convection' | 'radiation' | 'heatPipe' | 'thermoelectric')",
                     js_string(k)
                 ),
             };
