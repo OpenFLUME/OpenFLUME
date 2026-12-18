@@ -359,17 +359,19 @@ pub fn branch_section(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, branch: &s
             );
         }
         None => {
-            if matches!(
-                b.component,
-                BranchComponent::Pump {
-                    rated_speed: None,
-                    ..
-                }
-            ) {
+            if let BranchComponent::Pump {
+                rated_speed,
+                locked_rotor_k,
+                locked_rotor_area,
+                ..
+            } = &b.component
+                && (rated_speed.is_none()
+                    || (locked_rotor_k.is_none() && locked_rotor_area.is_none()))
+            {
                 hint(
                     ui,
-                    "A pump on a shaft needs a rated speed (the affinity laws scale its curve): \
-                     linking it sets one at the shaft's speed.",
+                    "A pump on a shaft needs a rated speed and a locked-rotor resistance: \
+                     linking it fills in the ones it lacks.",
                 );
             }
             if c::button(

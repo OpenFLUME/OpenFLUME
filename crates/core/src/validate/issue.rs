@@ -162,6 +162,12 @@ pub enum ComponentProblem {
     PumpCurveFlowNotIncreasing,
     #[error("speed requires ratedSpeed (the speed the curve was measured at)")]
     PumpSpeedNeedsRatedSpeed,
+    #[error("lockedRotorK and lockedRotorArea must be given together, with ratedSpeed")]
+    PumpLockedRotorIncomplete,
+    #[error(
+        "speed 0 requires lockedRotorK and lockedRotorArea (a stopped pump is a flow resistance, not an open pipe)"
+    )]
+    PumpStoppedNeedsLockedRotor,
     #[error("requires an idealGas or realFluid fluid model (a compressible expansion)")]
     NeedsCompressibleFluid,
     #[error("points must be an array of at least 2 [mdot, dP] points")]

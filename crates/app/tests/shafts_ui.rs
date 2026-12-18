@@ -409,17 +409,25 @@ fn the_armed_tool_builds_a_shaft_click_by_click() {
 }
 
 #[test]
-fn a_pump_without_a_rated_speed_gets_the_shafts_speed() {
+fn a_pump_without_a_rated_speed_or_locked_rotor_gets_them_on_a_shaft() {
     let mut cfg = machines(false);
     if let BranchComponent::Pump { rated_speed, .. } = &mut cfg.branches[0].component {
         *rated_speed = None;
     }
     let mut store = store_with(cfg);
     let id = store.create_shaft(&["turb".into(), "pump".into()]).unwrap();
-    let BranchComponent::Pump { rated_speed, .. } = &store.config().branches[0].component else {
+    let BranchComponent::Pump {
+        rated_speed,
+        locked_rotor_k,
+        locked_rotor_area,
+        ..
+    } = &store.config().branches[0].component
+    else {
         unreachable!()
     };
     assert_eq!(rated_speed, &Some(Param::Value(30000.0)));
+    assert_eq!(locked_rotor_k, &Some(Param::Value(10.0)));
+    assert_eq!(locked_rotor_area, &Some(Param::Value(1e-4)));
     assert!(
         openflume_core::validate::validate_network(store.config())
             .iter()

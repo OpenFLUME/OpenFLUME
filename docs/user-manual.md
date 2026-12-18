@@ -1299,7 +1299,8 @@ equations.
 A member turns at `gearRatio` (default 1) times the shaft speed, and its
 torque reaches the shaft multiplied by the same ratio. Validation rejects an
 unknown member, a member that is not a pump, turbine or compressor, a
-machine on two shafts, a pump without `ratedSpeed`, a pump also driven
+machine on two shafts, a pump without `ratedSpeed` or without
+`lockedRotorK` and `lockedRotorArea`, a pump also driven
 by a `pumpSpeed` controller, a member on two shafts, negative losses, a
 transient shaft without `inertia`, and a shaft that
 starts at rest with a fixed-efficiency turbine on it (that turbine has no
@@ -1832,9 +1833,46 @@ speed from the shaft and loads it with the torque
 $\tau = Q\,\Delta P_\text{rise}/(\eta\,\omega)$, where `efficiency` $\eta$
 (default 1, formula-bindable) is hydraulic over shaft power. By the affinity
 laws $\tau$ scales with $N^2$ at a fixed flow coefficient, and it is
-finite at $\omega \to 0$. A shaft pump needs `ratedSpeed`, and a
-`pumpSpeed` controller may not also drive it. A pump at rest passes flow
-freely: its rise is zero, so it is not a closed valve.
+finite at $\omega \to 0$. A shaft pump needs `ratedSpeed` and the
+locked-rotor fields below, and a `pumpSpeed` controller may not also drive
+it.
+
+**Locked rotor.** The affinity-scaled rise vanishes at $N = 0$, so without
+more a stopped pump would pass flow like an open pipe. A stopped impeller is
+a flow resistance: at zero speed the four-quadrant characteristic of a pump
+is a square law in the flow through the origin, for forward and reverse flow
+(the complete characteristics of Stepanoff 1957 and Brennen 1994, references 47 and 48). With `lockedRotorK` $K_{lr}$
+on the reference area `lockedRotorArea` $A$ (m², for example the suction
+nozzle), the stopped pump drops
+
+$$\Delta P_{lr} = \frac{K_{lr}\,\dot m\,|\dot m|}{2\rho A^2}$$
+
+Below the speed ratio $r_b = 0.1$ the pump blends the two:
+
+$$\Delta P = (1 - w)\,\Delta P_{lr} - w\,\Delta P_\text{rise}(Q, N),\qquad w = 3s^2 - 2s^3,\quad s = \frac{N}{r_b N_0}$$
+
+The value and the first derivatives in $\dot m$ and $N$ are continuous: at
+$N = 0$ the drop is $\Delta P_{lr}$ with zero slope in $N$, and at $r_b$ it
+meets the affinity-scaled curve with matching slope. At and above $r_b$ the
+pump evaluates the curve with the arithmetic of a pump without these fields.
+$r_b$ is a numerical blending width, not a pump property; at $r_b$ the scaled
+rise is 1 % of the rated rise. Reverse flow through a stopped or slow pump
+meets the same resistance, with the sign of the flow. The locked-rotor loss
+is dissipated in the casing and exerts no shaft torque; the hydraulic torque
+fades out with $w$. A pump with these fields has an analytic Jacobian, and
+one without keeps its finite-difference row.
+
+No published default for $K_{lr}$ is general enough to ship: it depends on
+the specific speed and the casing, and four-quadrant data at zero speed
+exist only for particular pumps. The two fields are therefore required
+wherever the speed can reach zero: on a shaft member and at `speed` 0. They
+are optional on a pump driven by a `pumpSpeed` controller; without them a
+controller that stops the pump leaves it passing flow freely. Both fields
+are formula-bindable and need `ratedSpeed`. The tests check the closed form
+at $N = 0$ in both directions, continuity of value and slope across the
+blend, a shaft coast-down to rest that ends on the series flow of the
+locked rotor and an orifice to $10^{-8}$, and the Jacobian against finite
+differences (`crates/core/tests/pump_locked_rotor.rs`).
 
 #### 4.3.11 Bend
 
@@ -2328,6 +2366,22 @@ the vapor temperature $T_v = (T_\text{from} + T_\text{to})/2$. Saturation
 properties of the working fluid come from CoolProp HEOS, sampled on a 1 K grid
 from 1 K above the triple point to $0.95\,T_c$ and interpolated linearly.
 
+**Limit blend.** The corner of the minimum is rounded so the heat rate has a
+continuous slope. A kink there makes the thermal Newton iteration cycle
+between the two branches. With $D = G\,|\Delta T|$ and
+$w = 0.01\,\dot Q_\max$, the magnitude of $\dot Q$ is $D$ for
+$D \le \dot Q_\max - w$ and $\dot Q_\max$ for $D \ge \dot Q_\max + w$.
+Between the two it is
+
+$$|\dot Q| = \dot Q_\max - \frac{(D - \dot Q_\max - w)^2}{4w}$$
+
+which matches both lines in value and slope at the band edges. The blend lies
+below the minimum by at most $w/4$, 0.25 % of $\dot Q_\max$, at
+$D = \dot Q_\max$. The band scales with $\dot Q_\max$ and has no floor. A
+reversed pipe tilted against gravity has $\dot Q_\max = 0$, its band is empty,
+and it carries no heat at $\Delta T = 0$. `limitMargin` and `atLimit` use the
+unblended $D$ and $\dot Q_\max$. `atLimit` is true when $D \ge \dot Q_\max$.
+
 **Geometry.** $r_o$ is half the outer diameter, $r_i = r_o - t_w$ and
 $r_v = r_i - t_\text{wick}$. $L_e$, $L_a$ and $L_c$ are the section lengths,
 $L_\text{eff} = L_e/2 + L_a + L_c/2$ and $L_t = L_e + L_a + L_c$.
@@ -2346,7 +2400,7 @@ condensation interface resistances and axial conduction in the wall.
 
 **Limits.** Each is per pipe and is multiplied by $N$. $\dot Q_\max$ is the
 smallest. The result names it as `governingLimit` and reports
-`limitMargin` $= 1 - |\dot Q|/\dot Q_\max$, which is 0 at the limit.
+`limitMargin` $= 1 - \min(D, \dot Q_\max)/\dot Q_\max$, which is 0 at the limit.
 
 - Capillary (Chi 1976, ch. 2). The pumping head balances the liquid and vapor
   drops and gravity, with tilt $\psi$:
@@ -2377,12 +2431,18 @@ the worked example of the _Heat Pipe Design Handbook_ (B&K Engineering 1979,
 NTRS 19810065690, §5.3.4) within 0.3 % after scaling for property data. The
 handbook's sonic limit follows Levy's form, which the test reproduces within
 1 %. Busse's form, used here, gives 12.6 % less. Reversal is symmetric, and the
-analytic Jacobian matches central differences.
+analytic Jacobian matches central differences. The blend stays within $w/4$ of
+the minimum and is C¹ at the band edges. The heat rate passes through 0 at
+$\Delta T = 0$ from both sides. The cold-plate example converges on its
+capillary limit and with its demand inside the band.
 
-**Solution.** The capped and uncapped branches have different slopes. With a
-heat pipe or a phase-change node in the network, the thermal Newton step
-stops where a pipe switches branch or reverses, and a backtracking line search
-on the residual norm follows. Networks without them use the original step.
+**Solution.** With a heat pipe or a phase-change node in the network, the
+thermal Newton iteration backtracks on the residual norm. On the capped branch
+the heat rate depends on $T_v$ alone, so the Newton step carries no information
+about $\Delta T$ and can push a pipe through $\Delta T = 0$ onto its reversed
+limit. The step stops where a pipe reverses, which puts it on its conductance
+branch for the next iteration. Other networks take the full Newton
+step.
 
 **Scope.** The model has no variable-conductance (gas-loaded) mode, no
 loop heat pipes and no start-up from a frozen state.
@@ -2421,9 +2481,20 @@ $\dot Q_{c,\max}$ = 60.2 W against the listed 61.4 W (−2.0 %).
 A solid node with `phaseChange` melts over the range
 $[T_m - \Delta T_m/2,\ T_m + \Delta T_m/2]$. Its specific enthalpy is
 
-$$h(T) = \int c_p\,dT + L\,f(T), \qquad f(T) = \min\!\left(1, \max\!\left(0, \frac{T - T_m}{\Delta T_m} + \frac12\right)\right)$$
+$$h(T) = \int c_p\,dT + L\,f(T), \qquad x = \frac{T - T_m}{\Delta T_m} + \frac12$$
 
-with latent heat $L$ and melt fraction $f$. The transient storage term is
+with latent heat $L$ and melt fraction $f$. $f$ rises linearly from 0 to 1
+across the range, $f = x$. Its two corners are rounded by the quadratic blend
+of the heat-pipe limit (section 4.3.23), with half-width $b = 0.01$ in $x$:
+$f = (x + b)^2/(4b)$ for $|x| < b$ and $f = 1 - (1 + b - x)^2/(4b)$ for
+$|x - 1| < b$. $f$ and $h$ have continuous slopes, so the thermal Newton
+iteration does not cycle across a corner. $f$ is 0 below
+$T_m - 0.51\,\Delta T_m$ and 1 above $T_m + 0.51\,\Delta T_m$, and the latent
+heat across the transition is exactly $L$. Inside a band $f$ differs from the
+linear ramp by at most 0.0025, above it at the solidus and below it at the
+liquidus. A node whose enthalpy falls in a band sits at most
+$0.02\,\Delta T_m$ from the temperature of the linear ramp. Elsewhere
+temperature and melt fraction are those of the linear ramp. The transient storage term is
 $m\,[h(T) - h(T_\text{old})]/\Delta t$. The latent heat crossed in a step is
 therefore exact at any step size; an apparent-heat-capacity spike can step
 over the range and lose it. This is the enthalpy method of Voller and Cross
@@ -2431,7 +2502,8 @@ over the range and lose it. This is the enthalpy method of Voller and Cross
 and the node reports the melt fraction of its temperature.
 
 **Checks.** The tests compare a node melting under constant heat input with
-the closed form at $\Delta t$ = 10 s and 1500 s.
+the closed form at $\Delta t$ = 10 s and 1500 s, to 1e-6 K. They check the
+blended melt fraction and its slope against the closed form.
 
 ### 4.4 Convection correlations
 
@@ -3327,9 +3399,10 @@ exist.
 
 Dropping **Shaft** on a machine links that machine the same way. A new shaft
 starts at the first stated machine speed (0 rpm when none states one) with an
-inertia of 0.01 kg·m². A pump with no `ratedSpeed` gets the shaft's speed as
-its rated speed (3000 rpm for a shaft at rest), because a shaft pump needs
-one. Pipes, valves and machines already on a shaft are refused with a red
+inertia of 0.01 kg·m². A shaft pump needs a rated speed and a locked-rotor
+resistance, so a pump with no `ratedSpeed` gets the shaft's speed (3000 rpm
+for a shaft at rest) and one with neither locked-rotor field gets
+`lockedRotorK` 10 on `lockedRotorArea` 1e-4 m². Pipes, valves and machines already on a shaft are refused with a red
 banner.
 
 The canvas draws a shaft as a round badge with a dashed spoke to each member's
@@ -4540,9 +4613,13 @@ burns 2.4 lbm/s. The steady shaft balance finds the speed.
 **Check.** The spool settles at 10 089 rpm (map speed 1.009), 45.98 kg/s,
 compressor pressure ratio 19.96 with 18 % surge margin, turbine inlet
 1759 K and 44.7 kN thrust. The compressor and turbine powers agree to
-$10^{-8}$ and every node's energy closes to $10^{-9}$. T-MATS publishes no
-output for this example, so the check is internal: the point lies on the
-map, the torques balance, and energy closes.
+$10^{-8}$ and every node's energy closes to $10^{-9}$. Chapman et al.
+(NASA/TM-2014-218410, AIAA 2014-3929, Table 4) publish the T-MATS and NPSS
+station values of this turbojet: 100 lbm/s of air, 10 000 rpm, $T_{t4}$ =
+3079 °R at a fuel-air ratio of 0.03 and 10 670 lbf gross thrust. This model
+uses constant-$\gamma$ air and adds the fuel as heat only, so it does not
+reproduce that point; its checks are internal: the point lies on the map,
+the torques balance, and energy closes.
 
 ### 7.28 Additional configurations
 
@@ -4803,7 +4880,7 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `pipe`              | Pipe                | `length`, `diameter`, `roughness`, `elevationChange?`, `inertia?`, `frictionFactor?`, `diameterOut?` | §4.3.1   | `inertia` transient-only                                       |
 | `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`                                                        | §4.3.6   | `position` on [0,1]                                            |
 | `orifice`           | Orifice             | `area`, `cd`                                                                                         | §4.3.2   | $Y(r,\kappa)$ from the branch fluid; chokes when $r < r_*$     |
-| `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm)                           | §4.3.10  | rise must decrease monotonically                               |
+| `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm), `efficiency?`, `lockedRotorK?`, `lockedRotorArea?` | §4.3.10  | rise must decrease monotonically; locked-rotor fields at `speed` 0 and on a shaft |
 | `checkValve`        | Check valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
 | `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`  | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1] |
 | `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
@@ -5046,6 +5123,14 @@ the active one first. Runs are filed under the variant that produced them.
 45. Fritsch, F. N., and Carlson, R. E., "Monotone piecewise cubic
     interpolation," _SIAM Journal on Numerical Analysis_, Vol. 17, No. 2,
     1980, pp. 238–246. doi:10.1137/0717021.
+46. Chapman, J. W., Lavelle, T. M., May, R. D., Litt, J. S., and Guo,
+    T.-H., "Propulsion System Simulation Using the Toolbox for the Modeling
+    and Analysis of Thermodynamic Systems (T-MATS)," AIAA 2014-3929, 2014;
+    also NASA/TM-2014-218410.
+47. Stepanoff, A. J., _Centrifugal and Axial Flow Pumps_, 2nd ed., Wiley,
+    1957.
+48. Brennen, C. E., _Hydrodynamics of Pumps_, Oxford University Press,
+    1994.
 
 ## Companion documentation
 
