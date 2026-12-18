@@ -537,6 +537,8 @@ pub struct SolverContext {
     pub heat_input_override: HashMap<NodeId, f64>,
     /// Reacting junctions resolved to solver indices.
     pub junctions: Vec<SolverJunctionEntry>,
+    /// Heat exchangers resolved to branch indices, in branch order.
+    pub heat_exchangers: Vec<SolverHeatExchanger>,
     /// True when the network declares named fluids (the live named-model map
     /// backing `fluid_assignment`).
     pub has_named_fluids: bool,
@@ -553,7 +555,33 @@ impl std::fmt::Debug for SolverContext {
     }
 }
 
+/// A heat exchanger: its own branch and the branch of the other stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SolverHeatExchanger {
+    /// The `heatExchanger` branch ("this" stream).
+    pub branch: usize,
+    /// The `otherBranch` ("other" stream).
+    pub other: usize,
+}
+
 impl SolverContext {
+    /// Whether node energies are unknowns of the Newton system in the modes
+    /// that otherwise update them segregatedly: settings.kineticEnergy, or a
+    /// heat exchanger, whose duty couples two streams' energy rows and
+    /// converges only when both are solved together.
+    pub fn coupled_energy(&self) -> bool {
+        self.kinetic_energy || !self.heat_exchangers.is_empty()
+    }
+
+    /// The component of heat exchanger `k`.
+    pub fn heat_exchanger(&self, k: usize) -> &crate::components::HeatExchanger {
+        self.branches[self.heat_exchangers[k].branch]
+            .component
+            .as_any()
+            .downcast_ref()
+            .expect("heat_exchangers lists heatExchanger branches only")
+    }
+
     /// Node index of a fluid node id.  The lookups take a [`NodeId`] or its
     /// text; a [`BranchId`] or [`ConductorId`] does not compile.
     pub fn node_idx<Q>(&self, id: &Q) -> Option<usize>

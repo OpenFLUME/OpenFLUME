@@ -11,6 +11,7 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ### Added
 
+- `heatExchanger` branch component: a two-stream exchanger (counterflow, parallel flow, single-pass crossflow) that couples its branch to an `otherBranch` by ε-NTU, with an optional segmented mode for cryogens, near-critical fluids and boiling streams. Both streams' energy balances are solved in one Newton system, so it converges at any NTU. Results report duty, effectiveness, NTU, outlet temperatures and the approach temperature, and warn on a temperature cross. Examples: **Coolant distribution unit (plate heat exchanger)** and **LN2-cooled gas precooler**.
 - Pump speed: `ratedSpeed` and `speed` (rpm) scale the pump curve by the affinity laws, and a register or PID controller drives the speed through the `pumpSpeed` output. Pumps without `ratedSpeed` give the same results as before.
 - `injector` component: two-phase injector orifice for self-pressurizing propellants such as N₂O and CO₂, with the Dyer non-equilibrium model (default), single-phase incompressible or homogeneous-equilibrium flow, including critical flow, on the real-fluid isentrope.
 - `nozzle` component: converging–diverging rocket nozzle with choked mass flow, thrust, specific impulse, c*, thrust coefficient and exit Mach number and pressure for ideal-gas or real-fluid expansion, downstream of a tank or a reacting junction. A normal shock inside the nozzle gives a warning and no thrust.

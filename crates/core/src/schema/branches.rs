@@ -53,6 +53,64 @@ impl InjectorModel {
     }
 }
 
+/// Flow arrangement of a [`BranchComponent::HeatExchanger`].  "This" stream
+/// is the exchanger branch, "other" the branch named by `otherBranch`.  The
+/// arrangement refers to the design flow directions (from → to on both
+/// branches); when exactly one stream runs reversed, counterflow and
+/// parallel flow swap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatExchangerArrangement {
+    Counterflow,
+    ParallelFlow,
+    /// Single-pass crossflow, both streams unmixed.
+    CrossflowUnmixed,
+    /// Single-pass crossflow, this stream mixed, the other unmixed.
+    CrossflowThisMixed,
+    /// Single-pass crossflow, the other stream mixed, this one unmixed.
+    CrossflowOtherMixed,
+}
+
+impl HeatExchangerArrangement {
+    pub const ALL: [HeatExchangerArrangement; 5] = [
+        HeatExchangerArrangement::Counterflow,
+        HeatExchangerArrangement::ParallelFlow,
+        HeatExchangerArrangement::CrossflowUnmixed,
+        HeatExchangerArrangement::CrossflowThisMixed,
+        HeatExchangerArrangement::CrossflowOtherMixed,
+    ];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HeatExchangerArrangement::Counterflow => "counterflow",
+            HeatExchangerArrangement::ParallelFlow => "parallelFlow",
+            HeatExchangerArrangement::CrossflowUnmixed => "crossflowUnmixed",
+            HeatExchangerArrangement::CrossflowThisMixed => "crossflowThisMixed",
+            HeatExchangerArrangement::CrossflowOtherMixed => "crossflowOtherMixed",
+        }
+    }
+
+    /// The user-facing label.
+    pub fn label(self) -> &'static str {
+        match self {
+            HeatExchangerArrangement::Counterflow => "Counterflow",
+            HeatExchangerArrangement::ParallelFlow => "Parallel flow",
+            HeatExchangerArrangement::CrossflowUnmixed => "Crossflow, both unmixed",
+            HeatExchangerArrangement::CrossflowThisMixed => "Crossflow, this stream mixed",
+            HeatExchangerArrangement::CrossflowOtherMixed => "Crossflow, other stream mixed",
+        }
+    }
+
+    /// True for the arrangements the segmented (real-fluid) mode supports.
+    pub fn supports_segments(self) -> bool {
+        matches!(
+            self,
+            HeatExchangerArrangement::Counterflow | HeatExchangerArrangement::ParallelFlow
+        )
+    }
+}
+
 /// `customResistance.k`: a constant K or a Reynolds-dependent `{ kTable }`
 /// (diameter required for the table form).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -330,6 +388,26 @@ pub enum BranchComponent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thrust_efficiency: Option<Param>,
     },
+    /// Two-stream heat exchanger.  This branch is one stream; `otherBranch`
+    /// names the branch that carries the other stream.  The duty
+    /// `Q = ε·C_min·(T_other,in − T_this,in)` enters the energy rows of both
+    /// streams' outlet nodes in one Newton system.  This side's pressure drop
+    /// is the K-factor resistance `K·ṁ|ṁ|/(2ρA²)`; the other side keeps its
+    /// own component.  `segments` (counterflow and parallel flow only)
+    /// replaces the lumped ε-NTU relation by an equal-duty zone analysis with
+    /// local real-fluid properties.  See `HeatExchanger`.
+    HeatExchanger {
+        other_branch: BranchId,
+        arrangement: HeatExchangerArrangement,
+        /// Overall conductance UA \[W/K\].
+        ua: Param,
+        /// Loss coefficient of this side.
+        k: Param,
+        /// Flow area of this side \[m²\].
+        area: Param,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        segments: Option<u32>,
+    },
     /// User-code component referencing `componentLibrary[component]`.
     UserComponent {
         component: String,
@@ -370,12 +448,13 @@ pub enum ComponentKind {
     CapillaryChannel,
     Injector,
     Nozzle,
+    HeatExchanger,
     UserComponent,
 }
 
 impl ComponentKind {
     /// Every component kind, in schema order.
-    pub const ALL: [ComponentKind; 21] = [
+    pub const ALL: [ComponentKind; 22] = [
         ComponentKind::Pipe,
         ComponentKind::Orifice,
         ComponentKind::CavitatingVenturi,
@@ -396,6 +475,7 @@ impl ComponentKind {
         ComponentKind::CapillaryChannel,
         ComponentKind::Injector,
         ComponentKind::Nozzle,
+        ComponentKind::HeatExchanger,
         ComponentKind::UserComponent,
     ];
 
@@ -422,6 +502,7 @@ impl ComponentKind {
             ComponentKind::CapillaryChannel => "capillaryChannel",
             ComponentKind::Injector => "injector",
             ComponentKind::Nozzle => "nozzle",
+            ComponentKind::HeatExchanger => "heatExchanger",
             ComponentKind::UserComponent => "userComponent",
         }
     }
@@ -479,6 +560,7 @@ impl ComponentKind {
                 "dischargeCoefficient",
                 "thrustEfficiency",
             ],
+            ComponentKind::HeatExchanger => &["ua", "k", "area"],
             ComponentKind::RectChannel => {
                 &["width", "height", "length", "roughness", "elevationChange"]
             }
@@ -524,6 +606,7 @@ impl BranchComponent {
             BranchComponent::CapillaryChannel { .. } => ComponentKind::CapillaryChannel,
             BranchComponent::Injector { .. } => ComponentKind::Injector,
             BranchComponent::Nozzle { .. } => ComponentKind::Nozzle,
+            BranchComponent::HeatExchanger { .. } => ComponentKind::HeatExchanger,
             BranchComponent::UserComponent { .. } => ComponentKind::UserComponent,
         }
     }
@@ -812,6 +895,20 @@ impl BranchComponent {
                 put_param!("dischargeCoefficient", discharge_coefficient);
                 put_param!("thrustEfficiency", thrust_efficiency);
             }
+            BranchComponent::HeatExchanger {
+                ua,
+                k,
+                area,
+                segments,
+                ..
+            } => {
+                put!("otherBranch", V::Other);
+                put!("arrangement", V::Other);
+                put!("ua", param(ua));
+                put!("k", param(k));
+                put!("area", param(area));
+                put_plain!("segments", segments.map(f64::from).as_ref());
+            }
             BranchComponent::UserComponent { params, area, .. } => {
                 put!("component", V::Other);
                 put_other!("params", params);
@@ -919,6 +1016,8 @@ mod tests {
             json!({"type": "injector", "area": 1e-5, "cd": 0.7, "model": "dyer"}),
             json!({"type": "nozzle", "throatArea": 1e-4, "areaRatio": 10.0,
                 "dischargeCoefficient": 0.98, "thrustEfficiency": 0.95}),
+            json!({"type": "heatExchanger", "otherBranch": "b2", "arrangement": "counterflow",
+                "ua": 500.0, "k": 2.0, "area": 1e-3, "segments": 10}),
             json!({"type": "userComponent", "component": "lib", "params": {"a": 1.0}, "area": 1e-4}),
         ]
     }

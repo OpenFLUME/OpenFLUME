@@ -1,0 +1,20 @@
+// Fluid Network config v2
+network "LN2-cooled gas precooler" {
+settings: {"mode":"steady","tolerance":1e-8,"maxIterations":500,"relaxation":0.9}
+fluid: {"model":"realFluid","params":{"fluidName":"Nitrogen"}}
+node "gasIn" boundary @ (2, 2) data: {"pressure":1000000,"temperature":300,"label":"Warm GN2 supply, 1 MPa","position":{"x":0,"y":0,"z":0}}
+node "gas1" internal @ (212, 2) data: {"pressure":990000,"temperature":300,"label":"Precooler gas inlet","position":{"x":0.2,"y":0,"z":0}}
+node "gas2" internal @ (422, 2) data: {"pressure":980000,"temperature":110,"label":"Precooler gas outlet","position":{"x":1.2,"y":0,"z":0}}
+node "gasOut" boundary @ (632, 2) data: {"pressure":950000,"temperature":110,"label":"Cold GN2 to the test article","position":{"x":1.4,"y":0,"z":0}}
+node "ln2In" boundary @ (632, 202) data: {"pressure":250000,"quality":0,"label":"LN2 dewar, saturated liquid, 250 kPa","position":{"x":1.4,"y":0,"z":-0.1}}
+node "ln2a" internal @ (422, 202) data: {"pressure":248000,"temperature":84,"label":"Precooler LN2 inlet","position":{"x":1.2,"y":0,"z":-0.1}}
+node "ln2b" internal @ (212, 202) data: {"pressure":246000,"temperature":220,"label":"Precooler boil-off outlet","position":{"x":0.2,"y":0,"z":-0.1}}
+node "vent" boundary @ (2, 202) data: {"pressure":200000,"temperature":220,"label":"Vent","position":{"x":0,"y":0,"z":-0.1}}
+branch "gasFlow": "gasIn" -> "gas1" flowSource data: {"label":"Gas mass-flow controller","massFlow":0.05}
+branch "precooler": "gas1" -> "gas2" heatExchanger data: {"label":"Precooler, gas side","otherBranch":"precoolerLn2","arrangement":"counterflow","ua":150,"k":2,"area":0.002,"segments":40}
+branch "gasLine": "gas2" -> "gasOut" resistance data: {"label":"Gas delivery line","k":1,"area":0.002}
+branch "ln2Flow": "ln2In" -> "ln2a" flowSource data: {"label":"LN2 metering valve","massFlow":0.032}
+branch "precoolerLn2": "ln2a" -> "ln2b" resistance data: {"label":"Precooler, LN2 side","k":2,"area":0.002}
+branch "ventLine": "ln2b" -> "vent" resistance data: {"label":"Vent line","k":1,"area":0.002}
+note "overview" @ (-15, 300) data: {"text":"Warm nitrogen gas at 1 MPa and 0.05 kg/s is cooled for a cryogenic test article by liquid nitrogen boiling at 250 kPa, 0.032 kg/s, in a counterflow precooler with UA = 150 W/K. The LN2 enters as saturated liquid, boils and leaves as superheated vapor.\nA boiling stream has no finite specific heat, so the precooler runs in segmented mode: 40 equal-duty zones, each with its own real-fluid temperatures (CoolProp-compatible nitrogen EOS) and its own LMTD. The duty is the one that makes the zone conductances add up to UA. It is solved in the same Newton system as both streams' energy balances.\nClick Run. Expect a duty of about 10.7 kW: the gas leaves at about 107 K, the boil-off at about 224 K. The pinch is about 23 K at the cold end. The run reports a temperature cross: the boil-off leaves warmer than the cold gas, which a single counterflow pass delivers. Set segments to 1 to see a single-zone LMTD under-predict the duty by 9 %.","width":360}
+}

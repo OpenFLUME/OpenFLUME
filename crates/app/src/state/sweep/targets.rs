@@ -238,6 +238,12 @@ const CAPILLARY_CHANNEL: &Table = &[
     ("initialFill", DIMLESS.range(0.0, 1.0)),
 ];
 
+const HEAT_EXCHANGER: &Table = &[
+    ("ua", DIMLESS.raw("W/K").nonneg()),
+    ("k", DIMLESS.nonneg()),
+    ("area", AREA.positive()),
+];
+
 /// Sweepable scalar fields per branch component type.  `None` is an unknown
 /// type (a registry test keeps this in step with `BRANCH_COMPONENTS`).
 fn component_fields(type_name: &str) -> Option<&'static Table> {
@@ -263,6 +269,7 @@ fn component_fields(type_name: &str) -> Option<&'static Table> {
         "userComponent" => USER_COMPONENT,
         "rectChannel" => RECT_CHANNEL,
         "capillaryChannel" => CAPILLARY_CHANNEL,
+        "heatExchanger" => HEAT_EXCHANGER,
         _ => return None,
     })
 }

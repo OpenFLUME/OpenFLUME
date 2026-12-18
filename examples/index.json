@@ -92,6 +92,20 @@
       "file": "glycol-coolant-loop.fn"
     },
     {
+      "slug": "coolant-distribution-unit-plate-heat-exchanger",
+      "name": "Coolant distribution unit (plate heat exchanger)",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "coolant-distribution-unit-plate-heat-exchanger.fn"
+    },
+    {
+      "slug": "ln2-cooled-gas-precooler",
+      "name": "LN2-cooled gas precooler",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "ln2-cooled-gas-precooler.fn"
+    },
+    {
       "slug": "water-water-counterflow-heat-exchanger",
       "name": "Water-water counterflow heat exchanger",
       "group": "Benchmarks",

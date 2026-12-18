@@ -12,8 +12,9 @@ use super::capillary_channel::CapillaryChannelOptions;
 use super::heated_pipe::MiropolskiiPipeH;
 use super::{
     AreaChange, Bend, BranchComponent, CapillaryChannel, CavitatingVenturi, CheckValve,
-    CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatedPipe, Injector,
-    Nozzle, Orifice, Pipe, Pump, RectChannel, Regulator, ReliefValve, UserDefinedComponent, Valve,
+    CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatExchanger,
+    HeatExchangerSpec, HeatedPipe, Injector, Nozzle, Orifice, Pipe, Pump, RectChannel, Regulator,
+    ReliefValve, UserDefinedComponent, Valve,
 };
 use crate::closure_params::ResolvedClosureParams;
 use crate::schema::{self, Extrapolate, InjectorModel, OptParamExt};
@@ -265,6 +266,23 @@ pub fn construct_branch_component(
             area_ratio.resolved(),
             discharge_coefficient.resolved().unwrap_or(1.0),
             thrust_efficiency.resolved().unwrap_or(1.0),
+        )),
+        C::HeatExchanger {
+            other_branch,
+            arrangement,
+            ua,
+            k,
+            area,
+            segments,
+        } => Box::new(HeatExchanger::new(
+            k.resolved(),
+            area.resolved(),
+            HeatExchangerSpec {
+                other_branch: other_branch.clone(),
+                arrangement: *arrangement,
+                ua: ua.resolved(),
+                segments: *segments,
+            },
         )),
         C::UserComponent {
             component,

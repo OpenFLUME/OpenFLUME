@@ -700,6 +700,38 @@ pub struct SteadyResult {
     /// in results written by other tools).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub energy_closure: Option<EnergyClosureResult>,
+    /// Heat-exchanger duties and effectiveness, keyed by the exchanger
+    /// branch — present only when the network has heat exchangers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_exchangers: Option<IndexMap<BranchId, HeatExchangerResult>>,
+}
+
+/// The thermal state of one heat exchanger (`heatExchanger` branch).  "This"
+/// stream is the exchanger branch, "other" its `otherBranch`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatExchangerResult {
+    /// Heat rate from the hot to the cold stream \[W\].
+    pub duty: f64,
+    /// Heat rate into this stream \[W\] (negative when it is the hot one).
+    pub this_heat_rate: f64,
+    /// `Q/Q_max`.
+    pub effectiveness: f64,
+    /// `UA/C_min` at the inlet specific heats.
+    pub ntu: f64,
+    /// `C_min/C_max` at the inlet specific heats.
+    pub capacity_ratio: f64,
+    pub this_inlet_temperature: f64,
+    pub this_outlet_temperature: f64,
+    pub other_inlet_temperature: f64,
+    pub other_outlet_temperature: f64,
+    /// Smallest hot-minus-cold temperature difference along the exchanger
+    /// \[K\]: the terminal approach (lumped mode) or the zone pinch
+    /// (segmented mode).  Absent without flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approach_temperature: Option<f64>,
+    /// The cold outlet is hotter than the hot outlet.
+    pub temperature_cross: bool,
 }
 
 /// Area-dominant un-blended regime label of the two-side flux map.

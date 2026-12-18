@@ -225,6 +225,11 @@ static CAPILLARY: [FieldDef; 11] = [
     )),
     opt(f("gasViscosity", "Gas viscosity", Q::Viscosity, 1e-6)),
 ];
+static HEAT_EXCHANGER: [FieldDef; 3] = [
+    note(f("ua", "UA", DIMLESS, 10.0), "W/K"),
+    f("k", "K factor, this side", DIMLESS, 0.1),
+    f("area", "Flow area, this side", AREA, 1e-4),
+];
 static USER_COMPONENT: [FieldDef; 1] = [opt(f("area", "Area", AREA, 1e-4))];
 
 /// The scalar fields of a branch component type, in display order.
@@ -250,6 +255,7 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
         "customResistance" => &CUSTOM_RESISTANCE,
         "rectChannel" => &RECT_CHANNEL,
         "capillaryChannel" => &CAPILLARY,
+        "heatExchanger" => &HEAT_EXCHANGER,
         "userComponent" => &USER_COMPONENT,
         _ => &[],
     }

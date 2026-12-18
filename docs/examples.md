@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 18 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 20 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with eighteen example models, in the toolbar's **Examples**
+OpenFLUME ships with twenty example models, in the toolbar's **Examples**
 menu under the four groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -232,6 +232,39 @@ checking it by hand: Q = ṁ·cp·ΔT, the radiator's ε-NTU duty, and
 Darcy–Weisbach ΔP with the fitted viscosity.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=glycol-coolant-loop)
+
+### Coolant distribution unit (plate heat exchanger)
+
+_Steady · 30 % propylene glycol–water and facility water_
+
+A coolant distribution unit for a lab rack or a data-center row. A pump
+circulates glycol–water through rack cold plates carrying 20 kW and back
+through a brazed-plate heat exchanger, where facility water at 18 °C takes the
+heat away. The exchanger is one `heatExchanger` element: the glycol branch
+holds UA and the arrangement, and names the water-side branch as its other
+stream. The glycol leaves the rack at 26.5 °C and returns at 22.9 °C; the
+exchanger runs at ε = 0.43 with a 4.9 K approach.
+
+Shows: a two-loop thermal system with two fluids coupled through a heat
+exchanger, a pump curve and a balancing valve.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=coolant-distribution-unit-plate-heat-exchanger)
+
+### LN2-cooled gas precooler
+
+_Steady · real-fluid nitrogen · boiling stream_
+
+Warm nitrogen gas at 1 MPa is cooled to about 107 K by liquid nitrogen boiling
+at 250 kPa in a counterflow precooler. The boiling stream has no finite
+specific heat, so the exchanger runs in segmented mode: 40 equal-duty zones,
+each with its own real-fluid temperatures. The duty is about 10.8 kW and the
+boil-off leaves superheated at about 224 K. One zone under-predicts the duty by
+9 %.
+
+Shows: the segmented heat-exchanger mode for a phase-changing cryogen and the
+temperature-cross warning.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=ln2-cooled-gas-precooler)
 
 ## Benchmarks
 

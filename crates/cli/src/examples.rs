@@ -67,6 +67,14 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../examples/glycol-coolant-loop.fn"),
     ),
     (
+        "coolant-distribution-unit-plate-heat-exchanger.fn",
+        include_str!("../../../examples/coolant-distribution-unit-plate-heat-exchanger.fn"),
+    ),
+    (
+        "ln2-cooled-gas-precooler.fn",
+        include_str!("../../../examples/ln2-cooled-gas-precooler.fn"),
+    ),
+    (
         "water-water-counterflow-heat-exchanger.fn",
         include_str!("../../../examples/water-water-counterflow-heat-exchanger.fn"),
     ),

@@ -1048,6 +1048,10 @@ mod tests {
             ComponentKind::UserComponent => {
                 m.insert("component".into(), json!("c"));
             }
+            ComponentKind::HeatExchanger => {
+                m.insert("otherBranch".into(), json!("o"));
+                m.insert("arrangement".into(), json!("counterflow"));
+            }
             _ => {}
         }
         Value::Object(m)

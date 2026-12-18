@@ -85,7 +85,7 @@ current features, licensing, and pricing.
 - **Results of record** for design reviews, certification, or safety cases,
   where your organization requires a qualified, supported tool.
 - **Large libraries of vendor-specific components** (valves, fittings, HVAC,
-  automotive, process plant). OpenFLUME has 19 branch types, plus user
+  automotive, process plant). OpenFLUME has 22 branch types, plus user
   Rhai components you would have to write and validate yourself.
 
 The full list of structural limits is

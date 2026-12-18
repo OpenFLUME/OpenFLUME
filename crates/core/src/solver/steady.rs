@@ -15,6 +15,7 @@ use super::context::{
 };
 use super::derived_properties::{branch_derived_properties, conductor_heat_flux, node_derived_map};
 use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
+use super::heat_exchanger::heat_exchanger_results;
 use super::junction_summary::compute_junction_summaries;
 use super::step::{CancelToken, SolveStepResult, solve_state_step};
 use super::step_controls::{StepControls, steady_step_controls};
@@ -384,6 +385,16 @@ fn pack_steady_result(
         ));
     }
 
+    let heat_exchangers = if ctx.heat_exchangers.is_empty() {
+        None
+    } else {
+        let (results, hx_warnings) = heat_exchanger_results(ctx, state)?;
+        if !hx_warnings.is_empty() {
+            warnings.get_or_insert_with(Vec::new).extend(hx_warnings);
+        }
+        Some(results)
+    };
+
     let lf = logic_result_fields(logic);
     Ok(SteadyResult {
         converged: res.converged(),
@@ -403,5 +414,6 @@ fn pack_steady_result(
         final_registers: lf.final_registers,
         warnings,
         energy_closure,
+        heat_exchangers,
     })
 }

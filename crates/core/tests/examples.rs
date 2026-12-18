@@ -20,7 +20,7 @@ fn close(a: f64, e: f64, digits: i32) -> bool {
     (a - e).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
-const ALL: [&str; 15] = [
+const ALL: [&str; 17] = [
     "sanity-orifice-hand-calc",
     "three-pipe-junction",
     "tank-blowdown",
@@ -36,6 +36,8 @@ const ALL: [&str; 15] = [
     "extension-cryo-tank-vent-control-transient",
     "lh2-tank-no-vent-fill",
     "water-water-counterflow-heat-exchanger",
+    "coolant-distribution-unit-plate-heat-exchanger",
+    "ln2-cooled-gas-precooler",
 ];
 
 fn arr<'a>(v: &'a Value, k: &str) -> &'a Vec<Value> {
@@ -156,6 +158,32 @@ fn lox_rp_1_thruster_combustor_steady_converges() {
 #[test]
 fn water_water_counterflow_heat_exchanger_steady_converges() {
     steady_converges("water-water-counterflow-heat-exchanger");
+}
+
+/// The CDU's plate exchanger carries the 20 kW rack load (energy balance of
+/// the closed glycol loop, 1e-9 relative) at the headline numbers of the
+/// example note (ε 0.43, glycol 1.43 kg/s; 0.5 % bands).
+#[test]
+fn coolant_distribution_unit_moves_the_rack_load_through_the_exchanger() {
+    let res = steady_converges("coolant-distribution-unit-plate-heat-exchanger");
+    let hx = &res.heat_exchangers.as_ref().unwrap()["plateHx"];
+    assert!((hx.duty - 20_000.0).abs() / 20_000.0 < 1e-9, "{}", hx.duty);
+    assert!((hx.effectiveness - 0.43).abs() / 0.43 < 0.02);
+    assert!((res.branches["pump"].mdot - 1.43).abs() / 1.43 < 5e-3);
+    assert!(!hx.temperature_cross);
+}
+
+/// The LN₂ precooler's zone analysis converges to the note's numbers (duty
+/// 10.7 kW, gas out 107 K, boil-off 224 K; 1 % bands), and the boil-off
+/// leaves superheated.
+#[test]
+fn ln2_precooler_cools_the_gas_and_boils_off_the_liquid() {
+    let res = steady_converges("ln2-cooled-gas-precooler");
+    let hx = &res.heat_exchangers.as_ref().unwrap()["precooler"];
+    assert!((hx.duty - 10_757.0).abs() / 10_757.0 < 0.01, "{}", hx.duty);
+    assert!((hx.this_outlet_temperature - 107.0).abs() < 1.0);
+    assert!((hx.other_outlet_temperature - 224.3).abs() < 2.0);
+    assert!(res.nodes["ln2b"].quality.is_none());
 }
 
 #[test]
