@@ -813,6 +813,11 @@ pub fn build_partial(
                             motor_torque: sl(&h.motor_torque, n),
                             loss_torque: sl(&h.loss_torque, n),
                             net_torque: sl(&h.net_torque, n),
+                            member_torques: h
+                                .member_torques
+                                .iter()
+                                .map(|(b, v)| (b.clone(), sl(v, n)))
+                                .collect(),
                         },
                     )
                 })

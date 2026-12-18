@@ -509,6 +509,9 @@ pub fn record_shafts(
         h.motor_torque.push(r.motor_torque);
         h.loss_torque.push(r.loss_torque);
         h.net_torque.push(r.net_torque);
+        for (b, tq) in &r.member_torques {
+            h.member_torques.entry(b.to_string()).or_default().push(*tq);
+        }
     }
     Ok(())
 }
