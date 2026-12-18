@@ -10,7 +10,7 @@ import openflume as of
 
 def test_examples_listed():
     names = of.examples()
-    assert len(names) == 25
+    assert len(names) == 27
     assert "Tank blowdown" in names
     assert "Sanity: orifice hand-calc" in names
 

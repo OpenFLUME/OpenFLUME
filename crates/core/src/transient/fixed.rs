@@ -249,6 +249,7 @@ impl FixedRun {
                 info_iter(t, dt, Some(res.iterations), Some(res.residual)),
             )?;
         }
+        recorder::record_shaft_step(&run.ctx, &mut run.acc, t, &run.state)?;
         run.history.record_capillary(&run.ctx, t);
         Ok(res)
     }

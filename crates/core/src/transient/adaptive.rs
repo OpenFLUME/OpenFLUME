@@ -572,6 +572,7 @@ impl AdaptiveRun {
             &run.state,
             Some((&accepted.mid, dt / 2.0)),
         )?;
+        recorder::record_shaft_step(&run.ctx, &mut run.acc, t, &run.state)?;
         run.history.record_capillary(&run.ctx, t);
         if let Some(c) = run.controllers.as_mut() {
             c.execute_pid(&mut run.ctx, &run.state, dt)?;

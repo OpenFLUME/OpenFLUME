@@ -49,7 +49,7 @@ const fn def(
 
 /// In chooser order (common, then advanced, then custom, within the array's own
 /// order).
-pub const BRANCH_COMPONENTS: [BranchComponentDef; 22] = [
+pub const BRANCH_COMPONENTS: [BranchComponentDef; 24] = [
     def("pipe", "Pipe", Common),
     def("valve", "Valve", Common),
     def("orifice", "Orifice", Common),
@@ -70,6 +70,8 @@ pub const BRANCH_COMPONENTS: [BranchComponentDef; 22] = [
     def("heatExchanger", "Heat exchanger", Advanced),
     def("injector", "Injector (two-phase)", Advanced),
     def("nozzle", "Nozzle", Advanced),
+    def("turbine", "Turbine", Advanced),
+    def("compressor", "Compressor", Advanced),
     def("customResistance", "Custom resistance", Custom),
     def("userComponent", "Local component", Custom),
 ];
@@ -122,6 +124,39 @@ fn p(v: f64) -> Param {
     Param::Value(v)
 }
 
+/// A three-line placeholder map for a new compressor (corrected speed in rpm,
+/// corrected flow in kg/s).  It is parametric, shaped by the affinity laws,
+/// and describes no real machine; replace it with a published map.
+fn parametric_compressor_map() -> openflume_core::schema::CompressorMap {
+    let speeds = vec![30000.0, 40000.0, 50000.0];
+    let line = |n: f64, a: [f64; 3]| a.map(|v| v * n).to_vec();
+    openflume_core::schema::CompressorMap {
+        speeds: speeds.clone(),
+        betas: vec![0.0, 0.5, 1.0],
+        flow: speeds
+            .iter()
+            .map(|n| line(n / 50000.0, [0.08, 0.10, 0.11]))
+            .collect(),
+        pressure_ratio: speeds
+            .iter()
+            .map(|n| {
+                let k = (n / 50000.0) * (n / 50000.0);
+                [1.2, 1.0, 0.6].map(|r| 1.0 + r * k).to_vec()
+            })
+            .collect(),
+        efficiency: vec![vec![0.72, 0.78, 0.70]; 3],
+        speed_scale: None,
+        flow_scale: None,
+        pressure_ratio_scale: None,
+        efficiency_scale: None,
+        reference_temperature: None,
+        reference_pressure: None,
+        source: Some(
+            "Parametric placeholder shaped by the affinity laws; not a published machine".into(),
+        ),
+    }
+}
+
 /// A fresh component of a known type with sane defaults.
 pub fn default_component(type_name: &str) -> Option<BranchComponent> {
     use BranchComponent as B;
@@ -149,6 +184,7 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             curve: vec![[0.0, 0.0], [0.001, 100000.0]],
             rated_speed: None,
             speed: None,
+            efficiency: None,
         },
         "checkValve" => B::CheckValve {
             area: p(0.001),
@@ -190,6 +226,26 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             area_ratio: p(10.0),
             discharge_coefficient: None,
             thrust_efficiency: None,
+        },
+        // A small air turbine on the Stodola ellipse at 50 g/s, 3 bar, 400 K,
+        // pressure ratio 2.
+        "turbine" => B::Turbine {
+            speed: p(30000.0),
+            map: None,
+            flow_model: Some(openflume_core::schema::TurbineFlowModel::Ellipse),
+            design_mass_flow: Some(p(0.05)),
+            design_inlet_pressure: Some(p(300000.0)),
+            design_inlet_temperature: Some(p(400.0)),
+            design_pressure_ratio: Some(p(2.0)),
+            nozzle_area: None,
+            discharge_coefficient: None,
+            efficiency: Some(p(0.7)),
+            mean_diameter: None,
+            design_velocity_ratio: None,
+        },
+        "compressor" => B::Compressor {
+            speed: p(45000.0),
+            map: parametric_compressor_map(),
         },
         "resistance" => B::Resistance {
             k: p(1.0),

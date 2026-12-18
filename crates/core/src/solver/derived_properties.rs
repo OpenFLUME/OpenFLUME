@@ -21,7 +21,9 @@ use crate::components::{
     CapillaryChannel, DropContext, IdealChamber, NozzleOperatingPoint, orifice_kappa,
 };
 use crate::fluids::{FluidModelExt, MixtureFluidModel};
-use crate::schema::{NodeStateProperties, NozzlePerformance, NozzleRegime};
+use crate::schema::{
+    NodeStateProperties, NozzlePerformance, NozzleRegime, TurbomachinePerformance,
+};
 
 /// Finite value or `None` (`attempt`).
 fn finite(v: Option<f64>) -> Option<f64> {
@@ -120,6 +122,8 @@ pub struct BranchDerivedProperties {
     pub dynamic_pressure: Option<f64>,
     /// Thrust and exit state of a `nozzle` branch.
     pub nozzle: Option<NozzlePerformance>,
+    /// Power, torque and map state of a `turbine` or `compressor` branch.
+    pub turbomachine: Option<TurbomachinePerformance>,
 }
 
 /// Flow quantities of branch `j` at the given solver state.
@@ -191,6 +195,8 @@ pub fn branch_derived_properties(
             | MomentumClosure::Regulator
             | MomentumClosure::Injector
             | MomentumClosure::Nozzle
+            | MomentumClosure::Turbine
+            | MomentumClosure::Compressor
     ) || orifice_uses_y
         // State-dependent closure (fill / pinned status): at convergence the
         // momentum row IS P_from − P_to.
@@ -246,6 +252,12 @@ pub fn branch_derived_properties(
     }
     if b.closure == MomentumClosure::Nozzle {
         out.nozzle = nozzle_performance(ctx, state, j).ok();
+    }
+    if matches!(
+        b.closure,
+        MomentumClosure::Turbine | MomentumClosure::Compressor
+    ) {
+        out.turbomachine = super::turbomachinery::performance(ctx, state, j).ok();
     }
     Ok(out)
 }

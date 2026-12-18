@@ -96,6 +96,19 @@ pub fn build_solver_context_resolved(
 
     let junctions = build_junctions(config, &branch_index, &node_index)?;
     let heat_exchangers = build_heat_exchangers(&branches, &branch_index)?;
+    let turbomachines: Vec<usize> = branches
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| {
+            matches!(
+                b.closure,
+                MomentumClosure::Turbine | MomentumClosure::Compressor
+            )
+        })
+        .map(|(j, _)| j)
+        .collect();
+    let shafts =
+        super::turbomachinery::build_shafts(config.shafts.as_ref(), &branch_index, &branches)?;
 
     let SolidTables {
         solid_nodes,
@@ -210,10 +223,15 @@ pub fn build_solver_context_resolved(
         heat_input_override: HashMap::new(),
         junctions,
         heat_exchangers,
+        turbomachines,
+        shafts,
         has_named_fluids,
         interfaces,
         volume_laws,
     };
+    if !ctx.shafts.is_empty() {
+        super::turbomachinery::apply_shaft_speeds(&mut ctx);
+    }
     if config
         .branches
         .iter()

@@ -414,6 +414,19 @@ fn draw_symbol(
                 fill,
             );
         }
+        // The schematic trapezoids of a cycle diagram: a compressor narrows in
+        // the flow direction, a turbine widens; the stub is the shaft.
+        "compressor" | "turbine" => {
+            let (a, b) = if component == "compressor" {
+                (1.0, 0.45)
+            } else {
+                (0.45, 1.0)
+            };
+            let shape = vec![pt(-0.8, -a), pt(0.8, -b), pt(0.8, b), pt(-0.8, a)];
+            poly(shape.clone(), fill);
+            painter.add(Shape::closed_line(shape, stroke));
+            painter.line_segment([pt(0.0, 0.0), pt(0.0, 1.25)], stroke);
+        }
         "flowSource" => {
             painter.circle_filled(c, s * 1.05, fill);
             painter.circle_stroke(c, s * 1.05, stroke);

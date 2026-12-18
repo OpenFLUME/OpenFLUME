@@ -116,7 +116,7 @@ fn branch_group(type_name: &str) -> PartGroup {
     match type_name {
         "valve" | "orifice" | "checkValve" | "reliefValve" | "dynamicCheckValve" | "regulator"
         | "cavitatingVenturi" | "injector" => PartGroup::ValvesOrifices,
-        "pump" | "flowSource" => PartGroup::PumpsTurbomachinery,
+        "pump" | "flowSource" | "turbine" | "compressor" => PartGroup::PumpsTurbomachinery,
         _ => PartGroup::PipesFittings,
     }
 }
@@ -142,6 +142,8 @@ fn branch_keywords(type_name: &str) -> &'static str {
         "cavitatingVenturi" => "venturi choke",
         "injector" => "rocket nitrous two-phase dyer flashing",
         "nozzle" => "rocket thruster thrust isp de laval",
+        "turbine" => "turbopump expander gas generator stodola shaft power torque",
+        "compressor" => "turbocharger gas turbine brayton map surge shaft power",
         "pump" => "compressor fan turbomachinery head",
         "flowSource" => "mass flow source fixed",
         _ => "",

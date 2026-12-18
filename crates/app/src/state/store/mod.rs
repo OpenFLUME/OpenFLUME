@@ -101,6 +101,7 @@ pub fn default_config() -> NetworkConfig {
         logic: None,
         controllers: None,
         junctions: None,
+        shafts: None,
         component_library: None,
         nodes: Vec::new(),
         solid_nodes: None,

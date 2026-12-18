@@ -1,0 +1,20 @@
+// Fluid Network config v2
+network "Cold-gas turbopump startup" {
+settings: {"mode":"transient","dt":0.005,"endTime":1.5,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"idealGas","params":{"R":296.8,"gamma":1.4,"mu":0.0000178,"cp":1038.8}}
+fluids: {"water":{"model":"incompressible","params":{"rho":998,"mu":0.001,"cp":4180}}}
+shafts: [{"id":"turbopump","label":"Turbopump shaft","members":[{"branch":"turbine"},{"branch":"pump"}],"speed":0,"inertia":0.0003,"frictionTorque":0.02}]
+node "gn2" boundary @ (2, 2) data: {"label":"Regulated GN2 (20 bar)","pressure":2000000,"temperature":300,"position":{"x":0,"y":0,"z":0}}
+node "turbIn" internal @ (232, 2) data: {"label":"Turbine inlet manifold","pressure":101325,"temperature":300,"volume":0.00005,"position":{"x":0,"y":0,"z":0}}
+node "exhaust" boundary @ (462, 2) data: {"label":"Turbine exhaust (1 atm)","pressure":101325,"temperature":300,"position":{"x":0,"y":0,"z":0}}
+node "tank" boundary @ (2, 152) data: {"label":"Propellant tank (3 bar)","pressure":300000,"temperature":293,"fluid":"water","position":{"x":0,"y":0,"z":0}}
+node "pumpOut" internal @ (232, 152) data: {"label":"Pump discharge","pressure":300000,"temperature":293,"volume":0.0001,"fluid":"water","position":{"x":0,"y":0,"z":0}}
+node "manifold" internal @ (462, 152) data: {"label":"Injector manifold","pressure":300000,"temperature":293,"volume":0.0001,"fluid":"water","position":{"x":0,"y":0,"z":0}}
+node "catch" boundary @ (692, 152) data: {"label":"Catch tank (1 atm)","pressure":101325,"temperature":293,"fluid":"water","position":{"x":0,"y":0,"z":0}}
+branch "startValve": "gn2" -> "turbIn" valve data: {"label":"Start valve (opens over 0.1 s)","initialMdot":0.001,"area":0.0001,"cd":0.8,"position":1,"positionSchedule":[[0,0.02],[0.1,1]]}
+branch "turbine": "turbIn" -> "exhaust" turbine data: {"label":"Impulse turbine (4.8 mm nozzle, 80 mm rotor)","initialMdot":0.001,"speed":0,"flowModel":"nozzle","nozzleArea":0.000018,"efficiency":0.5,"meanDiameter":0.08,"designVelocityRatio":0.25}
+branch "pump": "tank" -> "pumpOut" pump data: {"label":"Pump (rated 30000 rpm, efficiency 0.5)","initialMdot":0.3,"curve":[[0,4000000],[0.0005,3600000],[0.001,2600000],[0.0015,0]],"ratedSpeed":30000,"speed":0,"efficiency":0.5}
+branch "feedLine": "pumpOut" -> "manifold" pipe data: {"label":"Feed line (2 m, 12 mm)","initialMdot":0.3,"length":2,"diameter":0.012,"roughness":0.0000015}
+branch "injector": "manifold" -> "catch" orifice data: {"label":"Injector (Cd 0.65)","initialMdot":0.3,"area":0.000016,"cd":0.65}
+note "overview" @ (-15, 250) data: {"text":"A cold-flow turbopump test stand. Regulated nitrogen at 20 bar spins an impulse turbine that shares one shaft with a water pump. The pump feeds a 2 m line and an injector orifice, as in a cold-flow test.\nThe start valve opens over 0.1 s. The turbine nozzle chokes at once and passes 82 g/s. Its stall torque spins the 3e-4 kg·m² rotor up from rest against the pump load and 0.02 N·m of bearing friction.\nThe turbine efficiency follows the blade-to-spouting velocity ratio (peak 0.5 at U/c0 = 0.25, 80 mm mean diameter), so its torque falls as the shaft speeds up. The pump torque grows with the square of speed. The shaft settles at about 34200 rpm, with 7.3 kW on the shaft, a discharge pressure of 41.7 bar and 0.93 kg/s through the injector.\nThe turbine and pump figures are parametric, not a particular machine. Run the steady solve to get the balanced speed directly (34252 rpm).\nClick Run and plot the shaft speed, the injector mass flow and the pump discharge pressure.","width":330}
+}

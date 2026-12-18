@@ -131,7 +131,7 @@ fn every_registered_component_and_conductor_has_a_field_table() {
     }
     assert_eq!(
         sweepable_component_fields("pump"),
-        Some(vec!["ratedSpeed", "speed"])
+        Some(vec!["ratedSpeed", "speed", "efficiency"])
     );
     assert_eq!(sweepable_component_fields("banana"), None);
 }

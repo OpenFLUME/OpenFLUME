@@ -22,6 +22,7 @@ use super::step_controls::{StepControls, steady_step_controls};
 use super::thermal::{
     compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
 };
+use super::turbomachinery::{balance_shafts, shaft_result, turbomachine_warnings};
 use super::types::{SolverContext, SolverError, SolverResult, StepState};
 use crate::fluids::FluidModelExt;
 use crate::js_compat::js_number_to_string;
@@ -134,6 +135,23 @@ pub fn solve_steady(
     if let Some(e) = logic_error.borrow_mut().take() {
         return Err(e);
     }
+    let mut shaft_balance = None;
+    if !ctx.shafts.is_empty() && res.converged() {
+        let mut last = None;
+        let balance = balance_shafts(&mut ctx, &mut state, &mut |c, s| {
+            let mut opts = controls.options();
+            opts.should_abort = Some(&abort);
+            opts.cancel = cancel.as_ref();
+            let r = solve_state_step(c, s, &mut opts)?;
+            let ok = r.converged();
+            last = Some(r);
+            Ok(ok)
+        })?;
+        if let Some(r) = last {
+            res = r;
+        }
+        shaft_balance = Some(balance);
+    }
 
     let warnings = transonic_admissibility_retry(
         &mut ctx,
@@ -158,14 +176,35 @@ pub fn solve_steady(
         l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)?;
     }
 
-    pack_steady_result(
+    let mut result = pack_steady_result(
         &ctx,
         config,
         &state,
         &res,
         warnings,
         logic.borrow().as_ref(),
-    )
+    )?;
+    if !ctx.shafts.is_empty() {
+        let iterations = shaft_balance.as_ref().map(|b| b.iterations);
+        let mut shafts = IndexMap::new();
+        for k in 0..ctx.shafts.len() {
+            shafts.insert(
+                ctx.shafts[k].id.clone(),
+                shaft_result(&ctx, &state, k, None, iterations)?,
+            );
+        }
+        if let Some(b) = &shaft_balance
+            && !b.converged
+        {
+            result.converged = false;
+            result.warnings.get_or_insert_with(Vec::new).push(format!(
+                "shaft speed balance did not converge in {} network solves; the reported speeds leave a net torque",
+                b.iterations
+            ));
+        }
+        result.shafts = Some(shafts);
+    }
+    Ok(result)
 }
 
 /// Transonic second-law audit (settings.transonicAdmissibility, default
@@ -310,6 +349,7 @@ fn pack_steady_result(
                 mass_flux: d.mass_flux,
                 dynamic_pressure: d.dynamic_pressure,
                 nozzle: d.nozzle,
+                turbomachine: d.turbomachine,
             },
         );
     }
@@ -372,6 +412,15 @@ fn pack_steady_result(
             ));
         }
     }
+    for (j, (id, b)) in branches.iter().enumerate() {
+        if let Some(p) = &b.turbomachine {
+            let kind = ctx.branches[j].component.type_name();
+            let w = turbomachine_warnings(id, kind, p);
+            if !w.is_empty() {
+                warnings.get_or_insert_with(Vec::new).extend(w);
+            }
+        }
+    }
     if res.converged()
         && let Some(c) = &res.energy_closure
         && !c.within(ENERGY_CLOSURE_REL_BOUND)
@@ -420,6 +469,7 @@ fn pack_steady_result(
         warnings,
         energy_closure,
         heat_exchangers,
+        shafts: None,
         interfaces: (!ctx.interfaces.is_empty()).then(|| {
             ctx.interfaces
                 .iter()

@@ -162,10 +162,12 @@ From [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries):
 - **No acoustic wave propagation / MOC water hammer.** Lumped inertia only.
 - **Two-phase is HEM only.** No Lockhart–Martinelli yet.
 - **Cavitation only at the cavitating-venturi closure.**
-- **Turbomachinery is a pump curve.** No compressor or turbine maps.
+- **Turbomachinery is lumped.** Map or single-characteristic turbines and
+  compressors on a shaft; no stage stacking, no surge cycle, and pumps add
+  no shaft work to the fluid.
 - **No general junction mixing** of unlike fluids outside CEA reacting
   junctions.
-- **Smaller, younger component library** (22 branch types plus user
+- **Smaller, younger component library** (24 branch types plus user
   sandboxed Rhai components). User code is sandboxed but still decides the physics it returns.
 - **Steady closed ideal-gas loops** need a pressure anchor.
 - **Alpha, no flight or program qualification.** Check results against the
