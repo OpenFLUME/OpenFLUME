@@ -163,6 +163,26 @@ pub(crate) fn work_into_fluid<S: Scalar>(
     }
 }
 
+/// Power the pump on branch `b` adds to the energy of its fluid \[W\] at
+/// mass flow `mdot` and inlet density `rho`, with forward flow; 0 for
+/// reversed flow (see [`Pump::power_into_fluid`]).  `fluid` is the fluid
+/// of the inlet node.
+pub(crate) fn pump_power_into_fluid<S: Scalar>(
+    b: &SolverBranch,
+    fluid: &dyn FluidModel,
+    mdot: S,
+    rho: S,
+) -> SolverResult<S> {
+    let pump = b
+        .component
+        .as_any()
+        .downcast_ref::<Pump>()
+        .ok_or(SolverError::Invariant(
+            "pump work on a branch that is no pump",
+        ))?;
+    Ok(pump.power_into_fluid(mdot, rho, fluid.enthalpy_includes_flow_work()))
+}
+
 /// Inlet enthalpy of node `i` at `state`.
 fn node_h(ctx: &SolverContext, state: &StepState, i: usize) -> SolverResult<f64> {
     Ok(match state.h(i) {
@@ -196,13 +216,20 @@ pub(crate) fn machine_in_at_state(
 }
 
 /// Machine power into the fluid delivered to the outlet node of each
-/// turbomachine, at `state` (for the energy closure): `(to node, W)`.
+/// turbomachine and of each pump of [`SolverContext::pumps`], at `state`
+/// (for the energy closure): `(to node, W)`.
 pub fn work_by_outlet(ctx: &SolverContext, state: &StepState) -> SolverResult<Vec<(usize, f64)>> {
     let mut out = Vec::new();
     for &j in &ctx.turbomachines {
         let b = &ctx.branches[j];
         let m = machine_in_at_state(ctx, state, j)?;
         let w = work_into_fluid(b, &*ctx.node_fluid[b.from_idx], &m)?;
+        out.push((b.to_idx, w));
+    }
+    for &j in &ctx.pumps {
+        let b = &ctx.branches[j];
+        let i = b.from_idx;
+        let w = pump_power_into_fluid(b, &*ctx.node_fluid[i], state.mdots[j], state.node_rho[i])?;
         out.push((b.to_idx, w));
     }
     Ok(out)

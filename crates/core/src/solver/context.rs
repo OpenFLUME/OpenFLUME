@@ -18,7 +18,7 @@ use crate::capillary::CapillaryNetwork;
 use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
 use crate::combustion::model::create_combustion_model;
 use crate::components::factory::build_branch_components;
-use crate::components::{HeatExchanger, SharedFluid};
+use crate::components::{HeatExchanger, Pump, SharedFluid};
 use crate::correlations::{
     CorrelationBranch, CorrelationConductor, CorrelationCtx, CorrelationNodeKind,
     CustomExpressionCache, DarrHartwigSharedState, TtWfSharedState, TtWfWall,
@@ -104,6 +104,19 @@ pub fn build_solver_context_resolved(
                 b.closure,
                 MomentumClosure::Turbine | MomentumClosure::Compressor
             )
+        })
+        .map(|(j, _)| j)
+        .collect();
+    let pumps: Vec<usize> = branches
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| {
+            b.component
+                .as_any()
+                .downcast_ref::<Pump>()
+                .is_some_and(|p| {
+                    p.heats_fluid(node_fluid[b.from_idx].enthalpy_includes_flow_work())
+                })
         })
         .map(|(j, _)| j)
         .collect();
@@ -224,6 +237,7 @@ pub fn build_solver_context_resolved(
         junctions,
         heat_exchangers,
         turbomachines,
+        pumps,
         shafts,
         has_named_fluids,
         interfaces,

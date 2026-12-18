@@ -5,7 +5,7 @@
 //! node's enthalpy is updated once per outer iteration from its own energy
 //! balance, with P and ṁ frozen at the inner Newton's values.
 //!
-//! Steady: the explicit enthalpy balance  Σṁ_out·h = Σṁ_in·h_in + Q.
+//! Steady: the explicit enthalpy balance  Σṁ_out·h = Σṁ_in·h_in + Q + W_pump.
 //! Transient: the implicit internal-energy balance over dt, solved for h by
 //! bracketing + bisection (the Picard iteration on it is unstable in the
 //! dome).  Either way the result is applied with under-relaxation `h_relax`.
@@ -18,6 +18,7 @@ use crate::fluids::FluidModel;
 use crate::js_compat::{js_max, js_min};
 use crate::solver::conductor_h::{HMap, effective_h};
 use crate::solver::props::{safe_internal_energy_ph, safe_state_ph};
+use crate::solver::turbomachinery::pump_power_into_fluid;
 use crate::solver::types::{ConductorKind, SolverContext, SolverError, SolverResult, StepState};
 
 use super::node_properties::{publish_ph, set_h};
@@ -69,6 +70,7 @@ pub(super) fn update_segregated_real_fluid_node(
     let q_conv = convection_heat_rate(ctx, state, h_map, node, ph_curr.t);
     let (mut h_sum, sum_out) = branch_enthalpy_flows(ctx, state, x, node);
     h_sum = add_branch_heat(ctx, state, x, node, fluid, h_sum)?;
+    h_sum = add_pump_work(ctx, state, x, node, h_sum)?;
     let q = ctx.heat_input_of_node(node);
 
     let h_target = if let Some(dt) = dt {
@@ -194,6 +196,27 @@ fn add_branch_heat(
                 )?;
             }
         }
+    }
+    Ok(h_sum)
+}
+
+/// Add the power of the pumps whose outlet is this node (forward flow) to
+/// `h_sum`, at the inner Newton's ṁ and the inlet node's density.
+pub(super) fn add_pump_work(
+    ctx: &SolverContext,
+    state: &StepState,
+    x: &[f64],
+    node: usize,
+    mut h_sum: f64,
+) -> SolverResult<f64> {
+    for &j in &ctx.pumps {
+        let b = &ctx.branches[j];
+        if b.to_idx != node {
+            continue;
+        }
+        let i = b.from_idx;
+        h_sum +=
+            pump_power_into_fluid(b, &*ctx.node_fluid[i], x[ctx.n_int + j], state.node_rho[i])?;
     }
     Ok(h_sum)
 }

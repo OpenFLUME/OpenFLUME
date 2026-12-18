@@ -143,6 +143,50 @@ impl Pump {
         q * rise / self.efficiency.unwrap_or(1.0) / omega
     }
 
+    /// Shaft power \[W\] at mass flow `mdot` \[kg/s\] and upstream density
+    /// `rho` \[kg/m³\]: `Q ΔP_rise(Q)/η` with Q = ṁ/ρ, the power
+    /// [`shaft_torque`](Self::shaft_torque) draws, with or without a rated
+    /// speed.  0 for reverse or no flow, as for the turbomachines.
+    pub fn shaft_power<S: Scalar>(&self, mdot: S, rho: S) -> S {
+        if !(mdot.value() > 0.0) {
+            return S::constant(0.0);
+        }
+        let q = mdot / rho;
+        let rise = match self.locked_ratio() {
+            Some((_, r)) => self.rise_s(q) * Self::blend_weight(r),
+            None => self.rise_s(q),
+        };
+        q * rise / self.efficiency.unwrap_or(1.0)
+    }
+
+    /// Power the pump adds to the energy balance of the fluid \[W\]: the
+    /// shaft power W where the fluid's enthalpy carries the flow work, and
+    /// its dissipated share `W (1 − η)` where it does not
+    /// ([`FluidModel::enthalpy_includes_flow_work`](crate::fluids::FluidModel::enthalpy_includes_flow_work)).
+    pub fn power_into_fluid<S: Scalar>(&self, mdot: S, rho: S, flow_work: bool) -> S {
+        let w = self.shaft_power(mdot, rho);
+        if flow_work {
+            w
+        } else {
+            w * (1.0 - self.efficiency.unwrap_or(1.0))
+        }
+    }
+
+    /// Whether the pump can add energy to a fluid with or without flow work
+    /// in its enthalpy: always with, and without only below unit efficiency.
+    pub fn heats_fluid(&self, flow_work: bool) -> bool {
+        flow_work || self.efficiency.is_some_and(|eta| eta != 1.0)
+    }
+
+    /// [`rise`](Self::rise) in a generic scalar.
+    fn rise_s<S: Scalar>(&self, q: S) -> S {
+        match self.speed_ratio() {
+            None => self.interpolate_s(q),
+            Some(r) if r > 0.0 => self.interpolate_s(q / r) * (r * r),
+            Some(_) => S::constant(0.0),
+        }
+    }
+
     /// The curve at rated speed `rated`, run at `operating` \[rpm\].
     pub fn with_speed(mut self, rated: f64, operating: f64) -> Self {
         self.speed = Some(PumpSpeed { rated, operating });
