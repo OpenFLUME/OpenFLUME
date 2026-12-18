@@ -434,10 +434,14 @@ fn a_pump_gets_a_rated_speed_but_its_locked_rotor_fields_stay_empty() {
     let issues = openflume_core::validate::validate_network(store.config());
     let message = issues
         .iter()
-        .find(|m| m.starts_with(&format!("Pump pump on shaft {id} needs lockedRotorK")))
+        .find(|m| {
+            m.starts_with(&format!(
+                "Pump pump on shaft {id} can stop. Set lockedRotorK"
+            ))
+        })
         .unwrap_or_else(|| panic!("{issues:?}"));
     assert!(
-        message.contains("loss coefficient of the stopped rotor"),
+        message.contains("stopped rotor's loss coefficient"),
         "{message}"
     );
     assert!(
@@ -478,7 +482,7 @@ fn the_pumps_shaft_section_focuses_its_locked_rotor_field() {
         .set_selection(Selection::Branch("pump".into()));
     h.run_steps(3);
     assert!(
-        h.query_by_label_contains("Pump pump on shaft s1 needs lockedRotorK")
+        h.query_by_label_contains("Pump pump on shaft s1 can stop. Set lockedRotorK")
             .is_some()
     );
     click_label(&mut h, "Enter locked-rotor values");

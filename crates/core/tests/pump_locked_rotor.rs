@@ -259,7 +259,11 @@ fn validation_requires_the_locked_rotor_where_the_speed_can_reach_zero() {
         json!({ "type": "pump", "curve": CURVE, "ratedSpeed": RATED, "speed": RATED });
     v["shafts"] =
         json!([{ "id": "s", "members": [{ "branch": "p" }], "speed": RATED, "motorTorque": 1.0 }]);
-    assert!(errors(v).iter().any(|e| e.contains("a shaft can stop")));
+    assert!(
+        errors(v)
+            .iter()
+            .any(|e| e.contains("can stop. Set lockedRotorK"))
+    );
     assert!(errors(line("steady", 3.0e5, 1.0e5, 0.0)).is_empty());
 }
 
