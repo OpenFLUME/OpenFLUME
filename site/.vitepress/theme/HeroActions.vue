@@ -48,16 +48,12 @@ onMounted(async () => {
       </div>
     </div>
     <p class="dl-line">
-      <span class="dl dl-mac">For Apple silicon · <a :href="href.macIntel">Intel Mac</a> · </span>
-      <span class="dl dl-linux">.deb · <a :href="href.appImage">AppImage</a> · </span>
-      <a :href="RELEASES_PAGE">{{ version ? `Version ${version}` : "Latest version" }} · Other platforms and the command line</a>
+      <span class="dl dl-mac">Apple silicon · <a :href="href.macIntel">Intel</a>&nbsp;·&nbsp;</span>
+      <span class="dl dl-linux">.deb · <a :href="href.appImage">AppImage</a>&nbsp;·&nbsp;</span>
+      <a :href="RELEASES_PAGE">{{ version ? `v${version}` : "Latest" }} · All downloads</a>
     </p>
-    <p class="dl dl-mac dl-small">
-      First launch: the app is not notarized yet. Open System Settings → Privacy &amp; Security and click Open Anyway, or on macOS 14 and earlier right-click the app and choose Open.
-    </p>
-    <p class="dl dl-windows dl-small">
-      The installer is not signed yet. If SmartScreen warns, click More info, then Run anyway.
-    </p>
+    <p class="dl dl-mac dl-small">First launch: System Settings → Privacy &amp; Security → Open Anyway.</p>
+    <p class="dl dl-windows dl-small">If SmartScreen warns, choose More info, then Run anyway.</p>
   </div>
 </template>
 
