@@ -1356,7 +1356,9 @@ dashed spoke to each member's symbol.
 
 Results carry `shafts`, keyed by id: `speed`, `motorTorque`, `lossTorque`,
 `netTorque` and `memberTorques` (series in a transient solve), plus the
-outer `iterations` in a steady solve. The Results views list them under **Shafts**. Each member
+outer `iterations` (network solves of the speed search) in a steady solve.
+The steady result's `newtonIterations` counts the Newton iterations of every
+one of those solves. The Results views list them under **Shafts**. Each member
 branch also gets a **Shaft power** channel: its torque on the shaft times the
 shaft speed, positive when it drives the shaft. A network without shafts gives the same results as before, to the
 bit.
@@ -2319,7 +2321,9 @@ $\partial s_0/\partial h_0 = 1/T_0$ and, at fixed $p$,
 $\partial h/\partial s = T$, $\partial \rho/\partial s = T\,\partial \rho/\partial h$. Results carry `nozzle` on each nozzle branch (steady) or a
 per-step `nozzle` history (transient) with `regime`, `thrust`,
 `specificImpulse`, `characteristicVelocity`, `thrustCoefficient`, `exitMach`,
-`exitPressure` and `exitVelocity`.
+`exitPressure` and `exitVelocity`. The t = 0 sample has no solved flow, since
+the branch flow there is `initialMdot`, so it carries the regime and NaN
+(`null` in JSON) for the rest.
 
 **Verification.** For $\gamma = 1.4$ and $\varepsilon = 25$ the exit Mach
 number is exactly 5, and the closed form gives $I_{sp} = 75.589$ s for
@@ -2410,8 +2414,10 @@ it is the initial speed and the shaft sets it. Results carry
 `turbomachine` on the branch (steady) or a per-step history (transient):
 `speed`, `correctedSpeed`, `correctedFlow`, `pressureRatio`, `efficiency`,
 `power`, `torque`, `isentropicEnthalpyChange`, `outletTemperature`, `choke`
-and `outsideMap`. A steady solve warns on an operating point outside the
-map.
+and `outsideMap`. At the t = 0 sample of a transient only `speed`,
+`correctedSpeed` and `pressureRatio` are set; the quantities that need a
+solved flow are NaN (`null` in JSON). A steady solve warns on an operating
+point outside the map.
 
 **Verification.** `crates/core/tests/turbomachinery.rs` checks the
 ideal-gas isentrope and the turbine exit temperature against the closed

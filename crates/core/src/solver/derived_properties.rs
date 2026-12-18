@@ -250,16 +250,71 @@ pub fn branch_derived_properties(
         out.mass_flux = Some(mdot / fa);
         out.dynamic_pressure = Some(0.5 * rho * v * v);
     }
+    // The transient seed (t = 0, no previous step) records the initial
+    // conditions: node states and shaft speeds are given, but the branch flow
+    // is the `initialMdot` guess, not a solved one.  Performance built from
+    // it would be a number no solve produced, so the seed keeps the
+    // state-only quantities and leaves the flow-dependent ones NaN.
+    let unsolved_flow = t == Some(0.0) && prev.is_none();
     if b.closure == MomentumClosure::Nozzle {
-        out.nozzle = nozzle_performance(ctx, state, j).ok();
+        out.nozzle = nozzle_performance(ctx, state, j).ok().map(|p| {
+            if unsolved_flow {
+                flowless_nozzle(p.regime)
+            } else {
+                p
+            }
+        });
     }
     if matches!(
         b.closure,
         MomentumClosure::Turbine | MomentumClosure::Compressor
     ) {
-        out.turbomachine = super::turbomachinery::performance(ctx, state, j).ok();
+        out.turbomachine = super::turbomachinery::performance(ctx, state, j)
+            .ok()
+            .map(|p| {
+                if unsolved_flow {
+                    flowless_machine(&p)
+                } else {
+                    p
+                }
+            });
     }
     Ok(out)
+}
+
+/// A nozzle sample without thrust: the regime alone, which the chamber and
+/// back pressures fix.
+fn flowless_nozzle(regime: NozzleRegime) -> NozzlePerformance {
+    NozzlePerformance {
+        regime,
+        thrust: None,
+        specific_impulse: None,
+        characteristic_velocity: None,
+        thrust_coefficient: None,
+        exit_mach: None,
+        exit_pressure: None,
+        exit_velocity: None,
+    }
+}
+
+/// A turbomachine sample without a solved flow: speed, corrected speed and
+/// pressure ratio, which the node states and the shaft speed fix.
+fn flowless_machine(p: &TurbomachinePerformance) -> TurbomachinePerformance {
+    TurbomachinePerformance {
+        speed: p.speed,
+        corrected_speed: p.corrected_speed,
+        corrected_flow: f64::NAN,
+        pressure_ratio: p.pressure_ratio,
+        efficiency: f64::NAN,
+        power: f64::NAN,
+        torque: f64::NAN,
+        isentropic_enthalpy_change: p.isentropic_enthalpy_change,
+        outlet_temperature: f64::NAN,
+        surge_margin: None,
+        surge: false,
+        choke: false,
+        outside_map: false,
+    }
 }
 
 /// Thrust and exit state of nozzle branch `j` at `state`.
@@ -273,29 +328,11 @@ fn nozzle_performance(
     let p0 = state.node_p[b.from_idx];
     let pb = state.node_p[b.to_idx];
     let Some(op) = nozzle_operating_point(ctx, state, j)? else {
-        return Ok(NozzlePerformance {
-            regime: NozzleRegime::Subsonic,
-            thrust: None,
-            specific_impulse: None,
-            characteristic_velocity: None,
-            thrust_coefficient: None,
-            exit_mach: None,
-            exit_pressure: None,
-            exit_velocity: None,
-        });
+        return Ok(flowless_nozzle(NozzleRegime::Subsonic));
     };
     let nozzle = b.nozzle()?;
     if op.regime == NozzleRegime::ShockInNozzle || !(mdot > 0.0) {
-        return Ok(NozzlePerformance {
-            regime: op.regime,
-            thrust: None,
-            specific_impulse: None,
-            characteristic_velocity: None,
-            thrust_coefficient: None,
-            exit_mach: None,
-            exit_pressure: None,
-            exit_velocity: None,
-        });
+        return Ok(flowless_nozzle(op.regime));
     }
     // Performance from the converged flow (the closure's own ṁ at the root).
     let thrust = nozzle.thrust_efficiency

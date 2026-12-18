@@ -795,6 +795,14 @@ fn single_spool_gas_turbine_reproduces_npss_station_by_station() {
     // The shaft balances, the turbine drives the compressor alone, the fuel
     // mass reaches the turbine, and every node's energy closes.
     assert!(s.net_torque.abs() < 1e-8 * c.torque);
+    // The Newton count covers the speed search: each of its network solves
+    // builds at least one Jacobian, on top of the initial solve's.
+    let solves = s.iterations.expect("speed search");
+    assert!(
+        solves >= 2 && res.newton_iterations > solves,
+        "{} Newton iterations, {solves} solves",
+        res.newton_iterations
+    );
     assert!((c.power / t.power - 1.0).abs() < 1e-8);
     assert!(!c.surge && !c.choke && !c.outside_map && !t.outside_map);
     let fuel = j.mdot_by_role["fuel"];

@@ -139,6 +139,11 @@ class SteadyResult(_Result):
         return int(self.raw.get("iterations", 0))
 
     @property
+    def newton_iterations(self) -> int:
+        """Newton iterations of the whole solve, the shaft speed search included."""
+        return int(self.raw.get("newtonIterations", 0))
+
+    @property
     def residual(self) -> float:
         return float(self.raw.get("residual", float("nan")))
 

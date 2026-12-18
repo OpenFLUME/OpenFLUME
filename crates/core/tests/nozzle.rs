@@ -293,8 +293,10 @@ fn blowdown_thrust_decays_with_tank_pressure() {
     let p = &r.nodes["tank"].pressure;
     let f = &hist.thrust;
     assert_eq!(f.len(), r.times.len());
-    // The t = 0 sample carries the warm-start flow (`initialMdot`), not a
-    // solved one; the comparison starts at the first solved step.
+    // The t = 0 sample has no solved flow (`initialMdot` is a guess), so
+    // it reports the regime and no thrust.
+    assert_eq!(hist.regime[0], NozzleRegime::UnderExpanded);
+    assert!(f[0].is_nan() && hist.specific_impulse[0].is_nan());
     for k in 2..f.len() {
         assert!(f[k] < f[k - 1], "thrust rises at sample {k}");
     }

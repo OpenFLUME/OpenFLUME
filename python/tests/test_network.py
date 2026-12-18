@@ -109,6 +109,7 @@ def test_shaft_results_and_histories():
     assert set(spool["memberTorques"]) == {"hpc", "hpt"}
     # Steady speed balance: net torque is small against either member torque.
     assert abs(spool["netTorque"]) < 1e-3 * abs(spool["memberTorques"]["hpt"])
+    assert steady.newton_iterations > spool["iterations"]
 
     transient = of.example("cold-gas-turbopump-startup").solve()
     assert transient.converged
