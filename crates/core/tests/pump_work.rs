@@ -424,7 +424,7 @@ fn reverse_flow_drives_a_shaft_pump_with_at_most_the_hydraulic_power() {
     .with_speed(30000.0, 30000.0);
     let mut reverse = 0;
     for k in 0..r.times.len() {
-        if !(b.mdot[k] < 0.0) {
+        if b.mdot[k] >= 0.0 {
             continue;
         }
         pump.set_speed(hist.speed[k]);
