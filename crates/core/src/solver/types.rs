@@ -33,8 +33,8 @@ use crate::combustion::combustion_gas::CombustionError;
 use crate::combustion::model::CombustionModel;
 use crate::components::factory::FactoryError;
 use crate::components::{
-    BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Injector, Nozzle, Orifice,
-    Regulator, SharedFluid,
+    BranchComponent, CavitatingVenturi, ComponentError, Compressor, FlowSource, Injector, Nozzle,
+    Orifice, Regulator, SharedFluid, Turbine,
 };
 use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
@@ -201,6 +201,10 @@ pub enum MomentumClosure {
     Injector,
     /// `ṁ − sgn(ΔP)·ṁ_nozzle(P_hi, T_hi or h_hi, P_lo)` (Nozzle).
     Nozzle,
+    /// `ṁ − sgn(ΔP)·ṁ_turbine(P_hi, T_hi, P_lo, N)` (Turbine).
+    Turbine,
+    /// `ṁ − ṁ_map(P_from, T_from, P_to/P_from, N)` (Compressor).
+    Compressor,
     /// `P_from − P_to − ΔP − accel − inertia`.
     PressureDrop,
 }
@@ -226,6 +230,10 @@ impl MomentumClosure {
             MomentumClosure::Injector
         } else if any.is::<Nozzle>() {
             MomentumClosure::Nozzle
+        } else if any.is::<Turbine>() {
+            MomentumClosure::Turbine
+        } else if any.is::<Compressor>() {
+            MomentumClosure::Compressor
         } else {
             MomentumClosure::PressureDrop
         }
@@ -297,6 +305,16 @@ impl SolverBranch {
     /// The component of a [`MomentumClosure::Nozzle`] branch.
     pub fn nozzle(&self) -> SolverResult<&Nozzle> {
         self.typed_component(MomentumClosure::Nozzle)
+    }
+
+    /// The component of a [`MomentumClosure::Turbine`] branch.
+    pub fn turbine(&self) -> SolverResult<&Turbine> {
+        self.typed_component(MomentumClosure::Turbine)
+    }
+
+    /// The component of a [`MomentumClosure::Compressor`] branch.
+    pub fn compressor(&self) -> SolverResult<&Compressor> {
+        self.typed_component(MomentumClosure::Compressor)
     }
 }
 
@@ -560,6 +578,10 @@ pub struct SolverContext {
     pub junctions: Vec<SolverJunctionEntry>,
     /// Heat exchangers resolved to branch indices, in branch order.
     pub heat_exchangers: Vec<SolverHeatExchanger>,
+    /// Turbine and compressor branch indices, in branch order.
+    pub turbomachines: Vec<usize>,
+    /// Shafts resolved to branch indices, in config order.
+    pub shafts: Vec<super::turbomachinery::SolverShaft>,
     /// True when the network declares named fluids (the live named-model map
     /// backing `fluid_assignment`).
     pub has_named_fluids: bool,
@@ -595,9 +617,10 @@ impl SolverContext {
     /// Whether node energies are unknowns of the Newton system in the modes
     /// that otherwise update them segregatedly: settings.kineticEnergy, or a
     /// heat exchanger, whose duty couples two streams' energy rows and
-    /// converges only when both are solved together.
+    /// converges only when both are solved together, or a turbine or
+    /// compressor, whose shaft work sets its outlet enthalpy.
     pub fn coupled_energy(&self) -> bool {
-        self.kinetic_energy || !self.heat_exchangers.is_empty()
+        self.kinetic_energy || !self.heat_exchangers.is_empty() || !self.turbomachines.is_empty()
     }
 
     /// The component of heat exchanger `k`.

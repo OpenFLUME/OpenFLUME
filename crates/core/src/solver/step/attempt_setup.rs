@@ -236,6 +236,8 @@ impl MassRowWeights {
                         | MomentumClosure::CavitatingVenturi
                         | MomentumClosure::Injector
                         | MomentumClosure::Nozzle
+                        | MomentumClosure::Turbine
+                        | MomentumClosure::Compressor
                 ) {
                     w[dof.mdot_col(j)] = weight;
                 }

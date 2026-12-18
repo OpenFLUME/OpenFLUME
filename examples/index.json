@@ -78,6 +78,20 @@
       "file": "electric-pump-feed-speed-ramp.fn"
     },
     {
+      "slug": "cold-gas-turbopump-startup",
+      "name": "Cold-gas turbopump startup",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "cold-gas-turbopump-startup.fn"
+    },
+    {
+      "slug": "single-spool-gas-turbine-nasa-t-mats-maps",
+      "name": "Single-spool gas turbine (NASA T-MATS maps)",
+      "group": "Applications",
+      "mode": "steady",
+      "file": "single-spool-gas-turbine-nasa-t-mats-maps.fn"
+    },
+    {
       "slug": "capillary-circuit-stop-plus-trigger-valve",
       "name": "Capillary circuit (stop + trigger valve)",
       "group": "Applications",

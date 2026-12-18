@@ -75,8 +75,12 @@ Fluid-node `pressure`/`temperature`/`volume`/`heatInput`; solid-node
 `height`/`length`/`roughness`/`elevationChange`; `capillaryChannel` `width`/
 `height`/`length`/`elevationChange`/`contactAngle` (+ `Top`/`Bottom`/`Sides`)/
 `surfaceTension`/`capillaryPressure`/`gasViscosity`/`initialFill`; `heatExchanger`
-`ua`/`k`/`area`; `pump` `ratedSpeed`/`speed`; `injector` `area`/`cd`; `nozzle`
-`throatArea`/`areaRatio`/`dischargeCoefficient`/`thrustEfficiency`; conductor `area` (all kinds),
+`ua`/`k`/`area`; `pump` `ratedSpeed`/`speed`/`efficiency`; `injector` `area`/`cd`; `nozzle`
+`throatArea`/`areaRatio`/`dischargeCoefficient`/`thrustEfficiency`; `turbine`
+`speed`/`designMassFlow`/`designInletPressure`/`designInletTemperature`/
+`designPressureRatio`/`nozzleArea`/`dischargeCoefficient`/`efficiency`/
+`meanDiameter`/`designVelocityRatio`; `compressor` `speed`; shaft
+`speed`/`inertia`/`frictionTorque`/`damping`/`motorTorque`; conductor `area` (all kinds),
 conduction `length`, convection `h`, radiation `emissivity`/`viewFactor`,
 every numeric `heatPipe` field (lengths, diameters, wall and wick properties,
 `tiltAngle`, `nucleationRadius`, `count`), every numeric `thermoelectric`
@@ -87,7 +91,7 @@ numeric convection-correlation fields (`diameter`, `flowArea`, `axialPosition`,
 `inletLiquidReynolds`, `segmentLength`, `frontEnergyFactor`,
 `rewetHysteresisOffsetK`). Geometry derivation runs after coordinate
 formulas resolve. Schedules, controller values, material properties, enum
-keys and runtime expressions cannot be bound. Interface fields and node
+keys, turbomachine maps and runtime expressions cannot be bound. Interface fields and node
 `compliance` are plain numbers and cannot be bound either. A bound `volume`
 resolves once, before the solve, so it cannot follow `t`; a node volume that
 varies in time comes from `compliance` and interfaces.

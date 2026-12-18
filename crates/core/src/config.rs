@@ -957,6 +957,9 @@ fn precheck(input: &Value) -> Result<()> {
     if let Some(a) = optional_array(root.get("junctions"), "junctions")? {
         check_elements(a, "junctions", Some(check_junction))?;
     }
+    if let Some(a) = optional_array(root.get("shafts"), "shafts")? {
+        check_elements(a, "shafts", None)?;
+    }
     if let Some(species) = optional_object(root.get("species"), "species")? {
         check_species(species, "species")?;
     }
@@ -1051,6 +1054,13 @@ mod tests {
             ComponentKind::HeatExchanger => {
                 m.insert("otherBranch".into(), json!("o"));
                 m.insert("arrangement".into(), json!("counterflow"));
+            }
+            ComponentKind::Compressor => {
+                m.insert(
+                    "map".into(),
+                    json!({"speeds": [1], "betas": [0, 1], "flow": [[1, 2]],
+                           "pressureRatio": [[2, 1.5]], "efficiency": [[0.8, 0.8]]}),
+                );
             }
             _ => {}
         }

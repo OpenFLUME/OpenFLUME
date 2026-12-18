@@ -567,6 +567,140 @@ pub struct SteadyBranchResult {
     /// Thrust and exit state — `nozzle` branches only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nozzle: Option<NozzlePerformance>,
+    /// Power, torque and map state — `turbine` and `compressor` branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbomachine: Option<TurbomachinePerformance>,
+}
+
+/// Performance of a `turbine` or `compressor` branch at one state.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurbomachinePerformance {
+    /// Shaft speed \[rpm\].
+    pub speed: f64,
+    /// N/√θ \[rpm\].
+    pub corrected_speed: f64,
+    /// ṁ√θ/δ \[kg/s\].
+    pub corrected_flow: f64,
+    /// Total-pressure ratio, inlet over exhaust (turbine) or delivery over
+    /// inlet (compressor).
+    pub pressure_ratio: f64,
+    /// Isentropic efficiency (power over ṁ Δh_s).
+    pub efficiency: f64,
+    /// Power exchanged with the fluid \[W\]: extracted (turbine) or absorbed
+    /// (compressor).
+    pub power: f64,
+    /// Shaft torque \[N·m\]: delivered (turbine) or drawn (compressor).
+    pub torque: f64,
+    /// Isentropic enthalpy change magnitude |Δh_s| \[J/kg\].
+    pub isentropic_enthalpy_change: f64,
+    /// Exhaust or delivery total temperature \[K\].
+    pub outlet_temperature: f64,
+    /// Constant-speed surge margin (PR_surge − PR)/PR — compressors only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surge_margin: Option<f64>,
+    /// Left of the surge line.
+    pub surge: bool,
+    /// Choked: beyond the choke end of a compressor speed line, or a
+    /// nozzle-flow turbine at or above the critical pressure ratio.
+    pub choke: bool,
+    /// Corrected speed or pressure ratio outside the map.
+    pub outside_map: bool,
+}
+
+/// [`TurbomachinePerformance`] per recorded sample.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurbomachinePerformanceHistory {
+    #[serde(deserialize_with = "nan::vec")]
+    pub speed: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub corrected_speed: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub corrected_flow: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub pressure_ratio: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub efficiency: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub power: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub torque: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub outlet_temperature: Vec<f64>,
+    pub surge: Vec<bool>,
+    pub choke: Vec<bool>,
+    pub outside_map: Vec<bool>,
+}
+
+impl TurbomachinePerformanceHistory {
+    /// Append one sample.
+    pub fn push(&mut self, p: &TurbomachinePerformance) {
+        self.speed.push(p.speed);
+        self.corrected_speed.push(p.corrected_speed);
+        self.corrected_flow.push(p.corrected_flow);
+        self.pressure_ratio.push(p.pressure_ratio);
+        self.efficiency.push(p.efficiency);
+        self.power.push(p.power);
+        self.torque.push(p.torque);
+        self.outlet_temperature.push(p.outlet_temperature);
+        self.surge.push(p.surge);
+        self.choke.push(p.choke);
+        self.outside_map.push(p.outside_map);
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        let cutb = |v: &Vec<bool>| v[..n.min(v.len())].to_vec();
+        Self {
+            speed: cut(&self.speed),
+            corrected_speed: cut(&self.corrected_speed),
+            corrected_flow: cut(&self.corrected_flow),
+            pressure_ratio: cut(&self.pressure_ratio),
+            efficiency: cut(&self.efficiency),
+            power: cut(&self.power),
+            torque: cut(&self.torque),
+            outlet_temperature: cut(&self.outlet_temperature),
+            surge: cutb(&self.surge),
+            choke: cutb(&self.choke),
+            outside_map: cutb(&self.outside_map),
+        }
+    }
+}
+
+/// The state of one shaft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShaftResult {
+    /// Shaft speed \[rpm\].
+    pub speed: f64,
+    /// Torque each member applies to the shaft \[N·m\] (gear ratio
+    /// included; positive drives the shaft).
+    pub member_torques: IndexMap<BranchId, f64>,
+    /// Motor torque \[N·m\].
+    pub motor_torque: f64,
+    /// Bearing friction plus viscous loss torque \[N·m\].
+    pub loss_torque: f64,
+    /// Σ member torques + motor − losses \[N·m\]; zero in a steady balance.
+    pub net_torque: f64,
+    /// Steady speed iterations (each a full network solve).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iterations: Option<u32>,
+}
+
+/// Shaft trajectories.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShaftHistory {
+    #[serde(deserialize_with = "nan::vec")]
+    pub speed: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub motor_torque: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub loss_torque: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub net_torque: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -773,6 +907,10 @@ pub struct SteadyResult {
     /// branch — present only when the network has heat exchangers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heat_exchangers: Option<IndexMap<BranchId, HeatExchangerResult>>,
+    /// Shaft speeds and torques, keyed by shaft id — present only when the
+    /// network has shafts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shafts: Option<IndexMap<String, ShaftResult>>,
     /// Moving-boundary interface states — present only when the network
     /// has interfaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -978,6 +1116,10 @@ pub struct BranchFlowHistories {
     /// Nozzle performance per sample — `nozzle` branches only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nozzle: Option<NozzlePerformanceHistory>,
+    /// Turbomachine performance per sample — `turbine` and `compressor`
+    /// branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbomachine: Option<TurbomachinePerformanceHistory>,
 }
 
 /// [`NozzlePerformance`] per recorded sample; a number absent at a sample
@@ -1243,6 +1385,10 @@ pub struct TransientResult {
     /// when the network has capillaryChannel branches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capillary: Option<CapillaryHistory>,
+    /// Shaft trajectories, keyed by shaft id — present only when the network
+    /// has shafts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shafts: Option<IndexMap<String, ShaftHistory>>,
     /// Moving-boundary interface trajectories — present only when the
     /// network has interfaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]

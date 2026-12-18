@@ -13,7 +13,8 @@
 //! branch-heat closure call as the energy update of the path that owns the
 //! node (coupled h-system row in `kernel.rs`, segregated real-fluid balance in
 //! `step/real_fluid_energy.rs`, legacy T balance in `step/legacy_energy.rs`).
-//! Pump work does not appear because no energy row carries it.  R_i is not
+//! Pump work does not appear because no energy row carries it; turbine and
+//! compressor shaft work enters the outlet node's balance as in the row.  R_i is not
 //! normalised by an enthalpy: enthalpy
 //! offsets are arbitrary (the reference state of each EOS), so a relative
 //! closure built on |ṁ h| would be offset-dependent.  The scale is instead
@@ -42,6 +43,7 @@
 use super::conductor_h::{HMap, effective_h};
 use super::heat_exchanger::{exchanger_heat_into, exchangers_at_state};
 use super::props::safe_state_ph;
+use super::turbomachinery::work_by_outlet;
 use super::types::{ConductorKind, SolverContext, SolverResult, StepState, TempRef};
 use crate::components::{BranchEnd, kinetic_end_area};
 use crate::fluids::{FluidModelExt, IdealGasMixture, MixtureFluidModel};
@@ -310,6 +312,11 @@ pub fn steady_energy_closure(
     };
 
     let exchangers = exchangers_at_state(ctx, state)?;
+    let machine_work = if ctx.turbomachines.is_empty() {
+        Vec::new()
+    } else {
+        work_by_outlet(ctx, state)?
+    };
     let mut out = EnergyClosure::default();
     let mut scale = 0.0;
     let mut worst_abs = -1.0;
@@ -334,6 +341,12 @@ pub fn steady_energy_closure(
             let q_hx = exchanger_heat_into(&exchangers, node);
             bal += q_hx;
             throughput += q_hx.abs();
+        }
+        for &(dn, w) in &machine_work {
+            if dn == node {
+                bal += w;
+                throughput += w.abs();
+            }
         }
 
         out.nodes_checked += 1;

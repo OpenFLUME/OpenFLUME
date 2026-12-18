@@ -46,7 +46,7 @@ unverified here, not that the capability is missing.
 | **Data locality**                 | Runs locally in the browser; nothing leaves the machine               | Local                                                                        | Local                                                          | Local desktop. Check vendor for cloud options                                                                          |
 | **Maturity / heritage**           | Alpha; no flight or program qualification heritage                    | Long NASA use in propulsion and fluid systems                                | Long industry use in spacecraft and aerospace thermal analysis | Long industrial use in their target sectors                                                                            |
 | **Formulation**                   | Node/branch finite volume, Newton–Raphson, backward Euler             | Node/branch finite volume (the formulation OpenFLUME follows)                | Lumped thermal network (SINDA) and fluid network (FLUINT)      | Varies by product                                                                                                      |
-| **Component library**             | 22 branch types plus user Rhai components                       | Extensive; user subroutines                                                  | Extensive; user logic                                          | Typically large, sector-specific libraries                                                                             |
+| **Component library**             | 24 branch types plus user Rhai components                       | Extensive; user subroutines                                                  | Extensive; user logic                                          | Typically large, sector-specific libraries                                                                             |
 | **Two-phase**                     | HEM only (no Lockhart–Martinelli yet)                                 | Check documentation                                                          | Check vendor                                                   | Varies; check vendor                                                                                                   |
 | **Water hammer / acoustic waves** | No. Lumped inertia only, no method of characteristics                 | Check documentation                                                          | Check vendor                                                   | Some vendors ship dedicated surge/waterhammer tools; check vendor                                                      |
 | **Shock capture**                 | No                                                                    | Check documentation                                                          | Check vendor                                                   | Varies                                                                                                                 |
@@ -74,11 +74,12 @@ The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundarie
   multipliers, high-void-fraction pressure drop is under-predicted.
 - **Cavitation only at the cavitating-venturi closure**; no general inception
   check.
-- **Turbomachinery is a pump curve.** No compressor or turbine maps, and no
-  shaft-work heating.
+- **Turbomachinery is lumped.** Turbines and compressors are map machines on
+  a shaft, with no stage stacking or surge cycle, and pumps add no shaft work
+  to the fluid.
 - **No general junction mixing** of unlike fluids, except at CEA reacting
   junctions.
-- **Smaller component library**: 22 branch types, plus user code.
+- **Smaller component library**: 24 branch types, plus user code.
 - **User code is sandboxed but still decides the physics it returns.**
 - **Steady closed ideal-gas loops** need a pressure anchor.
 - **Cryogenic chilldown** is validated only to about a factor-of-1.6 band on

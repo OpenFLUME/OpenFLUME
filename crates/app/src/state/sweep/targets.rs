@@ -181,7 +181,22 @@ const RELIEF_VALVE: &Table = &[
 const PUMP: &Table = &[
     ("ratedSpeed", DIMLESS.raw("rpm").positive()),
     ("speed", DIMLESS.raw("rpm").nonneg()),
+    ("efficiency", DIMLESS.positive()),
 ];
+const TURBINE: &Table = &[
+    ("speed", DIMLESS.raw("rpm").nonneg()),
+    ("designMassFlow", fs(Q::MassFlow).positive()),
+    ("designInletPressure", fs(Q::Pressure).positive()),
+    ("designInletTemperature", fs(Q::Temperature).positive()),
+    ("designPressureRatio", DIMLESS.positive()),
+    ("nozzleArea", AREA.positive()),
+    ("dischargeCoefficient", DIMLESS.positive()),
+    ("efficiency", DIMLESS.positive()),
+    ("meanDiameter", LEN.positive()),
+    ("designVelocityRatio", DIMLESS.positive()),
+];
+/// The map is tabular; the speed is scalar.
+const COMPRESSOR: &Table = &[("speed", DIMLESS.raw("rpm").nonneg())];
 const BEND: &Table = &[
     ("diameter", LEN.positive()),
     // The schema stores bend angle in degrees (0 < angle ≤ 180); the unit system
@@ -253,6 +268,8 @@ fn component_fields(type_name: &str) -> Option<&'static Table> {
         "cavitatingVenturi" => CAV_VENTURI,
         "injector" => INJECTOR,
         "nozzle" => NOZZLE,
+        "turbine" => TURBINE,
+        "compressor" => COMPRESSOR,
         "resistance" => RESISTANCE,
         "valve" => VALVE,
         "checkValve" => CHECK_VALVE,

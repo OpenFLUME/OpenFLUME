@@ -145,10 +145,44 @@ static RELIEF: [FieldDef; 4] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
 ];
-static PUMP: [FieldDef; 2] = [
+static PUMP: [FieldDef; 3] = [
     opt(note(f("ratedSpeed", "Rated speed", DIMLESS, 100.0), "rpm")),
     opt(note(f("speed", "Speed", DIMLESS, 100.0), "rpm")),
+    opt(f("efficiency", "Efficiency", DIMLESS, 0.01)),
 ];
+static TURBINE: [FieldDef; 10] = [
+    note(f("speed", "Speed", DIMLESS, 100.0), "rpm"),
+    opt(f("designMassFlow", "Design mass flow", Q::MassFlow, 0.001)),
+    opt(f(
+        "designInletPressure",
+        "Design inlet pressure",
+        Q::Pressure,
+        1000.0,
+    )),
+    opt(f(
+        "designInletTemperature",
+        "Design inlet temperature",
+        Q::Temperature,
+        1.0,
+    )),
+    opt(f(
+        "designPressureRatio",
+        "Design pressure ratio",
+        DIMLESS,
+        0.1,
+    )),
+    opt(f("nozzleArea", "Nozzle area", AREA, 1e-6)),
+    opt(f("dischargeCoefficient", "Discharge coeff", DIMLESS, 0.01)),
+    opt(f("efficiency", "Efficiency", DIMLESS, 0.01)),
+    opt(f("meanDiameter", "Mean diameter", LEN, 0.001)),
+    opt(f(
+        "designVelocityRatio",
+        "Design velocity ratio U/c0",
+        DIMLESS,
+        0.01,
+    )),
+];
+static COMPRESSOR: [FieldDef; 1] = [note(f("speed", "Speed", DIMLESS, 100.0), "rpm")];
 static BEND: [FieldDef; 4] = [
     f("diameter", "Diameter", LEN, 0.001),
     num({
@@ -241,6 +275,8 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
         "cavitatingVenturi" => &CAV_VENTURI,
         "injector" => &INJECTOR,
         "nozzle" => &NOZZLE,
+        "turbine" => &TURBINE,
+        "compressor" => &COMPRESSOR,
         "resistance" => &RESISTANCE,
         "checkValve" => &CHECK_VALVE,
         "dynamicCheckValve" => &DYNAMIC_CHECK,

@@ -316,7 +316,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Equations of state      | Incompressible liquid, ideal gas, thermal-expansion liquid, real fluid (CoolProp HEOS data, 124-fluid catalog), incompressible coolant (CoolProp INCOMP) |
 | Two-phase               | Homogeneous-equilibrium model for real fluids                                                                           |
 | Compressible duct flow  | Opt-in quasi-1-D (`momentumFlux` + `kineticEnergy`, any fluid model): Fanno/Rayleigh choking, seeded supersonic nozzles |
-| Branch components       | 22 types (Appendix A)                                                                                                   |
+| Branch components       | 24 types (Appendix A)                                                                                                   |
 | Conjugate heat transfer | Solid and ambient nodes; conduction, convection, radiation, heat-pipe and thermoelectric conductors; phase-change solid nodes |
 | Convection models       | Specified $h$ or expression, Dittus–Boelter, Miropolskii, Darr–Hartwig, TT-WF                                           |
 | Solid properties        | Constant, sourced material catalog, table, equation, time table                                                         |
@@ -328,7 +328,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save and load, local autosave, 25 shipped examples                                                           |
+| Persistence             | `.fn` text save and load, local autosave, 27 shipped examples                                                           |
 
 ### 1.6 Program structure
 
@@ -404,8 +404,12 @@ throat at the vapor pressure of the inlet liquid and has no thermodynamic
 suppression term. In liquid hydrogen near its normal boiling point the measured
 cavity pressure is well below that value (section 8.4).
 
-**Turbomachinery is a pump curve.** Pressure rise against volumetric flow only.
-There are no compressor or turbine maps and no shaft work in the energy
+**Turbomachinery is lumped.** Turbines and compressors are map or
+single-characteristic machines (sections 4.3.23 and 4.3.24) with no stage
+stacking, blade-row model, tip clearance, heat soak or rotating stall. A
+compressor beyond its surge line is flagged, not modeled: there is no surge
+cycle. The shaft speed is not part of the Newton system (section 4.5.4).
+Pumps stay pump curves: their shaft work does not enter the energy
 equation, so pump heating of the fluid is not captured.
 
 **No general junction mixing.** Unlike fluids cannot meet at a node. Couple them
@@ -713,6 +717,7 @@ The `.fn` format is a line-oriented projection of this same object (Appendix C).
 | `solidNodes`       | no       | Solid lumped masses and ambient reservoirs                      |
 | `conductors`       | no       | Thermal links                                                   |
 | `interfaces`       | no       | Moving boundaries between two fluid nodes (section 3.14)        |
+| `shafts`           | no       | Rotors linking pump, turbine and compressor branches (3.15)     |
 | `species`          | no       | Species list and Arrhenius reactions (ideal gas, transient)     |
 | `junctions`        | no       | CEA-coupled reacting junctions (steady or transient)            |
 | `registers`        | no       | Named numeric state for logic and expressions                   |
@@ -775,11 +780,12 @@ Every branch carries `id`, an optional `label`, `from`, `to` and a `component`
 object whose `type` selects the momentum relation. Both ends must be fluid
 nodes of the same named fluid, and they must differ.
 
-The twenty-two component types are `pipe`, `orifice`, `cavitatingVenturi`,
+The twenty-four component types are `pipe`, `orifice`, `cavitatingVenturi`,
 `resistance`, `valve`, `checkValve`, `dynamicCheckValve`, `reliefValve`,
 `pump`, `bend`, `areaChange`, `flowSource`, `regulator`, `heatedPipe`,
 `dpTable`, `customResistance`, `rectChannel`, `capillaryChannel`,
-`heatExchanger`, `userComponent`, `injector` and `nozzle`. Appendix A lists their parameters, constraints and editor
+`heatExchanger`, `userComponent`, `injector`, `nozzle`, `turbine` and
+`compressor`. Appendix A lists their parameters, constraints and editor
 labels; section 4.3 gives the equations.
 
 ### 3.4 Solid node properties
@@ -796,7 +802,7 @@ labels; section 4.3 gives the equations.
 | `cp`                  | number or spec      | J/(kg·K) | solid, transient | Specific heat; see below                       |
 | `heatInput`           | number              | W        | no               | Heat added to the node                         |
 | `temperatureSchedule` | `[[t,T],…]`         | s, K     | no               | Ambient only                                   |
-| `phaseChange`         | object              | —        | no               | Solid only; melting of the node (section 4.3.25) |
+| `phaseChange`         | object              | —        | no               | Solid only; melting of the node (section 4.3.27) |
 
 A **solid** node has a finite capacity $m c_p$ and so a thermal time constant.
 In steady state its temperature floats to satisfy its heat balance, and it needs
@@ -826,8 +832,8 @@ object discriminated by `kind`.
 | `conduction` | both thermal (solid or ambient) | `k` (W/(m·K), constant, spec object, or expression), `area` (m²), `length` (m) |
 | `convection` | exactly one fluid, one thermal  | `area` (m²), and either `h` (W/(m²·K)) or a `correlation` block                |
 | `radiation`  | both thermal                    | `emissivity`, `area` (m²), `viewFactor`                                        |
-| `heatPipe`   | both thermal                    | `fluid`, `wickType`, lengths, diameters, wall and wick properties (section 4.3.23) |
-| `thermoelectric` | both thermal; `from` is the cold side | `current` (A), and `seebeck`, `resistance`, `conductance` or the four ratings (section 4.3.24) |
+| `heatPipe`   | both thermal                    | `fluid`, `wickType`, lengths, diameters, wall and wick properties (section 4.3.25) |
+| `thermoelectric` | both thermal; `from` is the cold side | `current` (A), and `seebeck`, `resistance`, `conductance` or the four ratings (section 4.3.26) |
 
 The convection conductor is the only coupling between fluid and solid. It is
 implicit: the fluid node's and the solid node's energy residuals carry the same
@@ -1268,6 +1274,48 @@ bar for a piston or diaphragm, a zig-zag for a bellows. Create one from
 `volumeFrom`, `volumeTo`, the pressure `force`, the `stopForce` and the
 `bottomedOut` flag, and the Results views list them under **Interfaces**.
 
+### 3.15 Shafts
+
+A shaft is a rigid rotor that links machines on different branches: a
+turbine and the pump it drives, or a compressor and its turbine on one
+spool. It lives in the top-level `shafts` list, beside `controllers` and
+`junctions`, because it is not a fluid path. Each member is a branch, and
+the shaft writes its speed into every member before each solve, the way a
+`pumpSpeed` controller writes a pump's speed. Section 4.5.4 gives the
+equations.
+
+| Field                 | Type                       | Unit     | Meaning                                                                       |
+| --------------------- | -------------------------- | -------- | ----------------------------------------------------------------------------- |
+| `id`                  | string                     | —        | Unique among shafts                                                           |
+| `label`               | string                     | —        | Display name                                                                  |
+| `members`             | `[{branch, gearRatio?}]`   | —        | `pump` (with `ratedSpeed`), `turbine` or `compressor` branches, at most once  |
+| `speed`               | number or formula          | rpm      | Initial speed (transient); starting guess (steady)                           |
+| `inertia`             | number or formula          | kg·m²    | Polar moment of inertia of the rotor; required in transient solves            |
+| `frictionTorque`      | number or formula          | N·m      | Bearing friction opposing rotation; holds the shaft at rest (default 0)       |
+| `damping`             | number or formula          | N·m·s/rad | Viscous loss coefficient (default 0)                                         |
+| `motorTorque`         | number or formula          | N·m      | Starter or motor torque; negative for a generator load (default 0)            |
+| `motorTorqueSchedule` | `[[t, τ], …]`              | s, N·m   | Transient motor torque; replaces `motorTorque`                                |
+
+A member turns at `gearRatio` (default 1) times the shaft speed, and its
+torque reaches the shaft multiplied by the same ratio. Validation rejects an
+unknown member, a member that is not a pump, turbine or compressor, a
+machine on two shafts, a pump without `ratedSpeed`, a pump also driven
+by a `pumpSpeed` controller, a member on two shafts, negative losses, a
+transient shaft without `inertia`, and a shaft that
+starts at rest with a fixed-efficiency turbine on it (that turbine has no
+torque at rest; give it a map or `meanDiameter` and `designVelocityRatio`,
+or the shaft a positive `speed`). A `.fn` file carries the list on a
+`shafts:` line, for example
+
+```text
+shafts: [{"id":"turbopump","members":[{"branch":"turbine"},{"branch":"pump"}],"speed":0,"inertia":0.0003,"frictionTorque":0.02}]
+```
+
+Results carry `shafts`, keyed by id: `speed`, `motorTorque`, `lossTorque`
+and `netTorque`, plus `memberTorques` and the outer `iterations` in a steady
+solve. A network without shafts gives the same results as before, to the
+bit.
+
 ## 4. Mathematical formulation
 
 ### 4.1 Governing equations
@@ -1445,11 +1493,11 @@ Conductor laws:
 - **Conduction**: $\dot Q = \dfrac{kA}{L}\left(T_\text{from} - T_\text{to}\right)$
 - **Convection**: $\dot Q = h_c A\left(T_\text{solid} - T_\text{fluid}\right)$
 - **Radiation**: $\dot Q = \varepsilon \sigma A F\left(T_\text{from}^4 - T_\text{to}^4\right)$
-- **Heat pipe**: $\dot Q = \min(G\,\Delta T, \dot Q_\max)$ (section 4.3.23)
-- **Thermoelectric**: $\dot Q_c$ out of the cold node, $\dot Q_h$ into the hot node (section 4.3.24)
+- **Heat pipe**: $\dot Q = \min(G\,\Delta T, \dot Q_\max)$ (section 4.3.25)
+- **Thermoelectric**: $\dot Q_c$ out of the cold node, $\dot Q_h$ into the hot node (section 4.3.26)
 
 A phase-change solid node adds its latent heat to the storage term (section
-4.3.25).
+4.3.27).
 
 The thermal subsystem is solved by Newton–Raphson. Radiation contributes its
 exact derivative $\partial \dot Q/\partial T = 4\varepsilon\sigma A F T^3$, which
@@ -1753,7 +1801,8 @@ $Q = \dot m/\rho$, and returned as a negative drop:
 $$\Delta P_\text{pump} = -\text{interp}(Q)$$
 
 The curve must be monotonically decreasing in rise so that a unique operating
-point exists. No shaft work enters the energy equation (section 1.7).
+point exists. The pump adds no shaft work to the energy equation (section
+1.7).
 
 **Speed.** `ratedSpeed` $N_0$ marks the curve as the characteristic at that
 speed, and `speed` $N$ (default $N_0$, both in rpm) is the operating speed.
@@ -1770,6 +1819,15 @@ controller with output `pumpSpeed` sets the operating speed each step
 ([`docs/usercode.md`](usercode.md)); that target needs `ratedSpeed`, and
 validation rejects it otherwise. The `electric-pump-feed-speed-ramp` example
 ramps a feed pump from 10 % to full speed.
+
+**On a shaft.** A pump that is a member of a shaft (section 3.15) takes its
+speed from the shaft and loads it with the torque
+$\tau = Q\,\Delta P_\text{rise}/(\eta\,\omega)$, where `efficiency` $\eta$
+(default 1, formula-bindable) is hydraulic over shaft power. By the affinity
+laws $\tau$ scales with $N^2$ at a fixed flow coefficient, and it is
+finite at $\omega \to 0$. A shaft pump needs `ratedSpeed`, and a
+`pumpSpeed` controller may not also drive it. A pump at rest passes flow
+freely: its rise is zero, so it is not a closed valve.
 
 #### 4.3.11 Bend
 
@@ -2129,7 +2187,127 @@ expansion, so its exit pressure is 6 % to 7 % lower and its exit Mach number
 $c^\ast = p_0 A_t/\dot m$ equals the ideal-gas $c^\ast$ of the junction's
 product gas to 1e-6 (`crates/core/tests/nozzle.rs`).
 
-#### 4.3.23 Heat-pipe conductor
+#### 4.3.23 Turbine
+
+A gas turbine stage or turbine from the inlet (`from`) node to the exhaust
+(`to`) node. Its momentum row is a mass-flow law
+$\dot m(p_\text{in}, T_\text{in}, \text{PR}, N)$ with
+$\text{PR} = p_\text{in}/p_\text{out}$, the form of a published turbine map.
+The inlet node state is the total state. Corrected quantities refer to the
+map's reference state (default ISO 2533 sea level, 288.15 K and 101 325 Pa;
+Saravanamuttoo et al. 2017, §4.6; Dixon and Hall 2014, ch. 1):
+
+$$\theta = \frac{T_\text{in}}{T_\text{ref}},\qquad \delta = \frac{p_\text{in}}{p_\text{ref}},\qquad W_c = \frac{\dot m\sqrt\theta}{\delta},\qquad N_c = \frac{N}{\sqrt\theta}$$
+
+**Map.** `map` tabulates corrected flow and isentropic efficiency on a grid
+of corrected speed (`speeds`) and pressure ratio (`pressureRatios`), in map
+units with the NPSS / NASA T-MATS scalers (Chapman et al. 2014):
+$N_c = s_N N_\text{map}$, $W_c = s_W W_\text{map}$,
+$\text{PR}_\text{map} = 1 + (\text{PR} - 1)/s_\text{PR}$ and
+$\eta = s_\eta\,\eta_\text{map}$ (`speedScale`, `flowScale`,
+`pressureRatioScale`, `efficiencyScale`, each default 1;
+`referenceTemperature`, `referencePressure`). The map is interpolated by
+tensor-product monotone piecewise-cubic Hermite interpolation (PCHIP;
+Fritsch and Carlson 1980), first along each speed line and then across
+speed lines. The interpolant is $C^1$, so the Newton Jacobian is continuous
+inside the map, and it reproduces every map point. NPSS and T-MATS
+interpolate linearly, so between map points the two differ by the curvature
+of the map. `source` records the citation. Above the top speed line the top
+line applies; below the lowest speed line the turbine keeps that line's flow
+and torque, so its power falls linearly to zero with speed; below the first
+pressure-ratio column the flow follows the Stodola ellipse through that
+column to zero at PR = 1; beyond the last column each speed line continues
+linearly and the efficiency holds its end value. Each of these sets
+`outsideMap`.
+
+**Without a map** `flowModel` (required) chooses the flow characteristic:
+
+- `ellipse`, Stodola's ellipse law through one design point
+  (`designMassFlow`, `designInletPressure`, `designInletTemperature`,
+  `designPressureRatio`; Stodola 1927; Cooke 1985):
+  $\dot m\sqrt{T_\text{in}}/p_\text{in} = K\sqrt{1 - \text{PR}^{-2}}$;
+- `nozzle`, the choked flow of the stator throat `nozzleArea` with
+  `dischargeCoefficient` (default 1): the ideal-rocket mass flow of section
+  4.3.22 with area ratio 1, subsonic below the critical pressure ratio and
+  choked (`choke` set) above it (Sutton and Biblarz 2017, §10.6).
+
+Without a map the efficiency is `efficiency`, fixed. With `meanDiameter` $D$
+and `designVelocityRatio` $\nu_\text{opt}$ it follows the blade-to-spouting
+velocity ratio $\nu = U/c_0$, $U = \omega D/2$, $c_0 = \sqrt{2\Delta h_s}$,
+along the Euler-work parabola of an impulse stage (Dixon and Hall 2014,
+§4.5; Sutton and Biblarz 2017, §10.6):
+
+$$\eta = \eta_\text{peak}\,\frac{\nu}{\nu_\text{opt}}\left(2 - \frac{\nu}{\nu_\text{opt}}\right)$$
+
+so the torque $\tau = \dot m\,\eta_\text{peak}\,\Delta h_s\,(2 - \nu/\nu_\text{opt})\,D/(2 c_0 \nu_\text{opt})$
+is finite at rest, the stall torque that starts a shaft. A fixed-efficiency
+turbine has no torque at rest.
+
+**Work.** The isentropic enthalpy drop $\Delta h_s$ from $p_\text{in}$ to
+$p_\text{out}$ at the inlet entropy comes from the ideal-gas isentrope,
+$c_p T_\text{in}\left(1 - \text{PR}^{-(\gamma-1)/\gamma}\right)$, or from the
+HEOS $(p, s)$ flash for a real fluid. The power extracted is
+$\dot W = \dot m\,\eta\,\Delta h_s$ and leaves the energy row of the exhaust
+node, so the exhaust total temperature is the turbine exit temperature; the
+torque is $\dot W/\omega$. Reversed flow and $\text{PR} \le 1$ do no work.
+The ideal-gas rows have analytic Jacobians; the real-fluid work and the
+real-fluid nozzle flow are patched by finite differences. A turbine needs a
+compressible fluid (`idealGas` or `realFluid`) and no species.
+
+The `speed` field (rpm, formula-bindable) is the operating speed; on a shaft
+it is the initial speed and the shaft sets it. Results carry
+`turbomachine` on the branch (steady) or a per-step history (transient):
+`speed`, `correctedSpeed`, `correctedFlow`, `pressureRatio`, `efficiency`,
+`power`, `torque`, `isentropicEnthalpyChange`, `outletTemperature`, `choke`
+and `outsideMap`. A steady solve warns on an operating point outside the
+map.
+
+**Verification.** `crates/core/tests/turbomachinery.rs` checks the
+ideal-gas isentrope and the turbine exit temperature against the closed
+form, the reproduction of every map point, the $\delta/\sqrt\theta$ scaling of
+the flow at a changed inlet state, the choked-nozzle flow against the
+ideal-rocket formula, a real-fluid nitrogen turbine against the
+ideal-gas turbine at low pressure, the energy closure of the network, and every turbine row's
+Jacobian against central finite differences.
+
+#### 4.3.24 Compressor
+
+A compressor from the inlet (`from`) node to the delivery (`to`) node on a
+`map` of β lines (R-lines): per corrected speed (`speeds`) and β (`betas`,
+increasing from the surge end) the corrected flow (`flow`), the pressure
+ratio (`pressureRatio`, decreasing along β) and the isentropic efficiency
+(`efficiency`), with the same scalers and reference state as the turbine
+map except $\text{PR} = 1 + s_\text{PR}(\text{PR}_\text{map} - 1)$
+(Saravanamuttoo et al. 2017, §4.6; Chapman et al. 2014). The momentum row
+finds β from $\text{PR}_\text{map}(N_\text{map}, \beta) = \text{PR}_\text{map}$
+by a safeguarded regula falsi, with the exact derivative of the implicit
+function, and closes
+$\dot m = W_c(N_\text{map}, \beta)\,\delta/\sqrt\theta$. β lines keep the map
+single-valued on the vertical, choked part of a speed line and on the flat
+part near surge, where flow as a function of pressure ratio is not.
+
+Beyond the map each speed line continues linearly in β: below the first β
+line the point is past the surge line (`surge` set), above the last it is
+choked (`choke` set). The efficiency holds its end value. Above the top
+speed line the top line applies. Below the lowest speed line the compressor
+follows the affinity laws of that line, $W_c \propto N$ and
+$\text{PR} - 1 \propto N^2$ with $\eta$ held (Dixon and Hall 2014, §2.4), so
+it reaches zero rise at rest. Each of these sets `outsideMap`. The
+constant-speed surge margin is
+$(\text{PR}_\text{surge} - \text{PR})/\text{PR}$ with
+$\text{PR}_\text{surge}$ the first β line at the operating speed.
+
+The power absorbed is $\dot W = \dot m\,\Delta h_s/\eta$ with the same
+isentrope as the turbine; it enters the energy row of the delivery node,
+so the delivery temperature rises by $\Delta h_s/(\eta c_p)$ for an ideal gas.
+Results are those of the turbine plus `surgeMargin` and `surge`. A steady
+solve warns on surge, choke and points outside the map. The tests check the
+delivery temperature closed form, map reproduction, the affinity extension
+below the map, the surge and choke flags, and the Jacobian. The editor's
+default map is labelled parametric; maps for real machines should come from
+a published source named in `source`.
+
+#### 4.3.25 Heat-pipe conductor
 
 `heatPipe` is a cylindrical capillary-driven heat pipe between two thermal
 nodes. Below its governing transport limit it is a conductance $G$. At the
@@ -2202,7 +2380,7 @@ on the residual norm follows. Networks without them use the original step.
 **Scope.** The model has no variable-conductance (gas-loaded) mode, no
 loop heat pipes and no start-up from a frozen state.
 
-#### 4.3.24 Thermoelectric conductor
+#### 4.3.26 Thermoelectric conductor
 
 `thermoelectric` is a Peltier module with `from` the cold side ($T_c$) and
 `to` the hot side ($T_h$). It uses the ideal equations of Ioffe (1957), in the
@@ -2231,7 +2409,7 @@ $\dot Q_h = \dot Q_c + P$. For the Thermonamic TEC1-12706 datasheet
 the conversion gives $R$ = 2.01 Ω, inside the datasheet's 1.8–2.2 Ω, and
 $\dot Q_{c,\max}$ = 60.2 W against the listed 61.4 W (−2.0 %).
 
-#### 4.3.25 Phase-change solid nodes
+#### 4.3.27 Phase-change solid nodes
 
 A solid node with `phaseChange` melts over the range
 $[T_m - \Delta T_m/2,\ T_m + \Delta T_m/2]$. Its specific enthalpy is
@@ -2467,6 +2645,45 @@ stroke.
 - A compliant node fed at a constant $\dot m$ rises at $\dot m/(\rho C)$.
 - The analytic Jacobian matches finite differences on an ideal-gas and a
   real-fluid (HEOS) network.
+
+#### 4.5.4 Shafts
+
+Each member $i$ applies a torque $\tau_i$ to its shaft at its own speed
+$g_i \omega$: a turbine drives it ($\tau = \dot W/\omega$, section 4.3.23), a
+compressor and a pump load it (sections 4.3.24 and 4.3.10). The shaft speed
+$\omega$ obeys
+
+$$I\,\frac{d\omega}{dt} = \sum_i g_i \tau_i + \tau_m - \tau_f\,\mathrm{sgn}\,\omega - c\,\omega$$
+
+with inertia $I$, motor torque $\tau_m$, friction torque $\tau_f$ and
+damping $c$. The speed is not an unknown of the Newton system: members read
+it as frozen component state, so the residual keeps its layout and a network
+without shafts is unchanged.
+
+**Transient.** After each accepted step the speed advances from the torques
+of the solved state, implicit in the viscous loss:
+
+$$\omega_{n+1} = \max\!\left(0,\ \frac{\omega_n + \Delta t\,(\textstyle\sum g_i\tau_i + \tau_m - \tau_f)/I}{1 + \Delta t\,c/I}\right)$$
+
+A shaft at rest stays at rest while its drive does not exceed $\tau_f$, so
+friction does not reverse it. The speed takes part in the adaptive
+step-doubling snapshot and in its error norm, like the other dynamic
+component states. The coupling is explicit in the torques: with step
+$\Delta t$ it is accurate while $\Delta t$ is small against the spin-up time
+constant $I\,\omega/|\partial\tau_\text{net}/\partial\omega|$.
+
+**Steady.** The network is solved at fixed shaft speeds, and an outer
+iteration drives every shaft's net torque to zero: a secant step per shaft,
+regula falsi once the root is bracketed, bisection when the step leaves the
+bracket, each network solve warm-started from the last. The balance is
+reached when $|\tau_\text{net}|$ is below $10^{-8}$ times the sum of the
+torque magnitudes. The search is capped at ten times the shaft's reference
+speed (the largest member speed); a shaft that still accelerates there has
+no balance (a runaway), and the solve reports `converged: false` with a
+warning, as it does after 60 network solves without a balance. A shaft
+whose drive cannot overcome friction at rest is balanced at rest. The
+transient spin-up and the steady balance of the same network agree
+(`crates/core/tests/examples.rs`, cold-gas turbopump).
 
 ### 4.6 Solution procedure
 
@@ -2897,7 +3114,7 @@ buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
 any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
-or whose element references dangle. **Examples** lists the twenty-five shipped
+or whose element references dangle. **Examples** lists the twenty-seven shipped
 models in four groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
@@ -4232,7 +4449,54 @@ from 30 bar to 6.6 bar and the gas cools to 190 K. At 16.6 s the piston bottoms
 out with 50 mL of water left, the flow stops, and the stop carries the 2.8 kN
 pressure load.
 
-### 7.26 Additional configurations
+### 7.26 Cold-gas turbopump startup
+
+_Applications · transient · shaft · turbine · pump_
+
+**Problem.** A cold-flow turbopump test stand: regulated nitrogen at 20 bar
+and 300 K drives an impulse turbine on one shaft with a water pump, which
+feeds a 2 m, 12 mm line and an injector orifice from a 3 bar tank. The start
+valve opens over 0.1 s from rest. Find the spin-up and the steady speed.
+
+**Model.** A `turbine` with `flowModel: "nozzle"` (4.8 mm throat) and the
+velocity-ratio efficiency law (peak 0.5 at $U/c_0 = 0.25$, 80 mm mean
+diameter), a `pump` with `ratedSpeed` 30 000 rpm and efficiency 0.5, and a
+shaft of $3\times10^{-4}$ kg·m² with 0.02 N·m bearing friction starting at
+rest. The turbine and pump figures are parametric, not a particular machine.
+
+**Check.** The nozzle chokes at once and passes 82 g/s. The turbine's stall
+torque spins the rotor up, its torque falls with $\nu$ while the pump torque
+grows as $N^2$, and the shaft settles at 34 250 rpm with 7.27 kW on the
+shaft, 41.7 bar at the pump discharge and 0.926 kg/s through the injector.
+The example test checks a monotone spin-up, the final speed within 0.1 % of
+the steady solve of the same network, and the steady power balance
+turbine = pump + friction to $10^{-6}$.
+
+### 7.27 Single-spool gas turbine (NASA T-MATS maps)
+
+_Applications · steady · shaft · compressor and turbine maps · nozzle_
+
+**Problem.** A single-spool turbojet at sea-level static conditions, built
+from the NASA T-MATS `GasTurbine_SS` example (Chapman et al. 2014): its
+compressor and turbine maps and scalers, 0.98 inlet recovery, 5 % burner and
+1 % duct pressure losses, 18 400 BTU/lbm heating value and 110.87 in²
+convergent nozzle throat. Find the spool speed and the cycle.
+
+**Model.** Constant-$\gamma$ air ($\gamma$ = 1.4) throughout; the fuel adds
+heat, not mass; the burner and duct losses are orifices sized to their
+percentages at the operating point. With $\gamma$ = 1.4 in the hot section the
+turbine extracts more work than with combustion gas, and at the T-MATS fuel
+flow of 3.0 lbm/s the spool runs past the 105 % speed line, so the model
+burns 2.4 lbm/s. The steady shaft balance finds the speed.
+
+**Check.** The spool settles at 10 089 rpm (map speed 1.009), 45.98 kg/s,
+compressor pressure ratio 19.96 with 18 % surge margin, turbine inlet
+1759 K and 44.7 kN thrust. The compressor and turbine powers agree to
+$10^{-8}$ and every node's energy closes to $10^{-9}$. T-MATS publishes no
+output for this example, so the check is internal: the point lies on the
+map, the torques balance, and energy closes.
+
+### 7.28 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
@@ -4436,10 +4700,10 @@ code-to-code check against a published design example: the 750 klbf LOX/RP-1
 gas-generator-cycle A-1 stage engine of NASA SP-125 (Table 3-2). The network has
 square-law feed-line restrictions sized from the printed pressure drops, two
 pumps with a stated head-flow shape, a reacting-junction chamber with a choked
-throat, and a choked turbine orifice with the book's gas state. OpenFLUME has no
-turbine component and no shaft-speed unknown, so turbine power, pump powers and
-the balance residual are post-processed, and a script-level iteration on shaft
-speed closes the power balance. The case is nested, not a simultaneous solve.
+throat, and a choked turbine orifice with the book's gas state. The report
+predates the `turbine` component and shafts (sections 4.3.23 and 3.15): turbine
+power, pump powers and the balance residual are post-processed, and a
+script-level iteration on shaft speed closes the power balance. The case is nested, not a simultaneous solve.
 The design-point flows and station pressures follow largely from the sizing of
 effective areas, so the case verifies the bookkeeping of the pressure budgets
 and the post-processed power balance. It does not verify turbomachinery physics,
@@ -4509,6 +4773,8 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `heatExchanger`     | Heat exchanger      | `otherBranch`, `arrangement`, `ua`, `k`, `area`, `segments?`                                         | §4.3.20  | internal outlet nodes; `segments` counter/parallel only; no species |
 | `userComponent`     | Local component     | `component`, `params?`, `area?`                                                                      | §4.3.17  | must exist in the library                                      |
 | `injector`          | Injector (two-phase) | `area`, `cd`, `model?` (`dyer`, `spi`, `hem`)                                                       | §4.3.21  | requires `realFluid`                                           |
+| `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas` or `realFluid`; no species; shaft member (§3.15) |
+| `compressor`        | Compressor          | `speed`, `map` (β lines: `speeds`, `betas`, `flow`, `pressureRatio`, `efficiency`, scalers)          | §4.3.24  | `idealGas` or `realFluid`; no species; shaft member (§3.15) |
 | `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas` or `realFluid`; `areaRatio` ≥ 1; efficiencies on (0,1] |
 
 ## Appendix B. Conductor quick reference
@@ -4718,6 +4984,20 @@ the active one first. Runs are filed under the variant that produced them.
     doi:10.1007/b97543.
 39. Wylie, E. B., and Streeter, V. L., _Fluid Transients in Systems_,
     Prentice Hall, 1993.
+40. Saravanamuttoo, H. I. H., Rogers, G. F. C., Cohen, H., Straznicky,
+    P. V., and Nix, A. C., _Gas Turbine Theory_, 7th ed., Pearson, 2017.
+41. Dixon, S. L., and Hall, C. A., _Fluid Mechanics and Thermodynamics of
+    Turbomachinery_, 7th ed., Butterworth-Heinemann, 2014.
+42. Stodola, A., _Steam and Gas Turbines_, McGraw-Hill, 1927.
+43. Cooke, D. H., "On prediction of off-design multistage turbine pressures
+    by Stodola's ellipse," _Journal of Engineering for Gas Turbines and
+    Power_, Vol. 107, No. 3, 1985, pp. 596–606. doi:10.1115/1.3239778.
+44. Chapman, J. W., Lavelle, T. M., May, R. D., Litt, J. S., and Guo,
+    T.-H., _Toolbox for the Modeling and Analysis of Thermodynamic Systems
+    (T-MATS) User's Guide_, NASA/TM-2014-216638, 2014.
+45. Fritsch, F. N., and Carlson, R. E., "Monotone piecewise cubic
+    interpolation," _SIAM Journal on Numerical Analysis_, Vol. 17, No. 2,
+    1980, pp. 238–246. doi:10.1137/0717021.
 
 ## Companion documentation
 

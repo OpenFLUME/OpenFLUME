@@ -650,6 +650,53 @@ fn phase_change_battery_buffer_melts_each_pulse_and_clips_the_peak() {
     assert!(solids["packBare"].melt_fraction.is_none());
 }
 
+#[test]
+fn cold_gas_turbopump_spins_up_to_its_steady_balance() {
+    let res = transient_converges("cold-gas-turbopump-startup");
+    let n = &res.shafts.as_ref().expect("shafts")["turbopump"].speed;
+    assert_eq!(n.len(), res.times.len());
+    assert_eq!(n[0], 0.0);
+    // Monotone spin-up from rest.
+    for k in 1..n.len() {
+        assert!(n[k] >= n[k - 1], "speed falls at sample {k}");
+    }
+    // The steady solve of the same network gives the balanced speed; the
+    // transient approaches it within 0.1 % by 1.5 s (time constant ≈ 0.2 s).
+    let mut cfg = example("cold-gas-turbopump-startup");
+    cfg.settings.mode = openflume_core::schema::SolveMode::Steady;
+    let st = steady(&cfg);
+    assert!(st.converged);
+    let s = &st.shafts.as_ref().unwrap()["turbopump"];
+    assert!(s.net_torque.abs() < 1e-6 * s.loss_torque.max(1.0));
+    let last = *n.last().unwrap();
+    assert!((last / s.speed - 1.0).abs() < 1e-3, "{last} vs {}", s.speed);
+    // Steady power balance: turbine power = pump shaft power + friction.
+    let w = s.speed * std::f64::consts::PI / 30.0;
+    let pt = st.branches["turbine"].turbomachine.unwrap().power;
+    let pump = -s.member_torques["pump"] * w;
+    assert!((pt - pump - 0.02 * w).abs() < 1e-6 * pt);
+    assert!(st.branches["turbine"].turbomachine.unwrap().choke);
+}
+
+#[test]
+fn single_spool_gas_turbine_balances_on_the_tmats_maps() {
+    let res = steady_converges("single-spool-gas-turbine-nasa-t-mats-maps");
+    let s = &res.shafts.as_ref().expect("shafts")["spool"];
+    let c = res.branches["hpc"].turbomachine.unwrap();
+    let t = res.branches["hpt"].turbomachine.unwrap();
+    // Torque balance and power balance (no bearing loss).
+    assert!(s.net_torque.abs() < 1e-8 * c.torque);
+    assert!((c.power / t.power - 1.0).abs() < 1e-8);
+    // On the map, near its 100 % speed line, with surge margin.
+    assert!(!c.surge && !c.choke && !c.outside_map && !t.outside_map);
+    assert!((c.corrected_speed / 10000.0 - 1.0).abs() < 0.03);
+    assert!(c.surge_margin.unwrap() > 0.1);
+    // Energy: the shaft work and the burner heat close every node.
+    let closure = res.energy_closure.as_ref().unwrap();
+    assert!(closure.worst_node_relative < 1e-9);
+    assert!(res.branches["nozzle"].nozzle.unwrap().thrust.unwrap() > 0.0);
+}
+
 fn series_max(v: &[f64]) -> f64 {
     v.iter().copied().fold(f64::NEG_INFINITY, f64::max)
 }
