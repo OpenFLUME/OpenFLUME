@@ -203,6 +203,8 @@ pub fn draw_conductor(
     let (dash, gap) = match kind {
         "conduction" => (7.0, 4.0),
         "convection" => (3.0, 3.0),
+        "heatPipe" => (12.0, 2.0),
+        "thermoelectric" => (5.0, 2.0),
         _ => (9.0, 3.0),
     };
     painter.extend(Shape::dashed_line(path.pts, stroke, dash, gap));
@@ -210,7 +212,45 @@ pub fn draw_conductor(
     let n = vec2(-dir.y, dir.x);
     let s = 6.0 * zoom;
     match kind {
-        // Convection: a wave, radiation: two arrows' zig-zag, conduction: a bar.
+        // Convection: a wave, radiation: two arrows' zig-zag, conduction: a
+        // bar, heat pipe: a capsule, thermoelectric: a box with an arrow
+        // toward the hot side.
+        "heatPipe" => {
+            let a = mid - dir * s;
+            let b = mid + dir * s;
+            for off in [-0.45, 0.45] {
+                painter.line_segment(
+                    [a + n * (off * s), b + n * (off * s)],
+                    theme::stroke(1.6, color),
+                );
+            }
+            painter.circle_stroke(a, 0.45 * s, theme::stroke(1.6, color));
+            painter.circle_stroke(b, 0.45 * s, theme::stroke(1.6, color));
+        }
+        "thermoelectric" => {
+            let corners = [
+                mid - dir * s - n * s * 0.6,
+                mid + dir * s - n * s * 0.6,
+                mid + dir * s + n * s * 0.6,
+                mid - dir * s + n * s * 0.6,
+            ];
+            painter.add(Shape::closed_line(
+                corners.to_vec(),
+                theme::stroke(1.6, color),
+            ));
+            painter.line_segment(
+                [mid - dir * s * 0.5, mid + dir * s * 0.5],
+                theme::stroke(1.4, color),
+            );
+            painter.line_segment(
+                [mid + dir * s * 0.5, mid + dir * s * 0.1 + n * s * 0.35],
+                theme::stroke(1.4, color),
+            );
+            painter.line_segment(
+                [mid + dir * s * 0.5, mid + dir * s * 0.1 - n * s * 0.35],
+                theme::stroke(1.4, color),
+            );
+        }
         "convection" => {
             let pts: Vec<Pos2> = (0..=8)
                 .map(|i| {

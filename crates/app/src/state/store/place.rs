@@ -67,6 +67,7 @@ pub fn blank_solid_node(id: &str, kind: SolidKind, x: f64, y: f64) -> SolidNode 
         cp: None,
         heat_input: None,
         temperature_schedule: None,
+        phase_change: None,
     }
 }
 

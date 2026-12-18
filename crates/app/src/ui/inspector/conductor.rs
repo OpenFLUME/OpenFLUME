@@ -3,11 +3,13 @@
 
 use egui::{Id, RichText, Ui};
 use openflume_core::schema::{
-    ConductionK, ConductorType, Correlation, CorrelationModel, Param, SolidPropertySpec, SolveMode,
+    ConductionK, ConductorType, Correlation, CorrelationModel, HeatPipeFluid, HeatPipeSpec,
+    HeatPipeWick, Param, SolidPropertySpec, SolveMode,
 };
 use openflume_core::solid_properties::SolidProperty;
 use serde_json::{Value, json};
 
+use super::node::schedule;
 use super::param_row;
 use super::solid_property::solid_property_field;
 use super::widgets::{self, labelled, section, select};
@@ -16,7 +18,8 @@ use crate::state::connection_rules::{
     ConductorKind, compatible_conductor_kinds, compatible_conductor_node_ids,
 };
 use crate::state::fields::{
-    FieldDef, conductor_fields, get_param, param_to_json, set_field, set_nested_field,
+    FieldDef, conductor_fields, get_param, heat_pipe_field_applies, param_to_json, set_field,
+    set_nested_field,
 };
 use crate::state::store::Store;
 use crate::state::units::QuantityKind as Q;
@@ -162,7 +165,15 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
             }
         }
     }
+    if let ConductorType::HeatPipe(hp) = &c.spec {
+        heat_pipe_choices(ui, store, id, &salt, hp);
+    }
     for def in conductor_fields(kind_name) {
+        if let ConductorType::HeatPipe(hp) = &c.spec
+            && !heat_pipe_field_applies(hp.wick_type, def.key)
+        {
+            continue;
+        }
         let value = get_param(&c.spec, def.key);
         if let Some(change) = param_row(
             ui,
@@ -180,6 +191,104 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     }
     if let ConductorType::Convection { h, correlation, .. } = &c.spec {
         convection_model(ui, store, ctx, id, &salt, h.as_ref(), correlation.as_ref());
+    }
+    if let ConductorType::Thermoelectric(te) = &c.spec {
+        widgets::hint(
+            ui,
+            "Give either the Seebeck coefficient, resistance and conductance, or the four ratings. From is the cold side.",
+        );
+        if ctx.config.settings.mode == SolveMode::Transient {
+            section(ui, "Current schedule");
+            schedule(
+                ui,
+                store,
+                ctx,
+                &salt,
+                "current-schedule",
+                te.current_schedule.as_deref(),
+                ("Time", Q::Time),
+                ("Current (A)", Q::Dimensionless),
+                |s, rows| {
+                    s.update_conductor(id, |k| {
+                        if let ConductorType::Thermoelectric(t) = &mut k.spec {
+                            t.current_schedule = rows;
+                        }
+                    });
+                },
+            );
+        }
+    }
+}
+
+/// Working fluid and wick type of a heat pipe.  Switching the wick fills the
+/// fields the new wick requires with typical values when they are unset.
+fn heat_pipe_choices(ui: &mut Ui, store: &mut Store, id: &str, salt: &str, hp: &HeatPipeSpec) {
+    let fluids: Vec<(HeatPipeFluid, &str)> = HeatPipeFluid::ALL
+        .iter()
+        .map(|f| (*f, heat_pipe_fluid_label(*f)))
+        .collect();
+    if let Some(fluid) = select(
+        ui,
+        Id::unique((salt, "hp-fluid")),
+        "Working fluid",
+        &hp.fluid,
+        &fluids,
+    ) {
+        store.update_conductor(id, |k| {
+            if let ConductorType::HeatPipe(h) = &mut k.spec {
+                h.fluid = fluid;
+            }
+        });
+    }
+    let wicks: Vec<(HeatPipeWick, &str)> = vec![
+        (HeatPipeWick::Screen, "Screen mesh"),
+        (HeatPipeWick::SinteredPowder, "Sintered powder"),
+        (HeatPipeWick::Custom, "Measured properties"),
+    ];
+    if let Some(wick) = select(
+        ui,
+        Id::unique((salt, "hp-wick")),
+        "Wick",
+        &hp.wick_type,
+        &wicks,
+    ) {
+        store.update_conductor(id, |k| {
+            if let ConductorType::HeatPipe(h) = &mut k.spec {
+                h.wick_type = wick;
+                let fill = |slot: &mut Option<Param>, v: f64| {
+                    if slot.is_none() {
+                        *slot = Some(Param::Value(v));
+                    }
+                };
+                match wick {
+                    HeatPipeWick::Screen => {
+                        fill(&mut h.mesh_number, 3937.0);
+                        fill(&mut h.wire_diameter, 1e-4);
+                        fill(&mut h.wick_solid_conductivity, 390.0);
+                    }
+                    HeatPipeWick::SinteredPowder => {
+                        fill(&mut h.particle_diameter, 1e-4);
+                        fill(&mut h.porosity, 0.5);
+                        fill(&mut h.wick_solid_conductivity, 390.0);
+                    }
+                    HeatPipeWick::Custom => {
+                        fill(&mut h.permeability, 1e-11);
+                        fill(&mut h.pore_radius, 5e-5);
+                        fill(&mut h.wick_effective_conductivity, 40.0);
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn heat_pipe_fluid_label(f: HeatPipeFluid) -> &'static str {
+    match f {
+        HeatPipeFluid::Water => "Water",
+        HeatPipeFluid::Ammonia => "Ammonia",
+        HeatPipeFluid::Methanol => "Methanol",
+        HeatPipeFluid::Ethanol => "Ethanol",
+        HeatPipeFluid::Propane => "Propane",
     }
 }
 

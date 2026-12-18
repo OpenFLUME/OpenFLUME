@@ -1,7 +1,7 @@
 //! Solid / ambient node panel.
 
 use egui::{Id, Ui};
-use openflume_core::schema::{Param, SolidKind, SolidPropertySpec, SolveMode};
+use openflume_core::schema::{Param, PhaseChange, SolidKind, SolidPropertySpec, SolveMode};
 use openflume_core::solid_properties::SolidProperty;
 
 use super::node::{group_select, position_fields, schedule};
@@ -18,6 +18,15 @@ const MASS: FieldDef = FieldDef::new("mass", "Mass", Q::Dimensionless, 0.1)
     .optional()
     .with_note("kg");
 const HEAT_INPUT: FieldDef = FieldDef::new("heatInput", "Heat input", Q::Power, 1.0).optional();
+const MELTING_TEMPERATURE: FieldDef = FieldDef::new(
+    "meltingTemperature",
+    "Melting temperature",
+    Q::Temperature,
+    1.0,
+);
+const LATENT_HEAT: FieldDef = FieldDef::new("latentHeat", "Latent heat", Q::SpecificEnergy, 1000.0);
+const MELTING_RANGE: FieldDef =
+    FieldDef::new("meltingRange", "Melting range", Q::Dimensionless, 0.1).with_note("K");
 
 pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     let Some(node) = ctx
@@ -110,6 +119,9 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
     ) {
         store.update_solid_node(id, |n| n.heat_input = v);
     }
+    if node.solid_type == SolidKind::Solid {
+        phase_change(ui, store, ctx, &salt, id, node.phase_change.as_ref());
+    }
     if node.solid_type == SolidKind::Ambient {
         section(ui, "Temperature schedule");
         schedule(
@@ -127,4 +139,49 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         );
     }
     let _ = Param::Value(0.0);
+}
+
+/// Melting of a phase-change material: a toggle and its three parameters.
+fn phase_change(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    salt: &str,
+    id: &str,
+    pc: Option<&PhaseChange>,
+) {
+    section(ui, "Phase change");
+    if let Some(on) = widgets::checkbox(ui, "Melts (phase-change material)", pc.is_some()) {
+        store.update_solid_node(id, |n| {
+            n.phase_change = on.then(|| PhaseChange {
+                melting_temperature: Param::Value(310.0),
+                latent_heat: Param::Value(200_000.0),
+                melting_range: Param::Value(1.0),
+            });
+        });
+    }
+    let Some(pc) = pc else { return };
+    let rows: [(&FieldDef, &Param, fn(&mut PhaseChange) -> &mut Param); 3] = [
+        (&MELTING_TEMPERATURE, &pc.melting_temperature, |p| {
+            &mut p.melting_temperature
+        }),
+        (&LATENT_HEAT, &pc.latent_heat, |p| &mut p.latent_heat),
+        (&MELTING_RANGE, &pc.melting_range, |p| &mut p.melting_range),
+    ];
+    for (def, value, slot) in rows {
+        if let Some(Some(v)) = param_row(
+            ui,
+            salt,
+            ctx,
+            def,
+            &format!("solid '{id}'.phaseChange.{}", def.key),
+            Some(value),
+        ) {
+            store.update_solid_node(id, |n| {
+                if let Some(p) = n.phase_change.as_mut() {
+                    *slot(p) = v;
+                }
+            });
+        }
+    }
 }

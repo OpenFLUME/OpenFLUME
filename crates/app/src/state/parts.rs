@@ -243,6 +243,16 @@ pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
             "Radiation",
             "thermal tie emissivity",
         ),
+        (
+            ConductorKind::HeatPipe,
+            "Heat pipe",
+            "thermal tie wick capillary limit evaporator condenser",
+        ),
+        (
+            ConductorKind::Thermoelectric,
+            "Thermoelectric module",
+            "thermal tie peltier tec cooler seebeck",
+        ),
     ] {
         parts.push(Part {
             kind: PartKind::Conductor(kind),

@@ -77,7 +77,7 @@ pub struct ConductorDef {
     pub label: &'static str,
 }
 
-pub const CONDUCTORS: [ConductorDef; 3] = [
+pub const CONDUCTORS: [ConductorDef; 5] = [
     ConductorDef {
         id: "conduction",
         label: "Conduction",
@@ -89,6 +89,14 @@ pub const CONDUCTORS: [ConductorDef; 3] = [
     ConductorDef {
         id: "radiation",
         label: "Radiation",
+    },
+    ConductorDef {
+        id: "heatPipe",
+        label: "Heat pipe",
+    },
+    ConductorDef {
+        id: "thermoelectric",
+        label: "Thermoelectric module",
     },
 ];
 
@@ -253,6 +261,44 @@ pub fn default_conductor(kind: &str) -> Option<ConductorType> {
             area: p(0.01),
             view_factor: p(1.0),
         },
+        // A 6 mm copper-water heat pipe with a sintered copper wick.
+        "heatPipe" => ConductorType::HeatPipe(openflume_core::schema::HeatPipeSpec {
+            fluid: openflume_core::schema::HeatPipeFluid::Water,
+            wick_type: openflume_core::schema::HeatPipeWick::SinteredPowder,
+            evaporator_length: p(0.04),
+            adiabatic_length: p(0.08),
+            condenser_length: p(0.06),
+            outer_diameter: p(0.006),
+            wall_thickness: p(0.0003),
+            wall_conductivity: p(390.0),
+            wick_thickness: p(0.0005),
+            mesh_number: None,
+            wire_diameter: None,
+            particle_diameter: Some(p(0.0001)),
+            porosity: Some(p(0.5)),
+            permeability: None,
+            pore_radius: None,
+            wick_solid_conductivity: Some(p(390.0)),
+            wick_effective_conductivity: None,
+            tilt_angle: None,
+            nucleation_radius: None,
+            count: None,
+        }),
+        // A 127-couple, 40 mm module rated at a 27 °C hot side.
+        "thermoelectric" => {
+            ConductorType::Thermoelectric(openflume_core::schema::ThermoelectricSpec {
+                seebeck: None,
+                resistance: None,
+                conductance: None,
+                imax: Some(p(6.1)),
+                vmax: Some(p(16.0)),
+                delta_tmax: Some(p(70.0)),
+                rated_hot_temperature: Some(p(300.15)),
+                current: p(3.0),
+                current_schedule: None,
+                count: None,
+            })
+        }
         _ => return None,
     })
 }

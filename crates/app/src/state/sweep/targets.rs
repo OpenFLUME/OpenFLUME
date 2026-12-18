@@ -270,6 +270,18 @@ const RADIATION: &Table = &[
     ("viewFactor", DIMLESS.range(0.0, 1.0)),
 ];
 
+const HEAT_PIPE: &Table = &[
+    ("evaporatorLength", LEN.positive()),
+    ("adiabaticLength", LEN.nonneg()),
+    ("condenserLength", LEN.positive()),
+    ("outerDiameter", LEN.positive()),
+    ("wallThickness", LEN.positive()),
+    ("wickThickness", LEN.positive()),
+    ("tiltAngle", DIMLESS.range(-90.0, 90.0)),
+    ("count", DIMLESS.positive()),
+];
+const THERMOELECTRIC: &Table = &[("current", DIMLESS), ("count", DIMLESS.positive())];
+
 /// Sweepable direct scalar fields per conductor kind (the convection
 /// `correlation` sub-fields are [`CORRELATION_FIELDS`]).
 fn conductor_fields(kind: &str) -> Option<&'static Table> {
@@ -277,6 +289,8 @@ fn conductor_fields(kind: &str) -> Option<&'static Table> {
         "conduction" => CONDUCTION,
         "convection" => CONVECTION,
         "radiation" => RADIATION,
+        "heatPipe" => HEAT_PIPE,
+        "thermoelectric" => THERMOELECTRIC,
         _ => return None,
     })
 }

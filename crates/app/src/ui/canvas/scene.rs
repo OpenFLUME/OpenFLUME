@@ -530,7 +530,9 @@ impl Scene {
         }
         for k in cfg.conductors.iter().flatten() {
             let shown = match k.spec.kind() {
-                "conduction" => vis.conduction,
+                // Heat pipes and thermoelectric modules are solid-to-solid
+                // ties, shown and hidden with conduction.
+                "conduction" | "heatPipe" | "thermoelectric" => vis.conduction,
                 "convection" => vis.convection,
                 _ => vis.radiation,
             };

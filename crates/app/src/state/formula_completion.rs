@@ -415,6 +415,16 @@ fn conductor_properties(conductor: &openflume_core::schema::Conductor) -> Vec<Fo
                 Some(view_factor),
             ));
         }
+        ConductorType::HeatPipe(hp) => {
+            for (name, v) in hp.params() {
+                props.extend(stored_prop(name, &[name], v));
+            }
+        }
+        ConductorType::Thermoelectric(te) => {
+            for (name, v) in te.params() {
+                props.extend(stored_prop(name, &[name], v));
+            }
+        }
     }
     props
 }

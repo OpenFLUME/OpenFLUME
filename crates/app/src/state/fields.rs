@@ -254,6 +254,86 @@ static RADIATION: [FieldDef; 3] = [
     f("viewFactor", "View factor", DIMLESS, 0.01),
 ];
 
+static HEAT_PIPE: [FieldDef; 18] = [
+    f("evaporatorLength", "Evaporator length", LEN, 0.01),
+    f("adiabaticLength", "Adiabatic length", LEN, 0.01),
+    f("condenserLength", "Condenser length", LEN, 0.01),
+    f("outerDiameter", "Outer diameter", LEN, 0.001),
+    f("wallThickness", "Wall thickness", LEN, 1e-4),
+    f(
+        "wallConductivity",
+        "Wall conductivity",
+        Q::ThermalConductivity,
+        1.0,
+    ),
+    f("wickThickness", "Wick thickness", LEN, 1e-4),
+    opt(note(f("meshNumber", "Mesh number", DIMLESS, 100.0), "1/m")),
+    opt(f("wireDiameter", "Wire diameter", LEN, 1e-5)),
+    opt(f("particleDiameter", "Particle diameter", LEN, 1e-5)),
+    opt(f("porosity", "Porosity", DIMLESS, 0.01)),
+    opt(note(
+        f("permeability", "Permeability", DIMLESS, 1e-12),
+        "m²",
+    )),
+    opt(f("poreRadius", "Pore radius", LEN, 1e-5)),
+    opt(f(
+        "wickSolidConductivity",
+        "Wick solid conductivity",
+        Q::ThermalConductivity,
+        1.0,
+    )),
+    opt(f(
+        "wickEffectiveConductivity",
+        "Wick effective conductivity",
+        Q::ThermalConductivity,
+        1.0,
+    )),
+    opt(note(
+        f("tiltAngle", "Tilt (evaporator up)", DIMLESS, 1.0),
+        "deg",
+    )),
+    opt(f("nucleationRadius", "Nucleation radius", LEN, 1e-7)),
+    opt(f("count", "Number of pipes", DIMLESS, 1.0)),
+];
+static THERMOELECTRIC: [FieldDef; 9] = [
+    opt(note(
+        f("seebeck", "Seebeck coefficient", DIMLESS, 0.001),
+        "V/K",
+    )),
+    opt(note(
+        f("resistance", "Electrical resistance", DIMLESS, 0.1),
+        "Ω",
+    )),
+    opt(note(
+        f("conductance", "Thermal conductance", DIMLESS, 0.01),
+        "W/K",
+    )),
+    opt(note(f("imax", "Rated current Imax", DIMLESS, 0.1), "A")),
+    opt(note(f("vmax", "Rated voltage Vmax", DIMLESS, 0.1), "V")),
+    opt(note(f("deltaTmax", "Rated ΔTmax", DIMLESS, 1.0), "K")),
+    opt(f(
+        "ratedHotTemperature",
+        "Rated hot-side temperature",
+        Q::Temperature,
+        1.0,
+    )),
+    note(f("current", "Drive current", DIMLESS, 0.1), "A"),
+    opt(f("count", "Number of modules", DIMLESS, 1.0)),
+];
+
+/// Heat-pipe fields that belong to one wick type only; the others apply to
+/// every wick.
+pub fn heat_pipe_field_applies(wick: openflume_core::schema::HeatPipeWick, key: &str) -> bool {
+    use openflume_core::schema::HeatPipeWick as W;
+    match key {
+        "meshNumber" | "wireDiameter" => wick == W::Screen,
+        "particleDiameter" | "porosity" => wick == W::SinteredPowder,
+        "permeability" | "poreRadius" | "wickEffectiveConductivity" => wick == W::Custom,
+        "wickSolidConductivity" => wick != W::Custom,
+        _ => true,
+    }
+}
+
 /// The scalar fields of a conductor kind (conduction's `k` and convection's
 /// model editor are separate widgets).
 pub fn conductor_fields(kind: &str) -> &'static [FieldDef] {
@@ -261,6 +341,8 @@ pub fn conductor_fields(kind: &str) -> &'static [FieldDef] {
         "conduction" => &CONDUCTION,
         "convection" => &CONVECTION,
         "radiation" => &RADIATION,
+        "heatPipe" => &HEAT_PIPE,
+        "thermoelectric" => &THERMOELECTRIC,
         _ => &[],
     }
 }

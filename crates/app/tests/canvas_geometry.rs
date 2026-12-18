@@ -402,7 +402,12 @@ fn filters_retarget_and_kind_choices_to_compatible_values() {
     );
     assert_eq!(
         compatible_conductor_kinds(&c, "s1", "a1"),
-        [ConductorKind::Conduction, ConductorKind::Radiation]
+        [
+            ConductorKind::Conduction,
+            ConductorKind::Radiation,
+            ConductorKind::HeatPipe,
+            ConductorKind::Thermoelectric
+        ]
     );
 }
 

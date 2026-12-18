@@ -226,6 +226,20 @@ fn conductor_parameter_rows(
             push(r, "Area", t.get("area"), Q::Area, prefs);
             push_plain(r, "View factor", t.get("viewFactor"), "");
         }
+        "heatPipe" => {
+            if let Some(Value::String(fluid)) = t.get("fluid") {
+                r.push(SummaryRow {
+                    label: "Fluid".into(),
+                    value: fluid.clone(),
+                });
+            }
+            push(r, "Diameter", t.get("outerDiameter"), Q::Length, prefs);
+            push_plain(r, "Pipes", t.get("count"), "");
+        }
+        "thermoelectric" => {
+            push_plain(r, "Current", t.get("current"), "A");
+            push_plain(r, "Modules", t.get("count"), "");
+        }
         _ => {}
     }
     rows
