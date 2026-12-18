@@ -87,14 +87,31 @@ fn glycol_coolant_loop_closes_mass_energy_and_momentum_balances() {
         "ṁΔh {}",
         mdot * dh_plate
     );
-    let dh_rad = node_h(&f, &res, "radOut") - node_h(&f, &res, "radIn");
-    // Closed loop: the radiator rejects what the plate takes in.  The
-    // segregated steady energy sweep stops once no node moves by more than
-    // fluid_tol = tol·1e7 = 0.01 J/kg per outer iteration; at its measured
-    // contraction (≈ 0.82 per outer) the remaining loop imbalance is
-    // < 0.1 J/kg · ṁ ≈ 0.05 W, so 1e-5 of Q.
+    // Pump: INCOMP's h = u + P/ρ carries the flow work, so the shaft power
+    // W = Q_v ΔP/η (η = 1, Q_v = ṁ/ρ at the suction state) raises h by
+    // W/ṁ = ΔP/ρ ≈ 24 J/kg (W ≈ 13 W).  Reference ρ from IncompFluid at the
+    // solved suction state; ΔP is the solved pressure rise, which equals
+    // the curve's rise at the momentum row's 1e-9 tolerance.  The same
+    // sweep bound as the radiator below (0.05 W) gives 4e-3 of W.
+    let suc = &res.nodes["suction"];
+    let rho_suc = f.density(suc.pressure, suc.temperature).unwrap();
+    let w_pump = mdot / rho_suc * (res.nodes["discharge"].pressure - suc.pressure);
+    let dh_pump = node_h(&f, &res, "discharge") - node_h(&f, &res, "suction");
+    assert!((10.0..20.0).contains(&w_pump), "W_pump {w_pump}");
     assert!(
-        (-mdot * dh_rad / q - 1.0).abs() < 1e-5,
+        (mdot * dh_pump / w_pump - 1.0).abs() < 4e-3,
+        "ṁΔh_pump {} vs W {w_pump}",
+        mdot * dh_pump
+    );
+
+    let dh_rad = node_h(&f, &res, "radOut") - node_h(&f, &res, "radIn");
+    // Closed loop: the radiator rejects what the plate and the pump put in.
+    // The segregated steady energy sweep stops once no node moves by more
+    // than fluid_tol = tol·1e7 = 0.01 J/kg per outer iteration; at its
+    // measured contraction (≈ 0.82 per outer) the remaining loop imbalance
+    // is < 0.1 J/kg · ṁ ≈ 0.05 W, so 1e-5 of Q.
+    assert!(
+        (-mdot * dh_rad / (q + w_pump) - 1.0).abs() < 1e-5,
         "Q_rad {}",
         -mdot * dh_rad
     );
@@ -113,12 +130,16 @@ fn glycol_coolant_loop_closes_mass_energy_and_momentum_balances() {
     assert!((q_cp / q - 1.0).abs() < 2e-3, "ṁcpΔT = {q_cp} W");
     // Radiator e-NTU (user-manual §4.3.15) with cp at the inlet temperature:
     // Q = ṁ cp ε (T_in − T_w), ε = 1 − exp(−UA/(ṁ cp)).  The same 2e-3 band
-    // (the solver's cp is evaluated at its own inlet state).
+    // (the solver's cp is evaluated at its own inlet state); the radiator
+    // rejects Q + W_pump.
     let t_rad_in = res.nodes["radIn"].temperature;
     let cp_in = f.cp(2e5, t_rad_in).unwrap();
     let eps = 1.0 - openflume_core::math::exp(-400.0 / (mdot * cp_in));
     let q_ntu = mdot * cp_in * eps * (t_rad_in - 290.0);
-    assert!((q_ntu / q - 1.0).abs() < 2e-3, "e-NTU Q = {q_ntu} W");
+    assert!(
+        (q_ntu / (q + w_pump) - 1.0).abs() < 2e-3,
+        "e-NTU Q = {q_ntu} W"
+    );
 
     // Momentum: supply-line ΔP against Darcy–Weisbach with the fit viscosity
     // at the upstream node.  Same friction law as the solver; the solver's

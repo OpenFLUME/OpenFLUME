@@ -6,23 +6,25 @@
 //!
 //! ```text
 //!   R_i = Σ_in ṁ (h_up + V²/2)  −  Σ_out ṁ (h_i + V²/2)  +  Q_i
-//!         + Σ_conv G_k (T_k − T_i)  +  Σ q_branch          [W]
+//!         + Σ_conv G_k (T_k − T_i)  +  Σ q_branch  +  Σ W_machine   [W]
 //! ```
 //!
 //! — the same terms, upwinding, kinetic-energy evaluation, conductor h map and
 //! branch-heat closure call as the energy update of the path that owns the
 //! node (coupled h-system row in `kernel.rs`, segregated real-fluid balance in
 //! `step/real_fluid_energy.rs`, legacy T balance in `step/legacy_energy.rs`).
-//! Pump work does not appear because no energy row carries it; turbine and
-//! compressor shaft work enters the outlet node's balance as in the row.  R_i is not
-//! normalised by an enthalpy: enthalpy
-//! offsets are arbitrary (the reference state of each EOS), so a relative
-//! closure built on |ṁ h| would be offset-dependent.  The scale is instead
+//! Turbine, compressor and pump shaft work enters the outlet node's balance
+//! as in the row (a pump's on a caloric fluid only its dissipated share,
+//! see `FluidModel::enthalpy_includes_flow_work`).  R_i is not normalised
+//! by an enthalpy: enthalpy offsets are arbitrary (the reference state of
+//! each EOS), so a relative closure built on |ṁ h| would be
+//! offset-dependent.  The scale is instead
 //! the network's energy THROUGHPUT, built only from offset-free magnitudes:
 //!
 //! ```text
 //!   S = max(1 W, Σ_i [ Σ_in ṁ |h_up − h_i| + |Q_i| + Σ_conv |G_k (T_k − T_i)|
-//!                      + Σ |q_branch| + Σ ṁ V²/2 (in and out) ])
+//!                      + Σ |q_branch| + Σ |W_machine|
+//!                      + Σ ṁ V²/2 (in and out) ])
 //! ```
 //!
 //! i.e. every enthalpy change a node imposes on the fluid it receives and
@@ -312,7 +314,7 @@ pub fn steady_energy_closure(
     };
 
     let exchangers = exchangers_at_state(ctx, state)?;
-    let machine_work = if ctx.turbomachines.is_empty() {
+    let machine_work = if ctx.turbomachines.is_empty() && ctx.pumps.is_empty() {
         Vec::new()
     } else {
         work_by_outlet(ctx, state)?

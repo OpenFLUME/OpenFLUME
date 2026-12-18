@@ -55,7 +55,9 @@ use super::law_memo::{LawMemo, lift};
 use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
-use super::turbomachinery::{MachineIn, ideal_gas, thermally_perfect, work_into_fluid};
+use super::turbomachinery::{
+    MachineIn, ideal_gas, pump_power_into_fluid, thermally_perfect, work_into_fluid,
+};
 use super::types::{
     ConductorKind, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
     area_or_nan,
@@ -1726,6 +1728,62 @@ impl NewtonKernel {
         Ok(out)
     }
 
+    /// Power each pump of [`SolverContext::pumps`] adds to the energy of
+    /// its fluid at the iterate \[W\], with the node it discharges into
+    /// (the to node for ṁ ≥ 0, the from node under reverse flow), in the
+    /// evaluation scalar (exact partials in ṁ and the P and h of the node the
+    /// flow leaves).  The density is that node's, as in the momentum row and
+    /// the shaft torque.  At ṁ = 0 the power is 0 on either side, so the
+    /// switch of nodes there is continuous in value, as the upwinding is.
+    fn pump_work<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        x: &[S],
+    ) -> SolverResult<Vec<(usize, S)>> {
+        let ctx = io.ctx;
+        let mut out = Vec::with_capacity(ctx.pumps.len());
+        for &j in &ctx.pumps {
+            let b = &ctx.branches[j];
+            let mdot = x[ctx.n_int + j];
+            let (up, down) = if mdot.value() >= 0.0 {
+                (b.from_idx, b.to_idx)
+            } else {
+                (b.to_idx, b.from_idx)
+            };
+            let p_up = self.pressure_at(io, up, x);
+            let rho = if self.use_ph[up] {
+                let h_up = self.node_h_from_x(io, up, x)?;
+                mode.ph(io, up, p_up, h_up)?.rho
+            } else {
+                mode.rho_pt(io, up, p_up, io.state.node_t[up])?
+            };
+            out.push((
+                down,
+                pump_power_into_fluid(b, &*ctx.node_fluid[up], mdot, rho)?,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Add the pump work delivered into internal node `i` (the node each
+    /// pump discharges into).
+    fn add_pump_work<S: DropScalar>(
+        &self,
+        io: &KernelIo<'_>,
+        i: usize,
+        work: &[(usize, S)],
+        mut h_sum: S,
+    ) -> S {
+        let node = io.ctx.internal_nodes[i];
+        for &(down, w) in work {
+            if down == node {
+                h_sum += w;
+            }
+        }
+        h_sum
+    }
+
     /// Add the turbomachine work delivered into internal node `i` (the
     /// outlet node of the machine, flow forward).
     #[allow(clippy::too_many_arguments)]
@@ -1924,6 +1982,11 @@ impl NewtonKernel {
         } else {
             self.turbomachine_work(io, mode, x)?
         };
+        let pump_w = if ctx.pumps.is_empty() {
+            Vec::new()
+        } else {
+            self.pump_work(io, mode, x)?
+        };
         for i in 0..n_int {
             let node = ctx.internal_nodes[i];
             let Some(energy_idx) = self.energy_col_h(node) else {
@@ -1988,6 +2051,9 @@ impl NewtonKernel {
             h_sum = self.add_exchanger_duty(io, i, &hx_q, h_sum, x);
             if !turbo_w.is_empty() {
                 h_sum = self.add_turbomachine_work(io, mode, i, energy_idx, &turbo_w, h_sum, sc);
+            }
+            if !pump_w.is_empty() {
+                h_sum = self.add_pump_work(io, i, &pump_w, h_sum);
             }
             let (q_conv, convects) = self.convection_heat_rate(io, mode, node, t_curr, x)?;
             has_energy_coupling |= convects;

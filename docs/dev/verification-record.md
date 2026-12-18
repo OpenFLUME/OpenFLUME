@@ -120,6 +120,30 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   8.8e-5, and the loop temperature moves 0.114 K. Every strict-bar steady
   solve in the core suite closes to 2.0e-6 or better, and no golden changes.
   Transient steps keep the 0.4.1 rule.
+- **Pump work in the energy balance** (issue #83). 0.4.1 to 0.5.1 gave a
+  pump its pressure rise and none of its shaft power, so real-fluid and
+  `incompCoolant` pump outlets were isenthalpic. 0.5.2 takes the shaft
+  power P = H/η for H = Q·ΔP_rise ≥ 0 and P = 0 for H < 0 (reverse flow
+  against the rise, forward flow beyond free delivery: the dissipation and
+  braking regions, whose torque a single-quadrant curve does not give; the
+  braking torque is not modeled). The fluid takes P at the node the flow
+  discharges into where the model's h carries the flow work, and the
+  dissipation P − H (H(1/η − 1), or |H| for H < 0) on the caloric analytic
+  liquids (`FluidModel::enthalpy_includes_flow_work`). Caloric pumps with
+  η = 1 are bit-identical while H ≥ 0. No golden and no validation report
+  moves. Four shipped examples move: `glycol-coolant-loop` (loop +0.030 to
+  +0.036 K, ṁ +1.1e-4 relative),
+  `coolant-distribution-unit-plate-heat-exchanger` (+0.020 to +0.036 K,
+  exchanger duty 20 000 → 20 084 W), `cold-gas-turbopump-startup` (water
+  discharge +0.93 K at η = 0.5; steady speed and flows unchanged; the
+  transient spin-up speed moves by up to 0.77 %, at 0.04 s, and ends
+  0.02 rpm lower, because at low speed the tank-driven flow runs the pump
+  beyond free delivery, where the shaft takes no torque instead of |H|/η of
+  drive) and `electric-pump-feed-speed-ramp` (at 3000 rpm the tank drives
+  the flow beyond free delivery; steady +5.3 mK, transient at most +1 mK,
+  hydraulics unchanged). Two hand-calculation tests take the pump work into
+  their reference: `incomp_coolant_network.rs` (radiator rejects Q + W) and
+  `examples.rs` (CDU duty = rack load + W).
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

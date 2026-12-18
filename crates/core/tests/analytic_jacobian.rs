@@ -49,6 +49,28 @@ const PATCH_TOL: f64 = 1e-9;
 
 /* ----------------------------- network builders ----------------------------- */
 
+/// Water: boundary → pipe → nIn → pump (η = 0.7) → nOut → orifice → boundary.
+/// The pump's shaft power enters the nOut energy row with exact partials in
+/// ṁ_pump and the (P, h) of nIn (its momentum row is FD-patched).
+fn build_pump_work() -> NetworkConfig {
+    cfg(json!({
+        "meta": { "name": "pump work probe", "version": 2 },
+        "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.01, "tolerance": 1e-6, "maxIterations": 100, "relaxation": 0.7 },
+        "fluid": { "model": "realFluid", "params": { "fluidName": "Water" } },
+        "nodes": [
+            { "id": "inlet", "type": "boundary", "x": 0, "y": 0, "pressure": 1.0e6, "temperature": 300 },
+            { "id": "nIn", "type": "internal", "x": 1, "y": 0, "pressure": 0.95e6, "temperature": 300, "volume": 1e-4 },
+            { "id": "nOut", "type": "internal", "x": 2, "y": 0, "pressure": 1.0e7, "temperature": 302, "volume": 1e-4 },
+            { "id": "outlet", "type": "boundary", "x": 3, "y": 0, "pressure": 1.0e6, "temperature": 300 }
+        ],
+        "branches": [
+            { "id": "feed", "from": "inlet", "to": "nIn", "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } },
+            { "id": "pump", "from": "nIn", "to": "nOut", "component": { "type": "pump", "curve": [[0.0, 1.05e7], [0.01, 0.95e7]], "efficiency": 0.7 } },
+            { "id": "inj", "from": "nOut", "to": "outlet", "component": { "type": "orifice", "area": 1.5e-5, "cd": 0.65 } }
+        ]
+    }))
+}
+
 /// LN₂ chilldown line, N = 4 segments of the full 60.96 m line, saturated-liquid
 /// inlet at 0.5169 MPa — the audit chilldown network with `endTime` = dt = 10.
 fn build_ln2_chilldown() -> NetworkConfig {
@@ -478,6 +500,45 @@ mod analytic_real_fluid_jacobian_vs_fd {
         state.mdots.fill(0.385); // realistic choked-mdot scale
         let probe = run_probe(&ctx, &state, 0.01);
         expect_jacobians_agree("N2O venturi (throat q=0.001)", &ctx, &probe);
+    }
+
+    /// Pump work on the outlet energy row: the analytic entries (∂W/∂ṁ =
+    /// (ΔP_rise + Q ΔP_rise′)/(ρη), and the ρ(P, h) partials of the inlet
+    /// node) agree with FD under the default tolerances.
+    #[test]
+    fn pump_work_on_the_outlet_energy_row() {
+        let config = build_pump_work();
+        let ctx = build_solver_context(&config).unwrap();
+        assert_eq!(ctx.pumps.len(), 1);
+        let mut state = create_initial_state(&ctx, &config).unwrap();
+        state.mdots.fill(1.3);
+        let probe = run_probe(&ctx, &state, 0.01);
+        let energy_out = ctx.n_int + ctx.n_branch + ctx.internal_index("nOut").unwrap();
+        // The term is present: without it the nOut energy row would not
+        // depend on the inlet pressure (advection carries h_nIn only); the
+        // work does, through ρ(P, h) of nIn.
+        let p_in = ctx.internal_index("nIn").unwrap();
+        assert!(probe.hybrid[energy_out][p_in] != 0.0);
+        assert!(probe.fd[energy_out][p_in] != 0.0);
+        expect_jacobians_agree("water pump work", &ctx, &probe);
+    }
+
+    /// Reverse flow through the pump (H < 0): the pump takes no shaft power
+    /// and the real fluid no work, so the nIn energy row (the node the flow
+    /// discharges into) has no entry in the pressure of nOut, the node it
+    /// leaves, on either side, and the rest agrees with FD.
+    #[test]
+    fn pump_work_under_reverse_flow_on_the_inlet_energy_row() {
+        let config = build_pump_work();
+        let ctx = build_solver_context(&config).unwrap();
+        let mut state = create_initial_state(&ctx, &config).unwrap();
+        state.mdots.fill(-1.3);
+        let probe = run_probe(&ctx, &state, 0.01);
+        let energy_in = ctx.n_int + ctx.n_branch + ctx.internal_index("nIn").unwrap();
+        let p_out = ctx.internal_index("nOut").unwrap();
+        assert_eq!(probe.hybrid[energy_in][p_out], 0.0);
+        assert_eq!(probe.fd[energy_in][p_out], 0.0);
+        expect_jacobians_agree("water pump work, reverse flow", &ctx, &probe);
     }
 
     #[test]
