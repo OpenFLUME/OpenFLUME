@@ -96,7 +96,7 @@ schema, `crates/core/src/schema/results.rs`), with accessors on top:
 
 | Result | Accessors |
 | --- | --- |
-| Both | `converged`, `aborted`, `warnings`; `nodes`, `branches`, `solid_nodes`, `conductors`, `junctions`, `final_registers`; `node(id)`, `branch(id)`; `assess()`, the post-solve findings (dominant losses, choking, imbalances) |
+| Both | `converged`, `aborted`, `warnings`; `nodes`, `branches`, `solid_nodes`, `conductors`, `junctions`, `interfaces`, `shafts`, `final_registers`; `node(id)`, `branch(id)`; `assess()`, the post-solve findings (dominant losses, choking, imbalances) |
 | Steady | `iterations`, `residual`; `nodes_frame()` and `branches_frame()` return pandas DataFrames |
 | Transient | `times` and `series(id, quantity)` return numpy arrays if numpy is installed; `stats` holds step statistics; `frame(kind="nodes")` returns a pandas DataFrame indexed by `time`, with `(id, quantity)` columns |
 
