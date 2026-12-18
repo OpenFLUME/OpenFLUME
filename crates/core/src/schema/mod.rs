@@ -7,6 +7,7 @@
 pub mod branches;
 pub mod fluids;
 pub mod ids;
+pub mod interfaces;
 pub mod junctions;
 pub mod logic;
 pub mod network;
@@ -20,7 +21,8 @@ mod visit;
 
 pub use branches::*;
 pub use fluids::*;
-pub use ids::{BranchId, ConductorId, NodeId};
+pub use ids::{BranchId, ConductorId, InterfaceId, NodeId};
+pub use interfaces::*;
 pub use junctions::*;
 pub use logic::*;
 pub use network::*;

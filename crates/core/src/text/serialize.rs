@@ -199,6 +199,30 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
             ),
         );
     }
+    push_empty_marker(
+        &mut lines,
+        "interfaces",
+        config.interfaces.as_ref().map(Vec::len),
+    );
+    for itf in config.interfaces.iter().flatten() {
+        let mut data = object(serde_json::to_value(itf).expect("interface serializes"));
+        let ty = str_of(&data, "type").to_string();
+        for key in ["id", "from", "to", "type"] {
+            data.shift_remove(key);
+        }
+        push_entity(
+            &mut lines,
+            &mut line_map,
+            format!("interface:{}", itf.id),
+            format!(
+                "interface {}: {} -> {} {ty} data: {}",
+                js_string(itf.id.as_str()),
+                js_string(itf.from.as_str()),
+                js_string(itf.to.as_str()),
+                js_stringify(&Value::Object(data))
+            ),
+        );
+    }
     push_empty_marker(&mut lines, "groups", config.groups.as_ref().map(Vec::len));
     for group in config.groups.iter().flatten() {
         let mut data = object(serde_json::to_value(group).expect("group serializes"));

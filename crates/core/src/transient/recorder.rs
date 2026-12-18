@@ -23,10 +23,12 @@ use crate::schema::{
     BranchId, ConductorId, HeatPipeSteadyResult, HeatPipeTransientResult, NodeId, ShaftHistory,
     ThermoelectricSteadyResult, ThermoelectricTransientResult,
 };
+use crate::schema::{InterfaceId, InterfaceTransientResult};
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
 use crate::solver::derived_properties::{
     BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
 };
+use crate::solver::interfaces::interface_report;
 use crate::solver::junction_summary::compute_junction_summaries;
 use crate::solver::thermal::{
     compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
@@ -167,6 +169,7 @@ pub struct Accumulators {
     pub conductors: IndexMap<ConductorId, ConductorTransientResult>,
     pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
     pub shafts: Option<IndexMap<String, ShaftHistory>>,
+    pub interfaces: IndexMap<InterfaceId, InterfaceTransientResult>,
 }
 
 /// Seed every accumulator array with the t = 0 state.
@@ -183,6 +186,9 @@ pub fn init_transient_results(
             temperature: vec![state.node_t[i]],
             density: vec![state.node_rho[i]],
             gas_volume: gas_volume(n, state.node_p[i]).map(|v| vec![v]),
+            volume: ctx.volume_laws[i]
+                .as_ref()
+                .map(|law| vec![law.volume_of_state(state, i)]),
             quality: Some(if ctx.is_real_fluid {
                 vec![state.quality(i).unwrap_or(f64::NAN)]
             } else {
@@ -261,6 +267,16 @@ pub fn init_transient_results(
         crate::solver::turbomachinery::record_shafts(ctx, state, 0.0, &mut h)?;
         Some(h)
     };
+    let mut interfaces = IndexMap::new();
+    for (itf, r) in ctx
+        .interfaces
+        .iter()
+        .zip(interface_report(ctx, state, None))
+    {
+        let mut h = InterfaceTransientResult::default();
+        h.push(&r);
+        interfaces.insert(itf.id.clone(), h);
+    }
     Ok(Accumulators {
         times: vec![0.0],
         nodes,
@@ -269,6 +285,7 @@ pub fn init_transient_results(
         conductors,
         junctions,
         shafts,
+        interfaces,
     })
 }
 
@@ -303,6 +320,9 @@ pub fn record_transient_step(
             && let Some(arr) = r.gas_volume.as_mut()
         {
             arr.push(vg);
+        }
+        if let (Some(law), Some(arr)) = (&ctx.volume_laws[i], r.volume.as_mut()) {
+            arr.push(law.volume_of_state(state, i));
         }
         if ctx.is_real_fluid {
             if let Some(q) = r.quality.as_mut() {
@@ -367,6 +387,15 @@ pub fn record_transient_step(
             thermoelectric_report(ctx, k, tf, tt, Some(t)),
         ) {
             push_thermoelectric(h, r);
+        }
+    }
+    for (itf, r) in ctx
+        .interfaces
+        .iter()
+        .zip(interface_report(ctx, state, prev))
+    {
+        if let Some(h) = acc.interfaces.get_mut(&itf.id) {
+            h.push(&r);
         }
     }
     if let Some(jr) = acc.junctions.as_mut() {
@@ -624,6 +653,7 @@ pub fn build_partial(
                     temperature: sl(&r.temperature, n),
                     density: sl(&r.density, n),
                     gas_volume: sl_opt(&r.gas_volume, n),
+                    volume: sl_opt(&r.volume, n),
                     quality: Some(r.quality.as_ref().map_or_else(Vec::new, |q| sl(q, n))),
                     phase: r.phase.as_ref().map(|v| sl_gen(v, n)),
                     mass_fractions: r
@@ -786,6 +816,12 @@ pub fn build_partial(
                         },
                     )
                 })
+                .collect()
+        }),
+        interfaces: (!acc.interfaces.is_empty()).then(|| {
+            acc.interfaces
+                .iter()
+                .map(|(id, h)| (id.clone(), h.truncated(n)))
                 .collect()
         }),
         aborted: aborted.then_some(true),

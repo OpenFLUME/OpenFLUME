@@ -63,8 +63,8 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../examples/cold-gas-turbopump-startup.fn"),
     ),
     (
-        "single-spool-gas-turbine-tmats-maps.fn",
-        include_str!("../../../examples/single-spool-gas-turbine-tmats-maps.fn"),
+        "single-spool-gas-turbine-nasa-t-mats-maps.fn",
+        include_str!("../../../examples/single-spool-gas-turbine-nasa-t-mats-maps.fn"),
     ),
     (
         "capillary-circuit-stop-plus-trigger-valve.fn",
@@ -93,6 +93,14 @@ const FILES: &[(&str, &str)] = &[
     (
         "phase-change-battery-buffer.fn",
         include_str!("../../../examples/phase-change-battery-buffer.fn"),
+    ),
+    (
+        "water-hammer-accumulator.fn",
+        include_str!("../../../examples/water-hammer-accumulator.fn"),
+    ),
+    (
+        "piston-tank-blowdown.fn",
+        include_str!("../../../examples/piston-tank-blowdown.fn"),
     ),
     (
         "water-water-counterflow-heat-exchanger.fn",

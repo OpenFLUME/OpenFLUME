@@ -10,6 +10,7 @@ use indexmap::IndexMap;
 use crate::fluids::{FluidModelExt, IdealGas};
 use crate::js_compat::js_max;
 use crate::solver::conductor_h::compute_conductor_h_map;
+use crate::solver::interfaces::InterfaceHistory;
 use crate::solver::kernel::KernelIo;
 use crate::solver::thermal::{ThermalOptions, solve_thermal_subsystem};
 use crate::solver::types::{SolverContext, SolverResult, StepState};
@@ -95,7 +96,35 @@ impl OuterLoop<'_> {
         for i in 0..n_int {
             state.node_p[ctx.internal_nodes[i]] = self.x[i];
         }
+        if !ctx.interfaces.is_empty() {
+            self.publish_interfaces(ctx, state);
+        }
         Ok(deltas)
+    }
+
+    /// Publish the interface displacements and end-of-step velocities (zero
+    /// on a stop).  Runs after the node pressures are published.
+    fn publish_interfaces(&self, ctx: &SolverContext, state: &mut StepState) {
+        let dof = &self.kernel.dof;
+        let history = |k: usize| match (self.cfg.dt, self.cfg.prev_state) {
+            (Some(dt), Some(prev)) => Some(InterfaceHistory {
+                dt,
+                x_prev: prev.iface_x[k],
+                v_prev: prev.iface_v[k],
+            }),
+            _ => None,
+        };
+        for (k, itf) in ctx.interfaces.iter().enumerate() {
+            let x = self.x[dof.position_col(k)];
+            let eval = itf.evaluate(
+                x,
+                state.node_p[itf.from_idx],
+                state.node_p[itf.to_idx],
+                history(k),
+            );
+            state.iface_x[k] = x;
+            state.iface_v[k] = itf.end_velocity(&eval);
+        }
     }
 
     /// Energy update of one internal node at the inner Newton's pressure

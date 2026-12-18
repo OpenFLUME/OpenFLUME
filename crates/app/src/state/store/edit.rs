@@ -305,8 +305,8 @@ impl Store {
         })
     }
 
-    /// Removing a node cascades to the branches, conductors (and reacting
-    /// junction) that touch it.
+    /// Removing a node cascades to the branches, conductors, interfaces (and
+    /// reacting junction) that touch it.
     pub fn remove_node(&mut self, id: &str) -> bool {
         if !self.config.nodes.iter().any(|n| n.id == id) {
             return false;
@@ -316,6 +316,9 @@ impl Store {
             c.branches.retain(|b| b.from != id && b.to != id);
             if let Some(conductors) = c.conductors.as_mut() {
                 conductors.retain(|k| k.from != id && k.to != id);
+            }
+            if let Some(interfaces) = c.interfaces.as_mut() {
+                interfaces.retain(|i| i.from != id && i.to != id);
             }
             if let Some(junctions) = c.junctions.as_mut() {
                 junctions.retain(|j| j.node != id);

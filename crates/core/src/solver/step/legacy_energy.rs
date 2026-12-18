@@ -22,6 +22,7 @@ use crate::js_compat::{js_max, js_min, js_pow};
 use indexmap::IndexMap;
 
 use crate::solver::conductor_h::{HMap, effective_h};
+use crate::solver::interfaces::positions_in;
 use crate::solver::types::{ConductorKind, SolverContext, SolverResult, StepState};
 
 /// Mixture-aware property access for the legacy energy update.  In a species
@@ -344,6 +345,7 @@ impl NodeBalance<'_> {
         for qb in self.branch_heats()? {
             rhs += qb;
         }
+        rhs -= self.boundary_work(dt, prev_state);
         let denom = coeff_storage + coeff_out + self.conv_coeff;
         if denom > MIN_BALANCE_DENOM {
             let u_k = props.internal_energy(state, node, p_curr, t_curr)?;
@@ -359,6 +361,15 @@ impl NodeBalance<'_> {
     /// gas-cushion node (settings: entrapped gas of polytropic exponent
     /// `poly`) holds liquid in the volume the gas does not occupy.
     fn node_masses(&self, prev_state: Option<&StepState>) -> (f64, f64) {
+        if let Some(law) = &self.ctx.volume_laws[self.node] {
+            let positions = positions_in(self.x, self.ctx.interfaces.len());
+            let v_curr = law.volume(self.p_curr, positions);
+            let m_curr = self.rho_curr * v_curr;
+            let m_prev = prev_state.map_or(m_curr, |p| {
+                p.node_rho[self.node] * law.volume_of_state(p, self.node)
+            });
+            return (m_curr, m_prev);
+        }
         let n = &self.ctx.nodes[self.node];
         let (node, p_curr, rho_curr) = (self.node, self.p_curr, self.rho_curr);
         let v_total = n.volume;
@@ -378,6 +389,22 @@ impl NodeBalance<'_> {
             m_prev = rho_prev * v;
         }
         (m_curr, m_prev)
+    }
+
+    /// Boundary work rate P·(V − V_prev)/dt \[W\] the fluid of a
+    /// variable-volume node does on its moving wall over the step; 0 for a
+    /// constant-volume node and for fluid models without flow work.
+    fn boundary_work(&self, dt: f64, prev_state: Option<&StepState>) -> f64 {
+        let (Some(law), Some(prev)) = (&self.ctx.volume_laws[self.node], prev_state) else {
+            return 0.0;
+        };
+        if !law.boundary_work {
+            return 0.0;
+        }
+        let positions = positions_in(self.x, self.ctx.interfaces.len());
+        let v_curr = law.volume(self.p_curr, positions);
+        let v_prev = law.volume_of_state(prev, self.node);
+        self.p_curr * (v_curr - v_prev) / dt
     }
 
     /// Steady: enthalpy balance inverted for T.  `None` when the balance is

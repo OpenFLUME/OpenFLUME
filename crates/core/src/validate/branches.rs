@@ -172,7 +172,7 @@ pub fn validate_branches(
     topology: &TopologyModel,
 ) -> BranchValidation {
     let mut errors: Vec<ValidationIssue> = Vec::new();
-    if config.branches.is_empty() {
+    if config.branches.is_empty() && config.interfaces.as_ref().is_none_or(Vec::is_empty) {
         errors.push(ValidationIssue::NoBranches);
     }
 

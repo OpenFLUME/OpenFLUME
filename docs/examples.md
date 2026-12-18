@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 23 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 27 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with twenty-three example models, in the toolbar's **Examples**
+OpenFLUME ships with twenty-seven example models, in the toolbar's **Examples**
 menu under the four groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -310,6 +310,40 @@ pulse and refreezes between pulses, its melt fraction cycling from 0.61 to
 Shows: a phase-change node buffering a duty cycle, and its melt fraction.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=phase-change-battery-buffer)
+
+### Water hammer accumulator
+
+_Transient · incompressible water · wall compliance · diaphragm interface · variants_
+
+A 50 m steel line (DN25) carries water at 1.0 m/s from a 20 bar supply to a
+valve that closes in 20 ms at t = 0.1 s. Each of the ten line nodes has a wall
+compliance from the bulk modulus of water and the elastic pipe wall, which
+sets the wave speed to 1430 m/s. A nitrogen-charged diaphragm accumulator
+sits at the valve inlet. The valve inlet peaks at 23.2 bar and the gas volume
+falls from 0.70 L to 0.62 L. The **No accumulator** variant removes the
+accumulator: the Joukowsky surge ρ·a·Δv = 14.3 bar lifts the valve inlet to
+34.2 bar.
+
+Shows: a surge transient with and without a gas-charged accumulator, and a
+diaphragm that trades volume between a liquid node and a gas node.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=water-hammer-accumulator)
+
+### Piston tank blowdown
+
+_Transient · ideal-gas pressurant · incompressible water · piston interface_
+
+Nitrogen at 30 bar fills a 1 L ullage behind a free piston (80 mm bore,
+0.3 kg, 20 N seal friction). The piston pushes 2 L of water through a run
+valve, a feed line and an injector, with no regulator. The run valve opens at
+0.2 s. The ullage expands adiabatically, so the delivered pressure falls from
+30 bar to 6.6 bar and the gas cools to 190 K. At 16.6 s the piston bottoms out
+on its stop with 50 mL of propellant left, and the flow stops.
+
+Shows: piston position and velocity as result channels, blowdown pressure
+against the swept volume, and a piston reaching its hard stop.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=piston-tank-blowdown)
 
 ## Benchmarks
 

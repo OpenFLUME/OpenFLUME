@@ -85,11 +85,11 @@
       "file": "cold-gas-turbopump-startup.fn"
     },
     {
-      "slug": "single-spool-gas-turbine-tmats-maps",
+      "slug": "single-spool-gas-turbine-nasa-t-mats-maps",
       "name": "Single-spool gas turbine (NASA T-MATS maps)",
       "group": "Applications",
       "mode": "steady",
-      "file": "single-spool-gas-turbine-tmats-maps.fn"
+      "file": "single-spool-gas-turbine-nasa-t-mats-maps.fn"
     },
     {
       "slug": "capillary-circuit-stop-plus-trigger-valve",
@@ -139,6 +139,20 @@
       "group": "Applications",
       "mode": "transient",
       "file": "phase-change-battery-buffer.fn"
+    },
+    {
+      "slug": "water-hammer-accumulator",
+      "name": "Water hammer accumulator",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "water-hammer-accumulator.fn"
+    },
+    {
+      "slug": "piston-tank-blowdown",
+      "name": "Piston tank blowdown",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "piston-tank-blowdown.fn"
     },
     {
       "slug": "water-water-counterflow-heat-exchanger",

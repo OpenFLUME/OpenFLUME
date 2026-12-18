@@ -452,7 +452,12 @@ fn edge_mid(
     group: Option<&str>,
 ) -> Option<Pos2> {
     let e = scene.edges.iter().find(|e| {
-        e.id == id && matches!(e.kind, super::scene::EdgeKind::Conductor(_)) == conductor
+        e.id == id
+            && matches!(
+                (&e.kind, conductor),
+                (super::scene::EdgeKind::Branch(_), false)
+                    | (super::scene::EdgeKind::Conductor(_), true)
+            )
     })?;
     let v = *st.view_for(group);
     Some(v.to_screen(rect.min, e.mid_point()))
@@ -1060,6 +1065,7 @@ fn selection_bounds(
         let kind = match e.kind {
             super::scene::EdgeKind::Branch(_) => crate::state::selection::EntityKind::Branch,
             super::scene::EdgeKind::Conductor(_) => crate::state::selection::EntityKind::Conductor,
+            super::scene::EdgeKind::Interface(_) => continue,
         };
         if store.selection().contains(kind, &e.id) {
             add(e.bounds());
@@ -1083,6 +1089,7 @@ fn selection_bounds(
                     super::scene::EdgeKind::Conductor(_) => {
                         crate::state::selection::EntityKind::Conductor
                     }
+                    super::scene::EdgeKind::Interface(_) => return false,
                 };
                 store.selection().contains(kind, &e.id)
             }),

@@ -1509,6 +1509,7 @@ pub fn split_pipe_branch(
         pressure_schedule: None,
         temperature_schedule: None,
         gas_cushion: None,
+        compliance: None,
         mass_fractions: None,
         fluid: None,
         fluid_front_inlet: None,

@@ -93,6 +93,8 @@ pub enum EdgeKind {
     Branch(&'static str),
     /// Conductor, with its kind ("conduction", …).
     Conductor(&'static str),
+    /// Moving-boundary interface, with its type ("piston", …).
+    Interface(&'static str),
 }
 
 /// One end of an edge: where it attaches and how big the body is.
@@ -153,6 +155,7 @@ impl SceneEdge {
         match self.kind {
             EdgeKind::Branch(_) => EdgeId::Branch(self.id.as_str().into()),
             EdgeKind::Conductor(_) => EdgeId::Conductor(self.id.as_str().into()),
+            EdgeKind::Interface(_) => EdgeId::Interface(self.id.as_str().into()),
         }
     }
 
@@ -559,6 +562,37 @@ impl Scene {
                 a,
                 b: c,
                 label: label_of(&k.label, k.id.as_str()),
+                bow: 0.0,
+                label_side: 1.0,
+            });
+        }
+        for itf in cfg.interfaces.iter().flatten() {
+            if !vis.fluid_branches {
+                break;
+            }
+            let (ga, gb) = (
+                group_of.get(itf.from.as_str()),
+                group_of.get(itf.to.as_str()),
+            );
+            let visible = match group_tab {
+                None => physical || !(ga.is_some() && ga == gb),
+                Some(t) => ga == Some(&t) || gb == Some(&t),
+            };
+            if !visible {
+                continue;
+            }
+            let (Some(a), Some(c)) = (anchor_for(itf.from.as_str()), anchor_for(itf.to.as_str()))
+            else {
+                continue;
+            };
+            edges.push(SceneEdge {
+                id: itf.id.to_string(),
+                kind: EdgeKind::Interface(itf.kind.as_str()),
+                from: itf.from.to_string(),
+                to: itf.to.to_string(),
+                a,
+                b: c,
+                label: label_of(&itf.label, itf.id.as_str()),
                 bow: 0.0,
                 label_side: 1.0,
             });

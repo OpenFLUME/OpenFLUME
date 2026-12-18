@@ -49,6 +49,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::conductor_h::{HMap, compute_conductor_h_map, effective_h};
 use super::dof_map::{DofKind, DofMap, EnergyKind};
+use super::interfaces::{InterfaceHistory, SEALED_MASS_TIME, VolumeLaw, positions_in};
 use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
@@ -763,6 +764,9 @@ impl NewtonKernel {
         self.upwind_face_pass(io, x, mode, sc)?;
         self.momentum_rows(io, x, mode, r, sc)?;
         self.energy_rows(io, x, mode, r, sc)?;
+        if !io.ctx.interfaces.is_empty() {
+            self.interface_rows(io, x, r);
+        }
         Ok(())
     }
 
@@ -797,7 +801,9 @@ impl NewtonKernel {
                 let m = x[n_int + j];
                 sum = if neg { sum - m } else { sum + m };
             }
-            if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
+            if let Some(law) = &ctx.volume_laws[node] {
+                r[i] = self.variable_volume_mass_row(io, mode, node, law, sum, x)?;
+            } else if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
                 let n = &ctx.nodes[node];
                 let v = n.volume;
                 let p_curr = x[i];
@@ -828,6 +834,88 @@ impl NewtonKernel {
             }
         }
         Ok(())
+    }
+
+    /// Density of internal node `node` at the iterate: ρ(P, h) on the
+    /// h-primary path, else ρ(P, T) at the frozen T.
+    fn node_density_at<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        p: S,
+        x: &[S],
+    ) -> SolverResult<S> {
+        if self.use_ph[node] {
+            let h = self.node_h_from_x(io, node, x)?;
+            Ok(mode.ph(io, node, p, h)?.rho)
+        } else {
+            mode.rho_pt(io, node, p, io.state.node_t[node])
+        }
+    }
+
+    /// Mass row of a variable-volume node (`solver::interfaces`): the net
+    /// inflow minus (ρV − ρ_prev·V_prev)/dt with V = V(P, x).  In a steady
+    /// solve a sealed chamber holds its initial mass instead of the (empty)
+    /// flow balance.
+    fn variable_volume_mass_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        law: &VolumeLaw,
+        sum: S,
+        x: &[S],
+    ) -> SolverResult<S> {
+        let ctx = io.ctx;
+        let p_curr = self.pressure_at(io, node, x);
+        let positions = positions_in(x, ctx.interfaces.len());
+        if let (true, Some(dt), Some(prev)) = (self.is_transient(io), self.dt, io.prev_state) {
+            let rho_curr = self.node_density_at(io, mode, node, p_curr, x)?;
+            let v_curr = law.volume(p_curr, positions);
+            let m_prev = prev.node_rho[node] * law.volume_of_state(prev, node);
+            return Ok(sum - (rho_curr * v_curr - m_prev) / dt);
+        }
+        match law.sealed_mass {
+            Some(m0) => {
+                let rho_curr = self.node_density_at(io, mode, node, p_curr, x)?;
+                let v_curr = law.volume(p_curr, positions);
+                Ok(sum - (rho_curr * v_curr - m0) / SEALED_MASS_TIME)
+            }
+            None => Ok(sum),
+        }
+    }
+
+    /// Interface rows (one per interface, opposite its displacement column):
+    /// the force balance of `SolverInterface::evaluate` \[Pa\].
+    fn interface_rows<S: DropScalar>(&self, io: &KernelIo<'_>, x: &[S], r: &mut [S]) {
+        let ctx = io.ctx;
+        let history = self.interface_history(io);
+        for (k, itf) in ctx.interfaces.iter().enumerate() {
+            let col = self.dof.position_col(k);
+            let p_from = self.pressure_at(io, itf.from_idx, x);
+            let p_to = self.pressure_at(io, itf.to_idx, x);
+            r[col] = itf.evaluate(x[col], p_from, p_to, history(k)).residual;
+        }
+    }
+
+    /// The previous-step kinematics of interface `k` (`None` in a steady
+    /// solve).
+    fn interface_history<'s>(
+        &self,
+        io: &KernelIo<'s>,
+    ) -> impl Fn(usize) -> Option<InterfaceHistory> + 's {
+        let step = match (self.is_transient(io), self.dt, io.prev_state) {
+            (true, Some(dt), Some(prev)) => Some((dt, prev)),
+            _ => None,
+        };
+        move |k| {
+            step.map(|(dt, prev)| InterfaceHistory {
+                dt,
+                x_prev: prev.iface_x[k],
+                v_prev: prev.iface_v[k],
+            })
+        }
     }
 
     /// Upwind momentum-flux face pass (momentumFlux with the upwind scheme):
@@ -1800,6 +1888,7 @@ impl NewtonKernel {
                 io,
                 mode,
                 i,
+                x,
                 EnergyBalance {
                     p_curr,
                     h_curr,
@@ -2059,6 +2148,7 @@ impl NewtonKernel {
         io: &KernelIo<'_>,
         mode: &mut M,
         i: usize,
+        x: &[S],
         e: EnergyBalance<S>,
     ) -> SolverResult<S> {
         let ctx = io.ctx;
@@ -2078,7 +2168,24 @@ impl NewtonKernel {
             has_energy_coupling,
         } = e;
         let r_energy;
-        if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
+        if let (true, Some(dt), Some(prev), Some(law)) =
+            (transient, dt, io.prev_state, &ctx.volume_laws[node])
+        {
+            // Variable volume: storage at V(P, x) and the boundary work
+            // P·(V − V_prev)/dt done by the fluid on the moving wall.
+            let positions = positions_in(x, ctx.interfaces.len());
+            let v = law.volume(p_curr, positions);
+            let v_prev = law.volume_of_state(prev, node);
+            let m_curr = rho_curr * v;
+            let m_prev = prev.node_rho[node] * v_prev;
+            let u_prev = self.u_prev(io, i)?;
+            let u_curr = mode.u_curr(io, node, p_curr, h_curr, rho_curr)?;
+            let mut sources = h_sum - sum_out * h_curr - ke_out + q + q_conv;
+            if law.boundary_work {
+                sources -= p_curr * (v - v_prev) / dt;
+            }
+            r_energy = sources - (m_curr * u_curr - m_prev * u_prev) / dt;
+        } else if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
             let v_total = n.volume;
             let mut v = v_total;
             let mut v_prev = v_total;
@@ -2235,6 +2342,9 @@ impl NewtonKernel {
             } else {
                 js_max(x[k].abs() * 1e-6, 1.0)
             };
+        } else if kind == DofKind::Position {
+            // Interface displacement: a micro-stroke step.
+            h = js_max(x[k].abs(), self.dof.stroke_of(k)) * 1e-7;
         } else {
             // mdot and legacy variables
             h = js_max(x[k].abs() * 1e-6, 1e-6);
@@ -2592,6 +2702,9 @@ pub fn probe_jacobians(
                 } else {
                     state.node_t[node]
                 };
+            }
+            for k in 0..dof.n_iface {
+                xv[dof.position_col(k)] = state.iface_x[k];
             }
             xv
         }

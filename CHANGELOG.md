@@ -18,6 +18,9 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 - Examples: CubeSat cold-gas thruster, student N₂O self-pressurizing feed and electric pump feed (speed ramp).
 - `heatPipe` conductor: a cylindrical capillary heat pipe (water, ammonia, methanol, ethanol or propane; screen, sintered or measured wick) whose heat rate is its wall, wick and vapor conductance capped at the smallest of the capillary, sonic, entrainment, boiling and viscous limits. Results name the governing limit and the margin left. Example: **Heat-pipe cold plate**.
 - `thermoelectric` conductor: a Peltier module from lumped Seebeck coefficient, resistance and conductance or from vendor ratings (Imax, Vmax, ΔTmax), with a formula-bindable current and a transient current schedule. Results report heat pumped and rejected, electrical power, voltage and COP. Example: **Thermoelectric detector cooler**.
+- Interfaces: a piston, bellows or diaphragm between two fluid nodes, which may hold different fluids. Its displacement and velocity are transient states with mass, spring, preload, damping, seal friction and hard stops; steady solves place it by force balance. Results report position, velocity, both chamber volumes, the pressure and stop forces and a bottomed-out flag.
+- Node `compliance` (m³/Pa): an elastic wall whose volume follows the node pressure. Variable-volume nodes store mass at their current volume and include the boundary work −P·dV/dt in the gas and real-fluid energy balance. Models without interfaces or compliance give the same results as before.
+- Examples: **Water hammer accumulator** and **Piston tank blowdown**.
 - Phase-change solid nodes: `phaseChange` (melting temperature, latent heat, melting range) solves a solid node in enthalpy form and reports its melt fraction. Solids without it give the same results as before. Example: **Phase-change battery buffer**.
 
 ## [0.5.1] - 2026-12-17

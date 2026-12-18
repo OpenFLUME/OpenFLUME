@@ -10,7 +10,7 @@ import openflume as of
 
 def test_examples_listed():
     names = of.examples()
-    assert len(names) == 25
+    assert len(names) == 27
     assert "Tank blowdown" in names
     assert "Sanity: orifice hand-calc" in names
 
@@ -92,6 +92,14 @@ def test_transient_blowdown_pressure_decays():
     frame = result.frame()
     assert frame["tank"]["pressure"].iloc[0] == pytest.approx(500_000)
     assert frame.index.name == "time"
+
+
+def test_piston_tank_interface_histories():
+    result = of.example("piston-tank-blowdown").solve()
+    assert result.converged
+    x = list(result.series("piston", "position"))
+    assert x[0] == 0.0 and x[-1] == pytest.approx(0.39)
+    assert result.interfaces["piston"]["bottomedOut"][-1] is True
 
 
 def test_mode_override():

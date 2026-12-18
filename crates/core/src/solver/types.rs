@@ -585,6 +585,12 @@ pub struct SolverContext {
     /// True when the network declares named fluids (the live named-model map
     /// backing `fluid_assignment`).
     pub has_named_fluids: bool,
+    /// Moving-boundary interfaces, in config order (their displacements are
+    /// the last unknowns of the Newton vector).
+    pub interfaces: Vec<super::interfaces::SolverInterface>,
+    /// Per node index: the volume law of a variable-volume node (wall
+    /// compliance or an interface); `None` keeps the constant `volume`.
+    pub volume_laws: Vec<Option<super::interfaces::VolumeLaw>>,
 }
 
 impl std::fmt::Debug for SolverContext {
@@ -708,6 +714,11 @@ pub struct StepState {
     /// Temperatures of every solid node (solid and ambient), `solid_nodes`
     /// order.
     pub solid_t: Vec<f64>,
+    /// Interface displacements \[m\], `interfaces` order (empty without
+    /// interfaces).
+    pub iface_x: Vec<f64>,
+    /// Interface velocities at the end of the step \[m/s\] (0 on a stop).
+    pub iface_v: Vec<f64>,
 }
 
 impl StepState {

@@ -87,7 +87,10 @@ numeric convection-correlation fields (`diameter`, `flowArea`, `axialPosition`,
 `inletLiquidReynolds`, `segmentLength`, `frontEnergyFactor`,
 `rewetHysteresisOffsetK`). Geometry derivation runs after coordinate
 formulas resolve. Schedules, controller values, material properties, enum
-keys and runtime expressions cannot be bound.
+keys and runtime expressions cannot be bound. Interface fields and node
+`compliance` are plain numbers and cannot be bound either. A bound `volume`
+resolves once, before the solve, so it cannot follow `t`; a node volume that
+varies in time comes from `compliance` and interfaces.
 
 Formulas may reference other bound fields; a dependency cycle is an error. Formula-bound fields cannot be sweep targets directly;
 sweep the referenced literal field instead.

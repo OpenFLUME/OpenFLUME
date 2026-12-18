@@ -321,13 +321,14 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Convection models       | Specified $h$ or expression, Dittus–Boelter, Miropolskii, Darr–Hartwig, TT-WF                                           |
 | Solid properties        | Constant, sourced material catalog, table, equation, time table                                                         |
 | Transient momentum      | Optional lumped fluid inertia; trapped-gas cushions                                                                     |
+| Moving boundaries       | Piston, bellows and diaphragm interfaces between two fluid nodes; compliant node walls (section 4.5.3)                  |
 | Species                 | Multi-species advective transport with Arrhenius chemistry (transient, ideal gas)                                       |
 | Combustion              | CEA-coupled reacting junctions (steady or transient, with `kineticEnergy`; LOX/RP-1 and LOX/CH₄)                        |
 | Control and logic       | Registers, declarative logic rules, stop rules, transient PID controllers                                               |
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save and load, local autosave, 23 shipped examples                                                           |
+| Persistence             | `.fn` text save and load, local autosave, 27 shipped examples                                                           |
 
 ### 1.6 Program structure
 
@@ -380,9 +381,22 @@ use it. Species-transport networks keep a segregated stagnation-enthalpy update,
 because composition is not a coupled unknown, and that path does not track
 choking fronts.
 
-**No acoustic waves.** Optional lumped fluid inertia $(L/A)\,d\dot m/dt$
-captures bulk surge, but there is no distributed wave equation or method of
-characteristics. Water hammer wave timing and reflection cannot be simulated.
+**No distributed acoustic waves.** Optional lumped fluid inertia
+$(L/A)\,d\dot m/dt$ captures bulk surge, but there is no distributed wave
+equation or method of characteristics. A line split into inertial segments
+whose nodes carry a wall `compliance` is a lumped ladder of masses and springs.
+It carries a pressure wave at the Korteweg speed and reproduces the Joukowsky
+surge of a fast valve closure (section 7.24), but it smears the wave front over
+several segments and adds dispersion that a method-of-characteristics code does
+not have.
+
+**Moving boundaries are rigid and adiabatic.** An interface (section 4.5.3)
+carries no heat and no mass between its two chambers, and its stops are
+inelastic. A node's formula-bound `volume` resolves once, before the solve, so a
+volume that varies in time comes only from `compliance` and interfaces. The
+boundary work $-P\,dV/dt$ enters the energy balance of ideal-gas and real-fluid
+nodes. The analytic liquid models set $h = u$, so their energy balance omits it;
+the work is $P\,\Delta V$, small against the stored $\rho c_p V T$ of a liquid.
 
 **Cavitation only at the venturi.** There is no cavitation-inception check on
 pumps, valves or low-pressure liquid nodes. The venturi closure puts the choked
@@ -698,6 +712,7 @@ The `.fn` format is a line-oriented projection of this same object (Appendix C).
 | `branches`         | yes      | Fluid branches, at least one                                    |
 | `solidNodes`       | no       | Solid lumped masses and ambient reservoirs                      |
 | `conductors`       | no       | Thermal links                                                   |
+| `interfaces`       | no       | Moving boundaries between two fluid nodes (section 3.14)        |
 | `species`          | no       | Species list and Arrhenius reactions (ideal gas, transient)     |
 | `junctions`        | no       | CEA-coupled reacting junctions (steady or transient)            |
 | `registers`        | no       | Named numeric state for logic and expressions                   |
@@ -736,6 +751,7 @@ the default applies. In a `.fn` file the key sits in the fluid line, for example
 | `pressureSchedule`    | `[[t,P],…]`             | s, Pa | no                           | Boundary only                                          |
 | `temperatureSchedule` | `[[t,T],…]`             | s, K  | no                           | Boundary only                                          |
 | `gasCushion`          | object                  | m³, — | no                           | Trapped gas; transient liquid networks only            |
+| `compliance`          | number                  | m³/Pa | no                           | Internal only; wall compliance $dV/dP$ (section 4.5.3) |
 | `massFractions`       | map                     | —     | no                           | Species composition                                    |
 | `fluidFrontInlet`     | number on [0,1]         | —     | no                           | Boundary only; cryogenic front inlet                   |
 | `initiallyWet`        | boolean                 | —     | no                           | Capillary networks: liquid present at $t=0$ (§4.3.19)  |
@@ -1206,6 +1222,50 @@ the split line is ready for a transient.
 Copied nodes keep the template's `group`, so a repeated unit inside a subnetwork
 stays in that subnetwork's tab.
 
+### 3.14 Interfaces
+
+An interface is a moving boundary between two fluid nodes: a piston, a bellows
+or a diaphragm. It moves volume from one node to the other and carries no mass,
+so its two nodes may hold different fluids, for example a nitrogen precharge
+and a water line. Its state is a displacement $x$ and a velocity $v$. Positive
+$x$ moves the boundary into the `to` node: the `from` node grows by $A\,x$ and
+the `to` node shrinks by $A\,x$. Each node's `volume` is its volume at
+`initialPosition`. Section 4.5.3 gives the equations.
+
+| Field                | Type                               | Unit  | Applies to       | Meaning                                                      |
+| -------------------- | ---------------------------------- | ----- | ---------------- | ------------------------------------------------------------ |
+| `id`                 | string                             | —     | all              | Unique among interfaces                                      |
+| `label`              | string                             | —     | all              | Display name                                                 |
+| `type`               | `piston` / `bellows` / `diaphragm` | —     | all              | Selects the force law                                        |
+| `from`, `to`         | string                             | —     | all              | Fluid nodes on the two sides; at least one internal          |
+| `area`               | number                             | m²    | all              | Effective area; positive                                     |
+| `mass`               | number                             | kg    | piston, bellows  | Moving mass; 0 or absent is massless                         |
+| `springRate`         | number                             | N/m   | piston, bellows  | Spring stiffness; required and positive for a bellows        |
+| `preload`            | number                             | N     | piston, bellows  | Spring force at `initialPosition`, acting toward −x          |
+| `damping`            | number                             | N·s/m | piston, bellows  | Viscous damping                                              |
+| `frictionForce`      | number                             | N     | piston           | Coulomb seal friction                                        |
+| `frictionVelocity`   | number                             | m/s   | piston           | Friction build-up velocity; default 10⁻³                     |
+| `pressureDifference` | number                             | Pa    | diaphragm        | Pressure the membrane holds, $P_\text{from} - P_\text{to}$   |
+| `initialPosition`    | number                             | m     | all              | $x$ at $t = 0$; default 0                                    |
+| `initialVelocity`    | number                             | m/s   | piston, bellows  | $v$ at $t = 0$; needs a positive `mass`                      |
+| `minPosition`        | number                             | m     | all              | Hard stop toward −x                                          |
+| `maxPosition`        | number                             | m     | all              | Hard stop toward +x                                          |
+| `x`, `y`             | number                             | px    | all              | Optional diagram position; never a solver input              |
+
+Validation requires `minPosition` < `maxPosition` with `initialPosition`
+between them, and a positive volume in every internal chamber at both stops. A
+field outside its type's column is rejected. Interfaces do not combine with a
+`gasCushion` on either node, with species transport, or with the TT-WF
+`fluidFront` model. A steady solve needs a `springRate` or a sealed chamber (an
+internal node with no branch) to fix the position.
+
+The interface fields are plain numbers and are not formula-bindable. In the
+`.fn` text an interface is one record line (Appendix C). The editor draws an
+interface as a dotted tie between its nodes with a mark across the middle; edit
+its fields in **Model text**. Results report `position`, `velocity`,
+`volumeFrom`, `volumeTo`, the pressure `force`, the `stopForce` and the
+`bottomedOut` flag, and the Results views list them under **Interfaces**.
+
 ## 4. Mathematical formulation
 
 ### 4.1 Governing equations
@@ -1221,6 +1281,10 @@ $$\sum_\text{in} \dot m - \sum_\text{out} \dot m + \frac{d}{dt}\left(\rho_i V_i\
 Boundary nodes carry no mass residual; they supply or absorb whatever flow the
 network demands. Without at least one boundary node, mass conservation leaves
 the pressure level undetermined.
+
+$V_i$ is constant unless the node has a wall `compliance` or an interface
+bounds it. Then $V_i = V_i(P_i, \mathbf{x})$ and the storage term is
+$(\rho_i V_i - \rho_i^\text{prev} V_i^\text{prev})/\Delta t$ (section 4.5.3).
 
 #### 4.1.2 Branch momentum
 
@@ -1302,6 +1366,14 @@ $\gamma T_\text{supply}$. For liquids $c_v = c_p$ and $dm/dt \approx 0$, so the
 result equals a $c_p$ formulation. For real fluids $h(P,T)$ and $u(P,T)$ come
 from the equation of state, so non-ideal cooling is captured: a nitrogen
 blowdown from 10 MPa drops more than 20 K.
+
+A node whose volume varies (section 4.5.3) does boundary work on its
+surroundings:
+
+$$\frac{d}{dt}(m u) = \sum_\text{in} \dot mh_\text{upwind} - \sum_\text{out} \dot mh_\text{node} + \dot Q_\text{in} - P\frac{dV}{dt}$$
+
+The term applies to ideal-gas and real-fluid nodes. The analytic liquid models
+set $h = u$, dropping $P/\rho$, and their balance drops $P\,dV/dt$ with it.
 
 By default both forms flux _static_ enthalpy (section 1.7); the optional
 stagnation-enthalpy form is described in section 4.1.4.
@@ -2322,12 +2394,85 @@ _Figure 4-1. Verification of the cushion formulation: quasi-static compression
 under constant inflow against the analytical polytropic law. From
 [`docs/validation/fluid-transient-report.md`](validation/fluid-transient-report.md)._
 
+#### 4.5.3 Variable-volume nodes and interfaces
+
+The volume of an internal node is a state when its wall is compliant or an
+interface bounds it:
+
+$$V_i = V_{i,0} + C_i\,(P_i - P_{i,0}) + \sum_k s_{ik} A_k\,(x_k - x_{k,0})$$
+
+$C_i$ is the node `compliance` [m³/Pa] and $P_{i,0}$ its initial pressure.
+$s_{ik} = +1$ when node $i$ is interface $k$'s `from` node and $-1$ when it is
+the `to` node, so the two chambers of an interface trade volume one for one and
+their total is conserved. For a liquid line of diameter $D$ and wall thickness
+$e$, $C = V\,(1/K + D/(E e))$ with bulk modulus $K$ and wall Young's modulus
+$E$, which gives the Korteweg wave speed $a = 1/\sqrt{\rho\,C/V}$ (Wylie and
+Streeter 1993, ch. 2). Mass storage and boundary work follow from $V_i$
+(sections 4.1.1 and 4.1.3).
+
+Each interface adds the unknown $x_k$ and a force balance. The net force in
+$+x$ is
+
+$$F = (P_\text{from} - P_\text{to} - \Delta P_d)\,A - F_0 - k\,(x - x_0) - c\,v - F_c\frac{v}{\sqrt{v^2 + v_s^2}}$$
+
+with `pressureDifference` $\Delta P_d$, `preload` $F_0$, `springRate` $k$,
+`damping` $c$, `frictionForce` $F_c$ and `frictionVelocity` $v_s$. The smooth
+friction law replaces $\operatorname{sign}(v)$ and carries 99.5 % of $F_c$ at
+$|v| = 10\,v_s$. A piston uses every term but $\Delta P_d$, a bellows drops the
+friction, and a diaphragm is massless with $F = (P_\text{from} - P_\text{to} -
+\Delta P_d)A$. Backward Euler gives $v = (x - x^\text{prev})/\Delta t$ and the
+row, in pascals,
+
+$$\phi = \frac{1}{A}\left[m\,\frac{v - v^\text{prev}}{\Delta t} - F\right] = 0$$
+
+A massless interface reduces to $F = 0$. In a steady solve $v = 0$ and the
+friction drops out.
+
+The hard stops make the row a complementarity problem: $\phi = 0$ with
+$x_\text{min} < x < x_\text{max}$, or $x$ on a stop with the stop pushing back.
+The solver writes it in the min–max form
+
+$$x - \operatorname{mid}\left(x_\text{min},\ x - \phi/K_s,\ x_\text{max}\right) = 0$$
+
+(Facchinei and Pang 2003, §1.5), which is piecewise smooth and solved by the
+same Newton iteration as the rest of the network. $K_s = p_\text{ref}/L_s +
+k/A + m/(A\,\Delta t^2) + c/(A\,\Delta t)$ scales the row to the stroke $L_s$,
+with $p_\text{ref}$ the largest of the two initial chamber pressures and 1 bar.
+The impact is inelastic: the velocity carried into the next step is zero. On a
+stop the reported `stopForce` is the contact force $\phi A$ in $+x$, and
+`bottomedOut` is set when $x$ is within $10^{-9} L_s$ of a stop with the stop
+pushing back.
+
+A steady solve fixes the position by the force balance. A chamber with no
+branch is sealed: its mass row holds its initial mass, $\rho V = m_0$, at its
+initial temperature, so a gas precharge compresses isothermally to the
+equilibrium. The Newton system appends one displacement column per interface
+after the node and branch columns (section 4.6.1); the Jacobian columns are
+analytic. Line search and the trust region project trial positions onto the
+stroke.
+
+**Checks.** `crates/core/tests/interfaces.rs` holds the closed-form checks:
+
+- A free piston of mass $m$ on a gas spring oscillates at
+  $\omega = \sqrt{\gamma P A^2/(V m)}$, from linearizing $PV^\gamma$ about the
+  equilibrium. The solved period matches within 0.2 %.
+- Over a cycle the kinetic energy, the gas internal energy and the work against
+  the ambient side sum to their initial value within $10^{-6}$ of the peak
+  kinetic energy.
+- Slow compression through a massless interface follows $P V^\gamma$ and
+  $T V^{\gamma-1}$ (adiabatic, within 5·10⁻⁴) or takes $P_1 V_1 \ln(V_1/V_2)$
+  of work (isothermal through a convection tie to an ambient, within 10⁻³).
+- A compliant node fed at a constant $\dot m$ rises at $\dot m/(\rho C)$.
+- The analytic Jacobian matches finite differences on an ideal-gas and a
+  real-fluid (HEOS) network.
+
 ### 4.6 Solution procedure
 
 #### 4.6.1 Steady state
 
 1. **Unknowns.** Pressure at every internal node and mass flow in every branch;
-   real-fluid networks add nodal enthalpy.
+   real-fluid networks add nodal enthalpy, and each interface adds its
+   displacement (section 4.5.3).
 2. **Residuals.** Mass conservation at each internal node and the momentum
    relation of each branch, in one coupled system.
 3. **Jacobian.** Hybrid by default. Where every code path has a dual-number
@@ -2750,7 +2895,7 @@ buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
 any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
-or whose element references dangle. **Examples** lists the twenty-three shipped
+or whose element references dangle. **Examples** lists the twenty-seven shipped
 models in four groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
@@ -4014,7 +4159,47 @@ Both packs lose heat to a fan-cooled air duct.
 pack B at 39.8 °C. The wax melts during each pulse and refreezes between
 pulses, with the melt fraction cycling from 0.61 to 0.87.
 
-### 7.24 Additional configurations
+### 7.24 Water hammer accumulator
+
+_Applications · transient · wall compliance · diaphragm interface · variants_
+
+**Problem.** A 50 m DN25 steel line (25 mm bore, 3.4 mm wall) carries water at
+1.0 m/s from a 20 bar supply to a valve that closes in 20 ms at $t$ = 0.1 s. A
+diaphragm accumulator with 0.7 L of nitrogen sits at the valve inlet. Find the
+pressure peak at the valve with and without the accumulator.
+
+**Model.** Ten inertial pipe segments of 5 m. Each line node has a wall
+compliance $C = V(1/K + D/(Ee))$ with $K$ = 2.2 GPa and $E$ = 200 GPa, which
+sets $a$ = 1430 m/s. The gas is an ideal-gas node joined to the valve-inlet node
+by a `diaphragm` interface of 0.01 m². The **No accumulator** variant removes
+the gas node and the interface with it.
+
+**Check.** Without the accumulator the valve inlet rises 14.5 bar above its
+19.7 bar operating pressure, to 34.2 bar, against the Joukowsky surge
+$\rho a \Delta v$ = 14.3 bar. With it the peak is 23.2 bar, and the gas volume
+falls from 0.70 L to 0.62 L. The example test holds the bare surge within 10 %
+of Joukowsky and the accumulator below half of it.
+
+### 7.25 Piston tank blowdown
+
+_Applications · transient · piston interface_
+
+**Problem.** A cold-flow piston tank: 1 L of nitrogen at 30 bar behind a free
+piston (80 mm bore, 0.3 kg, 20 N seal friction) pushes 2 L of water through a
+run valve, a 1 m feed line and an injector into a 1 bar catch tank. There is no
+regulator. Find the delivered pressure and the piston travel.
+
+**Model.** Two internal nodes, the ullage (nitrogen) and the propellant (water),
+joined by a `piston` interface with a 0.39 m stroke. The run valve opens from
+0.2 s to 0.3 s.
+
+**Check.** The ullage expands adiabatically: $P V^{1.4}$ and $T V^{0.4}$ stay at
+their initial values within 0.2 % up to the stop. The delivered pressure falls
+from 30 bar to 6.6 bar and the gas cools to 190 K. At 16.6 s the piston bottoms
+out with 50 mL of water left, the flow stops, and the stop carries the 2.8 kN
+pressure load.
+
+### 7.26 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
@@ -4324,6 +4509,8 @@ branchRec    ::= "branch " jsonString ": " jsonString " -> " jsonString
                  " " componentType " data: " jsonObject
 conductorRec ::= "conductor " jsonString ": " jsonString " -> " jsonString
                  " " conductorKind " data: " jsonObject
+interfaceRec ::= "interface " jsonString ": " jsonString " -> " jsonString
+                 " " interfaceType " data: " jsonObject
 ```
 
 One record per line, with LF newlines. Values are read and written as JSON and
@@ -4493,6 +4680,11 @@ the active one first. Runs are filed under the variant that produced them.
     thermal properties of solid/liquid phase change even-numbered n-alkanes:
     n-Hexadecane, n-octadecane and n-eicosane," _Applied Energy_, Vol. 143,
     2015, pp. 383–394. doi:10.1016/j.apenergy.2015.01.054.
+38. Facchinei, F., and Pang, J.-S., _Finite-Dimensional Variational
+    Inequalities and Complementarity Problems_, Springer, 2003.
+    doi:10.1007/b97543.
+39. Wylie, E. B., and Streeter, V. L., _Fluid Transients in Systems_,
+    Prentice Hall, 1993.
 
 ## Companion documentation
 

@@ -11,13 +11,14 @@ use crate::run::Solution;
 
 /// The entity tables of a result, in report order, with the singular used in
 /// CSV column names.
-pub const ENTITY_TABLES: [(&str, &str); 6] = [
+pub const ENTITY_TABLES: [(&str, &str); 7] = [
     ("nodes", "node"),
     ("branches", "branch"),
     ("solidNodes", "solid"),
     ("conductors", "conductor"),
     ("junctions", "junction"),
     ("shafts", "shaft"),
+    ("interfaces", "interface"),
 ];
 
 #[must_use]
@@ -367,6 +368,31 @@ pub fn to_summary(solution: &Solution) -> String {
                 fmt_g(last_or_scalar(s.get("speed"))),
                 fmt_g(last_or_scalar(s.get("lossTorque"))),
                 fmt_g(last_or_scalar(s.get("netTorque"))),
+            );
+        }
+    }
+    if let Some(Value::Object(interfaces)) = value.get("interfaces") {
+        let w = width("interfaces");
+        let _ = writeln!(
+            out,
+            "\n{:<w$}  {:>14}  {:>14}  on stop",
+            "interface", "x [m]", "v [m/s]"
+        );
+        for (id, i) in interfaces {
+            let stop = match i.get("bottomedOut") {
+                Some(Value::Array(a)) => a.last(),
+                other => other,
+            };
+            let _ = writeln!(
+                out,
+                "{id:<w$}  {:>14}  {:>14}  {}",
+                fmt_g(last_or_scalar(i.get("position"))),
+                fmt_g(last_or_scalar(i.get("velocity"))),
+                if stop.and_then(Value::as_bool).unwrap_or(false) {
+                    "yes"
+                } else {
+                    "no"
+                },
             );
         }
     }

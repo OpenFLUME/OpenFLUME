@@ -17,7 +17,7 @@ use std::collections::HashSet;
 
 use super::issue::{EntityKind, ValidationIssue, issue_messages};
 use crate::schema::NetworkConfig;
-use crate::schema::{BranchId, ConductorId, NodeId};
+use crate::schema::{BranchId, ConductorId, InterfaceId, NodeId};
 
 /// The reference and id problems as message strings.
 #[must_use]
@@ -85,6 +85,8 @@ pub fn validate_references_issues(config: &NetworkConfig) -> Vec<ValidationIssue
         }
     }
 
+    errors.extend(interface_reference_issues(config));
+
     let mut group_ids: HashSet<&str> = HashSet::new();
     for group in config.groups.iter().flatten() {
         if !group_ids.insert(&group.id) {
@@ -113,5 +115,31 @@ pub fn validate_references_issues(config: &NetworkConfig) -> Vec<ValidationIssue
         check_group("Note", &note.id, note.group.as_ref());
     }
 
+    errors
+}
+
+/// Interface ids unique among interfaces, and both endpoints fluid nodes.
+/// Shared with `validate::interfaces`, which runs it for the solver-facing
+/// validation.
+pub(crate) fn interface_reference_issues(config: &NetworkConfig) -> Vec<ValidationIssue> {
+    let mut errors = Vec::new();
+    let fluid_ids: HashSet<&NodeId> = config.nodes.iter().map(|n| &n.id).collect();
+    let mut interface_ids: HashSet<&InterfaceId> = HashSet::new();
+    for itf in config.interfaces.iter().flatten() {
+        if !interface_ids.insert(&itf.id) {
+            errors.push(ValidationIssue::DuplicateId {
+                entity: EntityKind::Interface,
+                id: itf.id.to_string(),
+            });
+        }
+        for end in [&itf.from, &itf.to] {
+            if !fluid_ids.contains(end) {
+                errors.push(ValidationIssue::InterfaceMissingNode {
+                    interface: itf.id.clone(),
+                    node: end.clone(),
+                });
+            }
+        }
+    }
     errors
 }

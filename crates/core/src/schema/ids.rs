@@ -151,6 +151,11 @@ string_id! {
     ConductorId
 }
 
+string_id! {
+    /// Id of a moving-boundary interface (`Interface::id`).
+    InterfaceId
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, HashMap};

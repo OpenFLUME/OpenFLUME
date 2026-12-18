@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use super::ids::{BranchId, ConductorId, NodeId};
+use super::ids::{BranchId, ConductorId, InterfaceId, NodeId};
 
 /// NaN-tolerant numeric deserialisation.
 ///
@@ -911,6 +911,79 @@ pub struct SteadyResult {
     /// network has shafts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shafts: Option<IndexMap<String, ShaftResult>>,
+    /// Moving-boundary interface states — present only when the network
+    /// has interfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interfaces: Option<IndexMap<InterfaceId, InterfaceSteadyResult>>,
+}
+
+/// The state of one moving-boundary interface.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceSteadyResult {
+    /// Displacement x \[m\] (positive into the `to` node).
+    pub position: f64,
+    /// Velocity dx/dt \[m/s\]; 0 in a steady solve and on a stop.
+    pub velocity: f64,
+    /// Volume of the `from` node \[m³\]; absent for a boundary node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_from: Option<f64>,
+    /// Volume of the `to` node \[m³\]; absent for a boundary node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_to: Option<f64>,
+    /// Pressure force (P_from − P_to)·A on the boundary \[N\].
+    pub force: f64,
+    /// Force the hard stop exerts on the boundary in +x \[N\]; 0 when free.
+    pub stop_force: f64,
+    /// The boundary rests on a hard stop.
+    pub bottomed_out: bool,
+}
+
+/// [`InterfaceSteadyResult`] per accepted step; a volume of a boundary node
+/// is NaN (`null` in JSON).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub position: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub velocity: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub volume_from: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub volume_to: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub force: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub stop_force: Vec<f64>,
+    pub bottomed_out: Vec<bool>,
+}
+
+impl InterfaceTransientResult {
+    /// Append one sample.
+    pub fn push(&mut self, r: &InterfaceSteadyResult) {
+        self.position.push(r.position);
+        self.velocity.push(r.velocity);
+        self.volume_from.push(r.volume_from.unwrap_or(f64::NAN));
+        self.volume_to.push(r.volume_to.unwrap_or(f64::NAN));
+        self.force.push(r.force);
+        self.stop_force.push(r.stop_force);
+        self.bottomed_out.push(r.bottomed_out);
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        Self {
+            position: cut(&self.position),
+            velocity: cut(&self.velocity),
+            volume_from: cut(&self.volume_from),
+            volume_to: cut(&self.volume_to),
+            force: cut(&self.force),
+            stop_force: cut(&self.stop_force),
+            bottomed_out: self.bottomed_out[..n.min(self.bottomed_out.len())].to_vec(),
+        }
+    }
 }
 
 /// The thermal state of one heat exchanger (`heatExchanger` branch).  "This"
@@ -1120,6 +1193,14 @@ pub struct TransientNodeResult {
         deserialize_with = "nan::opt_vec"
     )]
     pub gas_volume: Option<Vec<f64>>,
+    /// Fluid volume \[m³\] of a variable-volume node (wall compliance or an
+    /// interface).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub volume: Option<Vec<f64>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1308,6 +1389,10 @@ pub struct TransientResult {
     /// has shafts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shafts: Option<IndexMap<String, ShaftHistory>>,
+    /// Moving-boundary interface trajectories — present only when the
+    /// network has interfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interfaces: Option<IndexMap<InterfaceId, InterfaceTransientResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aborted: Option<bool>,
     /// User-logic termination flag (`logic_runtime`): present and true only

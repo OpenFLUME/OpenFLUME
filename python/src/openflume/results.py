@@ -85,6 +85,10 @@ class _Result(Mapping[str, Any]):
         return self.raw.get("junctions") or {}
 
     @property
+    def interfaces(self) -> dict[str, dict[str, Any]]:
+        return self.raw.get("interfaces") or {}
+
+    @property
     def warnings(self) -> list[str]:
         return list(self.raw.get("warnings") or [])
 
@@ -196,10 +200,10 @@ class TransientResult(_Result):
         """One history, e.g. ``series("tank", "pressure")`` or ``series("orifice", "mdot")``.
 
         ``kind`` (``"nodes"``, ``"branches"``, ``"solidNodes"``, ``"conductors"``,
-        ``"junctions"``) is only needed when ids collide across kinds.
+        ``"junctions"``, ``"interfaces"``) is only needed when ids collide across kinds.
         Returns a numpy array when numpy is installed, else a list.
         """
-        tables = [kind] if kind else ["nodes", "branches", "solidNodes", "conductors", "junctions"]
+        tables = [kind] if kind else ["nodes", "branches", "solidNodes", "conductors", "junctions", "interfaces"]
         for table in tables:
             group = self.raw.get(table) or {}
             if entity_id in group:

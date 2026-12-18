@@ -19,7 +19,10 @@ use std::fmt;
 
 use thiserror::Error;
 
-use crate::schema::{BranchId, ComponentKind, ConductorId, ConductorKind, FluidModelKind, NodeId};
+use crate::schema::{
+    BranchId, ComponentKind, ConductorId, ConductorKind, FluidModelKind, InterfaceId,
+    InterfaceKind, NodeId,
+};
 
 /// The kind of document entity an issue can be attributed to.  Each kind has
 /// a record line in the `.fn` text (`LineMap` key `"<line_key>:<id>"`).
@@ -31,6 +34,7 @@ pub enum EntityKind {
     Conductor,
     Group,
     Note,
+    Interface,
 }
 
 impl EntityKind {
@@ -43,6 +47,7 @@ impl EntityKind {
             EntityKind::Conductor => "conductor",
             EntityKind::Group => "group",
             EntityKind::Note => "note",
+            EntityKind::Interface => "interface",
         }
     }
 
@@ -371,6 +376,58 @@ pub enum ValidationIssue {
     #[error("Ambient node {node} cannot have a phaseChange")]
     PhaseChangeOnAmbient { node: NodeId },
 
+    // ---- interfaces and variable-volume nodes ----
+    #[error("Interface {interface} references missing node: {node}")]
+    InterfaceMissingNode {
+        interface: InterfaceId,
+        node: NodeId,
+    },
+    #[error("Interface {id} must connect two different fluid nodes")]
+    InterfaceSelfLoop { id: InterfaceId },
+    #[error("Interface {id} needs at least one internal node")]
+    InterfaceBothBoundary { id: InterfaceId },
+    #[error("Interface {id} {field} {rule}")]
+    InterfaceParam {
+        id: InterfaceId,
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error("Interface {id}: {field} does not apply to a {} interface", .kind.as_str())]
+    InterfaceFieldNotApplicable {
+        id: InterfaceId,
+        field: &'static str,
+        kind: InterfaceKind,
+    },
+    #[error("Interface {id} needs minPosition < maxPosition with initialPosition between them")]
+    InterfaceStroke { id: InterfaceId },
+    /// `got` is the value as JavaScript would print it.
+    #[error(
+        "Interface {id}: node {node} volume must stay positive over the stroke (got {got} m³ at a stop)"
+    )]
+    InterfaceChamberVolume {
+        id: InterfaceId,
+        node: NodeId,
+        got: String,
+    },
+    #[error("Interface {id}: internal node {node} must have a positive volume")]
+    InterfaceNodeVolume { id: InterfaceId, node: NodeId },
+    #[error("Interface {id}: node {node} has a gasCushion; model the gas as its own node instead")]
+    InterfaceGasCushion { id: InterfaceId, node: NodeId },
+    #[error(
+        "Interface {id}: a steady solve needs a springRate or a sealed internal chamber (a node with no branch) to fix the position"
+    )]
+    InterfaceSteadyUndetermined { id: InterfaceId },
+    #[error("Node {node} compliance must be a non-negative finite number")]
+    NodeComplianceValue { node: NodeId },
+    #[error("Node {node}: compliance is only supported on internal nodes")]
+    NodeComplianceBoundary { node: NodeId },
+    #[error("Node {node}: compliance and gasCushion cannot be combined")]
+    NodeComplianceGasCushion { node: NodeId },
+    #[error(
+        "Interfaces and wall compliance do not support species transport or the ttWf fluidFront model"
+    )]
+    VariableVolumeUnsupported,
+
     // ---- controllers ----
     #[error(
         "Controllers require settings.mode \"transient\" (steady solves do not support controllers)"
@@ -457,9 +514,9 @@ impl ValidationIssue {
 
     /// The document entity this issue is attributed to, with its id.
     ///
-    /// Only dangling references name their referencing entity here; every
-    /// other message is attributed to a field ([`field`](Self::field)) or to
-    /// no line at all.
+    /// Dangling references and the interface and compliance checks name
+    /// their entity here; every other message is attributed to a field
+    /// ([`field`](Self::field)) or to no line at all.
     pub fn subject(&self) -> Option<(EntityKind, &str)> {
         match self {
             ValidationIssue::BranchMissingNode { branch, .. } => {
@@ -476,6 +533,25 @@ impl ValidationIssue {
             }
             ValidationIssue::UnknownLibraryEntry { branch, .. } => {
                 Some((EntityKind::Branch, branch.as_str()))
+            }
+            ValidationIssue::InterfaceMissingNode { interface, .. } => {
+                Some((EntityKind::Interface, interface.as_str()))
+            }
+            ValidationIssue::InterfaceSelfLoop { id }
+            | ValidationIssue::InterfaceBothBoundary { id }
+            | ValidationIssue::InterfaceParam { id, .. }
+            | ValidationIssue::InterfaceFieldNotApplicable { id, .. }
+            | ValidationIssue::InterfaceStroke { id }
+            | ValidationIssue::InterfaceChamberVolume { id, .. }
+            | ValidationIssue::InterfaceNodeVolume { id, .. }
+            | ValidationIssue::InterfaceGasCushion { id, .. }
+            | ValidationIssue::InterfaceSteadyUndetermined { id } => {
+                Some((EntityKind::Interface, id.as_str()))
+            }
+            ValidationIssue::NodeComplianceValue { node }
+            | ValidationIssue::NodeComplianceBoundary { node }
+            | ValidationIssue::NodeComplianceGasCushion { node } => {
+                Some((EntityKind::Node, node.as_str()))
             }
             _ => None,
         }

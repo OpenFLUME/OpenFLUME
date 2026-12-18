@@ -5,7 +5,8 @@
 //! ```text
 //!   [0 .. nInt)                 internal-node pressures P [Pa]
 //!   [nInt .. nInt+nBranch)      branch mass flows ṁ [kg/s]
-//!   [nInt+nBranch .. nVar)      energy unknowns, packed
+//!   [nInt+nBranch .. nE)        energy unknowns, packed
+//!   [nE .. nVar)                interface displacements x [m]
 //! ```
 //!
 //! The energy block is *packed*: only the nodes that actually carry an energy
@@ -25,6 +26,9 @@ pub enum DofKind {
     Mdot,
     T,
     H,
+    /// An interface displacement \[m\]; its row is the interface force
+    /// balance \[Pa\].
+    Position,
 }
 
 /// Which energy unknown an internal node contributes to the coupled system.
@@ -42,6 +46,9 @@ pub struct DofMap {
     pub n_var: usize,
     pub n_int: usize,
     pub n_branch: usize,
+    /// Interface count: the last `n_iface` columns are their displacements.
+    pub n_iface: usize,
+    strokes: Vec<f64>,
     /// Internal nodes (node indices) carrying an energy column, in column
     /// order.
     pub energy_nodes: Vec<usize>,
@@ -64,6 +71,26 @@ impl DofMap {
             ctx.n_branch,
             energy_kind_of,
         )
+        .with_interfaces(ctx.interfaces.iter().map(|k| k.stroke()).collect())
+    }
+
+    /// Append one interface-displacement column per entry of `strokes` (the
+    /// stroke lengths \[m\], their column scales) after the energy block.
+    #[must_use]
+    pub fn with_interfaces(mut self, strokes: Vec<f64>) -> Self {
+        let n = strokes.len();
+        self.col_kind
+            .extend(std::iter::repeat_n(DofKind::Position, n));
+        self.n_iface = n;
+        self.n_var += n;
+        self.strokes = strokes;
+        self
+    }
+
+    /// Stroke length \[m\] of the interface in column `col`.
+    #[inline]
+    pub fn stroke_of(&self, col: usize) -> f64 {
+        self.strokes[col - (self.n_var - self.n_iface)]
     }
 
     /// The layout for `n_nodes` nodes of which `internal_nodes` (node
@@ -99,6 +126,8 @@ impl DofMap {
             n_var: n_int + n_branch + energy_nodes.len(),
             n_int,
             n_branch,
+            n_iface: 0,
+            strokes: Vec::new(),
             energy_nodes,
             pressure_col,
             energy_col,
@@ -145,6 +174,12 @@ impl DofMap {
     #[inline]
     pub fn energy_col_of(&self, node: usize) -> usize {
         self.energy_col[node].expect("energy node without an energy column (set by with_layout)")
+    }
+
+    /// Column of interface `k`'s displacement.
+    #[inline]
+    pub fn position_col(&self, k: usize) -> usize {
+        self.n_var - self.n_iface + k
     }
 
     #[inline]
