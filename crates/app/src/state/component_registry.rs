@@ -49,7 +49,7 @@ const fn def(
 
 /// In chooser order (common, then advanced, then custom, within the array's own
 /// order).
-pub const BRANCH_COMPONENTS: [BranchComponentDef; 19] = [
+pub const BRANCH_COMPONENTS: [BranchComponentDef; 21] = [
     def("pipe", "Pipe", Common),
     def("valve", "Valve", Common),
     def("orifice", "Orifice", Common),
@@ -67,6 +67,8 @@ pub const BRANCH_COMPONENTS: [BranchComponentDef; 19] = [
     def("dpTable", "Pressure drop table", Custom),
     def("rectChannel", "Rectangular channel", Common),
     def("capillaryChannel", "Capillary channel", Advanced),
+    def("injector", "Injector (two-phase)", Advanced),
+    def("nozzle", "Nozzle", Advanced),
     def("customResistance", "Custom resistance", Custom),
     def("userComponent", "Local component", Custom),
 ];
@@ -168,6 +170,17 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             throat_area: p(5e-6),
             cd: p(0.84),
             recovery_factor: Some(p(0.5)),
+        },
+        "injector" => B::Injector {
+            area: p(2e-6),
+            cd: p(0.7),
+            model: None,
+        },
+        "nozzle" => B::Nozzle {
+            throat_area: p(1e-5),
+            area_ratio: p(10.0),
+            discharge_coefficient: None,
+            thrust_efficiency: None,
         },
         "resistance" => B::Resistance {
             k: p(1.0),

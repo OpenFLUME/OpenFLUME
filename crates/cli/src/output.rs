@@ -92,13 +92,13 @@ pub fn to_csv(solution: &Solution) -> String {
                     let Value::Object(fields) = entity else {
                         continue;
                     };
-                    for (quantity, v) in fields {
+                    for (quantity, v) in flat_fields(fields) {
                         if is_scalar(v) {
                             let _ = writeln!(
                                 out,
                                 "{kind},{},{},{}",
                                 csv_field(id),
-                                csv_field(quantity),
+                                csv_field(&quantity),
                                 csv_cell(v)
                             );
                         }
@@ -136,7 +136,7 @@ pub fn to_csv(solution: &Solution) -> String {
                     let Value::Object(fields) = entity else {
                         continue;
                     };
-                    for (quantity, series) in fields {
+                    for (quantity, series) in flat_fields(fields) {
                         if let Value::Array(items) = series
                             && items.len() == times.len()
                             && items.iter().all(is_scalar)
@@ -157,6 +157,23 @@ pub fn to_csv(solution: &Solution) -> String {
                 }
                 out.push('\n');
             }
+        }
+    }
+    out
+}
+
+/// An entity's fields with the nested nozzle performance block spread out as
+/// `nozzle.<quantity>`.
+fn flat_fields(fields: &serde_json::Map<String, Value>) -> Vec<(String, &Value)> {
+    let mut out = Vec::new();
+    for (quantity, v) in fields {
+        match v {
+            Value::Object(inner) if quantity == "nozzle" => {
+                for (q, iv) in inner {
+                    out.push((format!("nozzle.{q}"), iv));
+                }
+            }
+            _ => out.push((quantity.clone(), v)),
         }
     }
     out
@@ -273,6 +290,33 @@ pub fn to_summary(solution: &Solution) -> String {
                 "{id:<w$}  {:>14}",
                 fmt_g(last_or_scalar(b.get("mdot")))
             );
+        }
+        let nozzles: Vec<_> = branches
+            .iter()
+            .filter_map(|(id, b)| Some((id, b.get("nozzle")?)))
+            .collect();
+        if !nozzles.is_empty() {
+            let _ = writeln!(
+                out,
+                "\n{:<w$}  {:>14}  {:>14}  {:>14}  {:>14}  {:>14}  regime",
+                "nozzle", "thrust [N]", "Isp [s]", "c* [m/s]", "exit Mach", "exit P [Pa]"
+            );
+            for (id, n) in nozzles {
+                let regime = match n.get("regime") {
+                    Some(Value::Array(a)) => a.last(),
+                    other => other,
+                };
+                let _ = writeln!(
+                    out,
+                    "{id:<w$}  {:>14}  {:>14}  {:>14}  {:>14}  {:>14}  {}",
+                    fmt_g(last_or_scalar(n.get("thrust"))),
+                    fmt_g(last_or_scalar(n.get("specificImpulse"))),
+                    fmt_g(last_or_scalar(n.get("characteristicVelocity"))),
+                    fmt_g(last_or_scalar(n.get("exitMach"))),
+                    fmt_g(last_or_scalar(n.get("exitPressure"))),
+                    regime.and_then(Value::as_str).unwrap_or("-"),
+                );
+            }
         }
     }
     out

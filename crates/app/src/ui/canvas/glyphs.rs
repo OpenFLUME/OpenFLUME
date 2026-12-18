@@ -312,6 +312,30 @@ fn draw_symbol(
                 painter.line_segment([pt(0.35, 0.5), pt(1.0, 0.9)], stroke);
             }
         }
+        "injector" => {
+            for x in [-0.6, -0.1] {
+                painter.line_segment([pt(x, -0.9), pt(x, -0.2)], theme::stroke(w * 1.4, color));
+                painter.line_segment([pt(x, 0.2), pt(x, 0.9)], theme::stroke(w * 1.4, color));
+            }
+            for (x, y) in [(0.4, 0.0), (0.75, -0.35), (0.75, 0.35), (1.0, 0.0)] {
+                painter.circle_filled(pt(x, y), s * 0.1, color);
+            }
+        }
+        "nozzle" => {
+            poly(
+                vec![
+                    pt(-1.0, -0.8),
+                    pt(-0.2, -0.25),
+                    pt(-0.2, 0.25),
+                    pt(-1.0, 0.8),
+                ],
+                fill,
+            );
+            poly(
+                vec![pt(-0.2, -0.25), pt(1.0, -1.0), pt(1.0, 1.0), pt(-0.2, 0.25)],
+                fill,
+            );
+        }
         "flowSource" => {
             painter.circle_filled(c, s * 1.05, fill);
             painter.circle_stroke(c, s * 1.05, stroke);

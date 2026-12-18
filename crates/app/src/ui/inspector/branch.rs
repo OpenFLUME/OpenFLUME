@@ -2,7 +2,8 @@
 
 use egui::{Id, RichText, Ui};
 use openflume_core::schema::{
-    BoilingModel, BranchComponent, ChannelEnd, Extrapolate, Param, ResistanceK, StopValve,
+    BoilingModel, BranchComponent, ChannelEnd, Extrapolate, InjectorModel, Param, ResistanceK,
+    StopValve,
 };
 use serde_json::{Value, json};
 
@@ -230,6 +231,23 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 &opts,
             ) {
                 set_json(store, id, "boilingModel", m.map(|_| json!("miropolskii")));
+            }
+        }
+        BranchComponent::Injector { model, .. } => {
+            let opts = [
+                (None, "Dyer NHNE (default)"),
+                (Some(InjectorModel::Dyer), "Dyer NHNE"),
+                (Some(InjectorModel::Spi), "Single-phase incompressible"),
+                (Some(InjectorModel::Hem), "Homogeneous equilibrium"),
+            ];
+            if let Some(m) = select(
+                ui,
+                Id::unique((&salt, "injector-model")),
+                "Flow model",
+                model,
+                &opts,
+            ) {
+                set_json(store, id, "model", m.map(|m| json!(m.as_str())));
             }
         }
         BranchComponent::Valve {

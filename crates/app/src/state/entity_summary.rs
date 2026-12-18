@@ -119,6 +119,15 @@ fn branch_parameter_rows(
             push(r, "Throat area", c.get("throatArea"), Q::Area, prefs);
             push_plain(r, "Cd", c.get("cd"), "");
         }
+        "injector" => {
+            push(r, "Area", c.get("area"), Q::Area, prefs);
+            push_plain(r, "Cd", c.get("cd"), "");
+            push_plain(r, "Model", c.get("model"), "");
+        }
+        "nozzle" => {
+            push(r, "Throat area", c.get("throatArea"), Q::Area, prefs);
+            push_plain(r, "Area ratio", c.get("areaRatio"), "");
+        }
         "valve" => {
             push(r, "Area", c.get("area"), Q::Area, prefs);
             push_plain(r, "Cd", c.get("cd"), "");

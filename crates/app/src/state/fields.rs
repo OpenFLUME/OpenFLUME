@@ -111,6 +111,13 @@ static CAV_VENTURI: [FieldDef; 3] = [
     f("cd", "Discharge coeff", DIMLESS, 0.01),
     opt(f("recoveryFactor", "Recovery factor", DIMLESS, 0.01)),
 ];
+static INJECTOR: [FieldDef; 2] = [f("area", "Area", AREA, 1e-6), f("cd", "Cd", DIMLESS, 0.01)];
+static NOZZLE: [FieldDef; 4] = [
+    f("throatArea", "Throat area", AREA, 1e-6),
+    f("areaRatio", "Area ratio", DIMLESS, 0.5),
+    opt(f("dischargeCoefficient", "Discharge coeff", DIMLESS, 0.01)),
+    opt(f("thrustEfficiency", "Thrust efficiency", DIMLESS, 0.01)),
+];
 static RESISTANCE: [FieldDef; 2] = [
     f("k", "K factor", DIMLESS, 0.1),
     f("area", "Area", AREA, 1e-4),
@@ -227,6 +234,8 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
         "valve" => &VALVE,
         "orifice" => &ORIFICE,
         "cavitatingVenturi" => &CAV_VENTURI,
+        "injector" => &INJECTOR,
+        "nozzle" => &NOZZLE,
         "resistance" => &RESISTANCE,
         "checkValve" => &CHECK_VALVE,
         "dynamicCheckValve" => &DYNAMIC_CHECK,

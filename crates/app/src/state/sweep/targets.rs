@@ -144,6 +144,13 @@ const CAV_VENTURI: &Table = &[
     ("cd", DIMLESS.positive()),
     ("recoveryFactor", DIMLESS),
 ];
+const INJECTOR: &Table = &[("area", AREA.positive()), ("cd", DIMLESS.positive())];
+const NOZZLE: &Table = &[
+    ("throatArea", AREA.positive()),
+    ("areaRatio", DIMLESS.positive()),
+    ("dischargeCoefficient", DIMLESS.positive()),
+    ("thrustEfficiency", DIMLESS.positive()),
+];
 const RESISTANCE: &Table = &[("k", DIMLESS.nonneg()), ("area", AREA.positive())];
 const VALVE: &Table = &[
     ("area", AREA.positive()),
@@ -238,6 +245,8 @@ fn component_fields(type_name: &str) -> Option<&'static Table> {
         "pipe" => PIPE,
         "orifice" => ORIFICE,
         "cavitatingVenturi" => CAV_VENTURI,
+        "injector" => INJECTOR,
+        "nozzle" => NOZZLE,
         "resistance" => RESISTANCE,
         "valve" => VALVE,
         "checkValve" => CHECK_VALVE,
