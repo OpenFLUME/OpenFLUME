@@ -57,6 +57,27 @@
       "file": "lox-rp-1-thruster-transient-startup.fn"
     },
     {
+      "slug": "cubesat-cold-gas-thruster",
+      "name": "CubeSat cold-gas thruster",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "cubesat-cold-gas-thruster.fn"
+    },
+    {
+      "slug": "student-n2o-self-pressurizing-feed",
+      "name": "Student N2O self-pressurizing feed",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "student-n2o-self-pressurizing-feed.fn"
+    },
+    {
+      "slug": "electric-pump-feed-speed-ramp",
+      "name": "Electric pump feed (speed ramp)",
+      "group": "Applications",
+      "mode": "transient",
+      "file": "electric-pump-feed-speed-ramp.fn"
+    },
+    {
       "slug": "capillary-circuit-stop-plus-trigger-valve",
       "name": "Capillary circuit (stop + trigger valve)",
       "group": "Applications",

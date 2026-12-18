@@ -45,6 +45,18 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../../examples/lox-rp-1-thruster-transient-startup.fn"),
     ),
     (
+        "cubesat-cold-gas-thruster.fn",
+        include_str!("../../../../examples/cubesat-cold-gas-thruster.fn"),
+    ),
+    (
+        "student-n2o-self-pressurizing-feed.fn",
+        include_str!("../../../../examples/student-n2o-self-pressurizing-feed.fn"),
+    ),
+    (
+        "electric-pump-feed-speed-ramp.fn",
+        include_str!("../../../../examples/electric-pump-feed-speed-ramp.fn"),
+    ),
+    (
         "capillary-circuit-stop-plus-trigger-valve.fn",
         include_str!("../../../../examples/capillary-circuit-stop-plus-trigger-valve.fn"),
     ),
