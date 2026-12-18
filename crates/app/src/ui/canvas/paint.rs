@@ -24,6 +24,7 @@ pub enum Hit {
     Note(String),
     Branch(String),
     Conductor(String),
+    Interface(String),
 }
 
 impl Hit {
@@ -34,7 +35,8 @@ impl Hit {
             | Hit::Group(i)
             | Hit::Note(i)
             | Hit::Branch(i)
-            | Hit::Conductor(i) => i,
+            | Hit::Conductor(i)
+            | Hit::Interface(i) => i,
         }
     }
 }
@@ -662,7 +664,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
         let opacity = scene.edge_opacity(e);
         let faded = faded_painter(painter, opacity);
         let painter = &faded;
-        let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) if h == &e.id);
+        let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) | (EdgeKind::Interface(_), Some(Hit::Interface(h))) if h == &e.id);
         match &e.kind {
             EdgeKind::Branch(component) => {
                 let selected = c.selected(EntityKind::Branch, &e.id);
@@ -743,16 +745,34 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
                 }
             }
             EdgeKind::Interface(kind) => {
+                let selected = c.selected(EntityKind::Interface, &e.id);
                 let tint = c.tint(ChannelEntity::Interface, &e.id);
-                draw_interface(painter, path, kind, zoom, tint);
-                if c.show_labels && tier >= ZoomTier::Full {
+                draw_interface(painter, path, kind, zoom, selected, hovered, tint);
+                let forced = selected || hovered;
+                if c.show_labels && (tier >= ZoomTier::Full || forced) {
                     let beside = (7.0 * zoom + 4.0).max(8.0);
                     let (at, align) = edge_label_anchor(mid, n, 18.0, beside);
                     push(
                         LabelOwner::Edge(ei),
                         false,
-                        false,
+                        forced,
                         7,
+                        at,
+                        align,
+                        None,
+                        if selected {
+                            theme::SELECT
+                        } else {
+                            theme::TEXT_3
+                        },
+                        opacity,
+                    );
+                    let (at, align) = edge_label_anchor(mid, n, 30.0, beside);
+                    push(
+                        LabelOwner::Edge(ei),
+                        true,
+                        forced,
+                        8,
                         at,
                         align,
                         None,

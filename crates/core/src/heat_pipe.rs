@@ -17,7 +17,9 @@
 //!
 //! The heat rate is min(G·ΔT, Q_max), with Q_max the smallest of five
 //! limits evaluated at the vapor temperature T_v (taken as the mean of the
-//! two endpoint temperatures):
+//! two endpoint temperatures).  A C¹ quadratic blend rounds the corner of
+//! the min over |G·ΔT − Q_max| < 0.01·Q_max ([`LIMIT_BLEND`]).  The limits
+//! are:
 //!
 //! - capillary (Chi 1976, Heat Pipe Theory and Practice, ch. 2):
 //!   2σ/r_eff ≥ ΔP_l + ΔP_v + ρ_l g L_t sin ψ + ρ_l g d_v cos ψ, with
@@ -46,9 +48,23 @@ use std::sync::{Arc, OnceLock};
 
 use openflume_heos::{HeosError, HeosState, InputPair};
 
+use crate::js_compat::js_min;
 use crate::math;
 use crate::scalar::Scalar;
 use crate::schema::{HeatPipeFluid, HeatPipeSpec, HeatPipeWick, OptParamExt};
+use crate::smooth::smooth_min;
+
+/// Half-width of the blend between the conductance and the limit, as a
+/// fraction of Q_max.  The corner of min(G·ΔT, Q_max) is replaced by the
+/// C¹ quadratic [`smooth_min`] over |G·ΔT − Q_max| < w, w = 0.01·Q_max.
+/// The thermal Newton then sees a continuous Jacobian at the switch and
+/// does not cycle between the two branches.  The heat rate equals
+/// min(G·ΔT, Q_max) outside the band and is at most w/4 = 0.25 % of Q_max
+/// below it inside.  The width scales with Q_max and has no floor: when
+/// Q_max = 0 (a reversed pipe against gravity has no capillary head) the
+/// band is empty, so G·ΔT = 0 at ΔT = 0 is never inside it and the pipe
+/// carries no heat at zero temperature difference.
+pub const LIMIT_BLEND: f64 = 0.01;
 
 /// Standard gravity \[m/s²\] for the hydrostatic heads of the capillary limit.
 pub const STANDARD_GRAVITY: f64 = 9.80665;
@@ -374,7 +390,8 @@ impl<S: Copy> HeatPipeLimits<S> {
 /// One evaluation of a heat pipe.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HeatPipeEval<S> {
-    /// Heat rate from → to \[W\].
+    /// Heat rate from → to \[W\]: ± the [`smooth_min`] of the demand and
+    /// the governing limit (see [`LIMIT_BLEND`]).
     pub q: S,
     /// Conductance of the resistance network \[W/K\].
     pub conductance: S,
@@ -389,20 +406,21 @@ pub struct HeatPipeEval<S> {
 }
 
 impl<S: Scalar> HeatPipeEval<S> {
-    /// 1 − |Q| / Q_max: the unused fraction of the governing limit, 0 when
-    /// the limit caps the heat rate, NaN when the limit is 0.
+    /// 1 − min(G·|ΔT|, Q_max) / Q_max: the unused fraction of the governing
+    /// limit, 0 when the limit caps the heat rate, NaN when the limit is 0.
+    /// It uses the unblended minimum, so it reads 0 exactly on the limit.
     pub fn margin(&self) -> f64 {
         let lim = self.q_limit.value();
         if lim > 0.0 {
-            1.0 - self.q.value().abs() / lim
+            1.0 - js_min(self.demand.value(), lim) / lim
         } else {
             f64::NAN
         }
     }
 
-    /// True when the governing limit caps the heat rate.
+    /// True when the demand reaches the governing limit, G·|ΔT| ≥ Q_max.
     pub fn at_limit(&self) -> bool {
-        self.demand.value() > self.q_limit.value()
+        self.demand.value() >= self.q_limit.value()
     }
 }
 
@@ -560,11 +578,10 @@ impl HeatPipeModel {
             }
         }
         let q_limit = limits.get(governing);
-        let q_mag = if demand.value() <= q_limit.value() {
-            demand
-        } else {
-            q_limit
-        };
+        // Both are ≥ 0, so the band needs Q_max > 0 and G·ΔT > 0.99·Q_max:
+        // at ΔT = 0 the heat rate is exactly 0 from either side, and the
+        // sign flip keeps q odd through the reversal.
+        let q_mag = smooth_min(demand, q_limit, q_limit * LIMIT_BLEND);
         HeatPipeEval {
             q: if forward { q_mag } else { -q_mag },
             conductance,

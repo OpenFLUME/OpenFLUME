@@ -1,6 +1,8 @@
 use std::any::Any;
 
 use super::{BranchComponent, ComponentResult, DropContext};
+use crate::dual::Dual;
+use crate::scalar::Scalar;
 use crate::schema::Pair;
 
 /// Pump: pressure rise vs volumetric flow.  Negative pressure drop (i.e., a
@@ -15,6 +17,24 @@ use crate::schema::Pair;
 ///
 /// At N = 0 the rise is 0, the limit of the scaled curve.  A pump without a
 /// rated speed evaluates the curve directly, with no scaling arithmetic.
+///
+/// # Locked rotor
+///
+/// A stopped impeller is a fixed flow resistance: at N = 0 the four-quadrant
+/// characteristic of a pump is a square law in the flow through the origin,
+/// the same for forward and reverse flow in form (the complete
+/// characteristics of Stepanoff, *Centrifugal and Axial Flow Pumps*, 2nd
+/// ed., Wiley 1957, and Brennen, *Hydrodynamics of Pumps*, Oxford 1994).  With a locked-rotor
+/// coefficient K_lr on reference area A the drop is
+///
+/// `ΔP_lr = K_lr ṁ|ṁ| / (2ρA²)`,
+///
+/// and below the blend speed ratio r_b = [`LOCKED_ROTOR_BLEND`] the pump
+/// drop is `(1 − w) ΔP_lr − w ΔP_rise(Q, N)` with the cubic smoothstep
+/// `w = 3s² − 2s³`, s = (N/N₀)/r_b.  Value and first derivatives are
+/// continuous in ṁ and in N, at N = 0 the drop is ΔP_lr exactly, and at and
+/// above r_b it is the affinity-scaled curve with the arithmetic of a pump
+/// without the locked-rotor fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pump {
     pub curve: Vec<Pair>,
@@ -26,6 +46,23 @@ pub struct Pump {
     pub speed_override: Option<f64>,
     /// Hydraulic over shaft power, for the shaft torque; `None` is 1.
     pub efficiency: Option<f64>,
+    /// Locked-rotor resistance at low speed.
+    pub locked_rotor: Option<LockedRotor>,
+}
+
+/// Speed ratio N/N₀ below which a pump with a locked-rotor coefficient
+/// blends from its affinity-scaled curve to the locked-rotor resistance.  A
+/// numerical blending width, not a pump property: at r_b the scaled rise is
+/// 1 % of the rated rise.
+pub const LOCKED_ROTOR_BLEND: f64 = 0.1;
+
+/// Locked-rotor loss coefficient and its reference area of a [`Pump`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LockedRotor {
+    /// K_lr (dimensionless).
+    pub k: f64,
+    /// Reference flow area \[m²\].
+    pub area: f64,
 }
 
 /// Rated and operating shaft speed of a [`Pump`] \[rpm\].
@@ -42,7 +79,36 @@ impl Pump {
             speed: None,
             speed_override: None,
             efficiency: None,
+            locked_rotor: None,
         }
+    }
+
+    /// The locked-rotor coefficient K_lr on reference area `area` \[m²\];
+    /// both are needed, otherwise the pump has none.
+    pub fn with_locked_rotor(mut self, k: Option<f64>, area: Option<f64>) -> Self {
+        self.locked_rotor = match (k, area) {
+            (Some(k), Some(area)) => Some(LockedRotor { k, area }),
+            _ => None,
+        };
+        self
+    }
+
+    /// Weight w of the affinity-scaled curve against the locked-rotor
+    /// resistance at speed ratio `r`: the cubic smoothstep over
+    /// [0, [`LOCKED_ROTOR_BLEND`]], 1 at and above it.
+    pub fn blend_weight(r: f64) -> f64 {
+        if !(r < LOCKED_ROTOR_BLEND) {
+            return 1.0;
+        }
+        let s = (r / LOCKED_ROTOR_BLEND).max(0.0);
+        s * s * (3.0 - 2.0 * s)
+    }
+
+    /// The speed ratio when the locked-rotor blend applies.
+    fn locked_ratio(&self) -> Option<(LockedRotor, f64)> {
+        let lr = self.locked_rotor?;
+        let r = self.speed_ratio()?;
+        (r < LOCKED_ROTOR_BLEND).then_some((lr, r))
     }
 
     /// Pump efficiency (hydraulic over shaft power) for the shaft torque.
@@ -68,7 +134,13 @@ impl Pump {
         if !(omega > 0.0) {
             return 0.0;
         }
-        q * self.rise(q) / self.efficiency.unwrap_or(1.0) / omega
+        // The locked-rotor loss is dissipated in the casing and loads no
+        // shaft; the hydraulic part fades out with its blend weight.
+        let rise = match self.locked_ratio() {
+            Some((_, r)) => Self::blend_weight(r) * self.rise(q),
+            None => self.rise(q),
+        };
+        q * rise / self.efficiency.unwrap_or(1.0) / omega
     }
 
     /// The curve at rated speed `rated`, run at `operating` \[rpm\].
@@ -98,6 +170,46 @@ impl Pump {
             Some(r) if r > 0.0 => r * r * self.interpolate(q / r),
             Some(_) => 0.0,
         }
+    }
+
+    /// Pressure drop from→to at mass flow `mdot` and density `rho` inside
+    /// the locked-rotor blend (`locked_ratio` is `Some`).
+    fn blended_drop<S: Scalar>(&self, lr: LockedRotor, r: f64, mdot: S, rho: S) -> S {
+        let lock = mdot * mdot.abs() / rho * (lr.k / (2.0 * lr.area * lr.area));
+        let w = Self::blend_weight(r);
+        if !(r > 0.0) {
+            return lock;
+        }
+        let rise = self.interpolate_s(mdot / rho / r) * (r * r);
+        lock * (1.0 - w) - rise * w
+    }
+
+    /// [`interpolate`](Self::interpolate) in a generic scalar.
+    fn interpolate_s<S: Scalar>(&self, q: S) -> S {
+        let c = &self.curve;
+        let n = c.len();
+        if n == 0 {
+            return S::constant(0.0);
+        }
+        if n == 1 {
+            return S::constant(c[0][1]);
+        }
+        let x = q.value();
+        let (a, b) = if x <= c[0][0] {
+            (c[0], c[1])
+        } else if x >= c[n - 1][0] {
+            (c[n - 2], c[n - 1])
+        } else {
+            match c.windows(2).find(|w| x >= w[0][0] && x <= w[1][0]) {
+                Some(w) => (w[0], w[1]),
+                None => return S::constant(c[n - 1][1]),
+            }
+        };
+        let dx = b[0] - a[0];
+        if dx == 0.0 {
+            return S::constant(a[1]);
+        }
+        (q - a[0]) * ((b[1] - a[1]) / dx) + a[1]
     }
 
     /// Pressure rise at volumetric flow `q`: piecewise linear, extrapolated
@@ -154,8 +266,36 @@ impl BranchComponent for Pump {
         _mu: f64,
         _ctx: &DropContext<'_>,
     ) -> ComponentResult<f64> {
+        if let Some((lr, r)) = self.locked_ratio() {
+            return Ok(self.blended_drop(lr, r, mdot, rho));
+        }
         let q = mdot / rho;
         Ok(-self.rise(q))
+    }
+
+    /// Exact derivatives with a locked-rotor coefficient; without one the
+    /// row keeps its finite-difference Jacobian, as before.
+    fn supports_dual(&self) -> bool {
+        self.locked_rotor.is_some()
+    }
+
+    fn pressure_drop_dual(
+        &self,
+        mdot: Dual,
+        rho: Dual,
+        _mu: Dual,
+        _ctx: &DropContext<'_>,
+    ) -> ComponentResult<Dual> {
+        if let Some((lr, r)) = self.locked_ratio() {
+            return Ok(self.blended_drop(lr, r, mdot, rho));
+        }
+        let r = self.speed_ratio();
+        let q = mdot / rho;
+        Ok(-match r {
+            None => self.interpolate_s(q),
+            Some(r) if r > 0.0 => self.interpolate_s(q / r) * (r * r),
+            Some(_) => Dual::from(0.0),
+        })
     }
 
     fn area(&self) -> Option<f64> {

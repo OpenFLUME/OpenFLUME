@@ -261,6 +261,15 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             CommandAction::Jump(Selection::Conductor(c.id.clone())),
         ));
     }
+    for i in config.interfaces.iter().flatten() {
+        commands.push(cmd(
+            &format!("goto-interface-{}", i.id),
+            &format!("Go to interface {} ({} → {})", i.id, i.from, i.to),
+            i.kind.as_str(),
+            "select jump interface moving boundary",
+            CommandAction::Jump(Selection::Interface(i.id.clone())),
+        ));
+    }
     commands
 }
 

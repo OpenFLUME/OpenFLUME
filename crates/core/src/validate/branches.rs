@@ -423,7 +423,28 @@ pub fn validate_branches(
                 rated_speed,
                 speed,
                 efficiency,
+                locked_rotor_k,
+                locked_rotor_area,
             } => {
+                if let Some(k) = locked_rotor_k
+                    && !(pos(k).is_finite() && pos(k) > 0.0)
+                {
+                    sink.problem(param("lockedRotorK", ParamRule::PositiveFinite));
+                }
+                if let Some(a) = locked_rotor_area
+                    && !(pos(a).is_finite() && pos(a) > 0.0)
+                {
+                    sink.problem(param("lockedRotorArea", ParamRule::PositiveFinite));
+                }
+                let locked = locked_rotor_k.is_some() && locked_rotor_area.is_some();
+                if (locked_rotor_k.is_some() || locked_rotor_area.is_some())
+                    && !(locked && rated_speed.is_some())
+                {
+                    sink.problem(ComponentProblem::PumpLockedRotorIncomplete);
+                }
+                if speed.as_ref().is_some_and(|n| pos(n) == 0.0) && !locked {
+                    sink.problem(ComponentProblem::PumpStoppedNeedsLockedRotor);
+                }
                 if efficiency
                     .as_ref()
                     .is_some_and(|e| !(pos(e) > 0.0 && pos(e) <= 1.0))

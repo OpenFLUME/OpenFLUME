@@ -143,8 +143,12 @@ pub fn construct_branch_component(
             rated_speed,
             speed,
             efficiency,
+            locked_rotor_k,
+            locked_rotor_area,
         } => {
-            let pump = Pump::new(curve.clone()).with_efficiency(efficiency.resolved());
+            let pump = Pump::new(curve.clone())
+                .with_efficiency(efficiency.resolved())
+                .with_locked_rotor(locked_rotor_k.resolved(), locked_rotor_area.resolved());
             Box::new(match rated_speed.resolved() {
                 Some(rated) => pump.with_speed(rated, speed.resolved().unwrap_or(rated)),
                 None => pump,

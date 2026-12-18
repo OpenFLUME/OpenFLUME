@@ -4,15 +4,15 @@
 use std::collections::HashSet;
 
 use openflume_core::schema::{
-    Branch, BranchId, Conductor, ConductorId, FluidNode, NetworkConfig, NodeId, NodeKind, Note,
-    Param, SolidKind, SolidNode,
+    Branch, BranchId, Conductor, ConductorId, FluidNode, InterfaceId, InterfaceKind, NetworkConfig,
+    NodeId, NodeKind, Note, Param, SolidKind, SolidNode,
 };
 
 use super::Store;
 use crate::state::canvas_geometry::*;
-use crate::state::component_registry::{default_component, default_conductor};
+use crate::state::component_registry::{default_component, default_conductor, default_interface};
 use crate::state::connection_rules::{
-    ConductorKind, conductor_endpoint_error, fluid_branch_endpoint_error,
+    ConductorKind, conductor_endpoint_error, fluid_branch_endpoint_error, interface_endpoint_error,
 };
 use crate::state::ids::{EdgeId, FlowRect, create_id, find_free_position};
 use crate::state::selection::Selection;
@@ -245,6 +245,30 @@ impl Store {
         self.set_selection(Selection::Conductor(id.clone()));
         Ok(id)
     }
+
+    /// Create a moving-boundary interface of `kind` with its defaults
+    /// ([`default_interface`]) and select it.
+    pub fn connect_interface(
+        &mut self,
+        from: &str,
+        to: &str,
+        kind: InterfaceKind,
+    ) -> Result<InterfaceId, String> {
+        if let Some(err) = interface_endpoint_error(&self.config, from, to) {
+            return Err(err.to_string());
+        }
+        let taken: HashSet<InterfaceId> = self
+            .config
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|i| i.id.clone())
+            .collect();
+        let id: InterfaceId = create_id("i", &taken);
+        self.add_interface(default_interface(kind, id.as_str(), from, to));
+        self.set_selection(Selection::Interface(id.clone()));
+        Ok(id)
+    }
 }
 
 /// What a port drag released over empty canvas created.
@@ -411,6 +435,13 @@ impl Store {
         } else {
             Err("Connections start from a node".into())
         }
+    }
+
+    /// Change interface `id` to `kind` in place, as one undo step (see
+    /// `migrate_interface`).
+    pub fn set_interface_type(&mut self, id: &str, kind: InterfaceKind) -> bool {
+        use crate::state::component_registry::migrate_interface;
+        self.update_interface(id, |i| *i = migrate_interface(i, kind))
     }
 
     /// Change a branch's component type, keeping its endpoints, label and the

@@ -399,10 +399,12 @@ pub fn solve_thermal_subsystem(
         });
     }
     let max_iter = 100;
-    // Phase change and heat-pipe limits make the residual piecewise smooth;
-    // a plain Newton step can cycle between the two sides of a kink there,
-    // so those networks backtrack on the residual norm.  Every other network
-    // takes the full step.
+    // Phase change and heat-pipe limits switch between branches.  Their
+    // corners are blended to C¹ (`smooth`), but the curvature inside a
+    // band is high and the capped branch of a heat pipe is nearly flat in
+    // T_v, so a full Newton step can overshoot far.  Those networks
+    // backtrack on the residual norm.  Every other network takes the full
+    // step.
     let piecewise = ctx.solid_nodes.iter().any(|s| s.phase_change.is_some())
         || ctx
             .conductors
@@ -450,11 +452,7 @@ pub fn solve_thermal_subsystem(
                 .map(|i| state.solid_t[ctx.solid_unknowns[i]])
                 .collect();
             let mut trial = vec![0.0; n];
-            // Stop at the first heat pipe that switches between its
-            // conductance and its limit along the step: the linearization of
-            // one branch says nothing about the other, and on the capped
-            // branch the weak slope of the limit in T_v points far away.
-            let mut lambda = heat_pipe_switch_fraction(ctx, state, &base, &steps);
+            let mut lambda = heat_pipe_reversal_fraction(ctx, state, &steps);
             // Halving 30 times reaches 1e-9 of the step, well below the
             // convergence threshold on the full step.
             for _ in 0..30 {
@@ -496,69 +494,34 @@ pub fn solve_thermal_subsystem(
     })
 }
 
-/// Fraction λ ∈ (0, 1] of the Newton step `step` from the thermal unknowns
-/// `base` at which the first heat pipe switches between its conductance
-/// branch and its capped branch (g = G·|ΔT| − Q_max changes sign); 1 when
-/// none switches.  g is not monotone along a step: it dips to −Q_max where
-/// ΔT passes through zero, often over a sliver of the step.  The branch and
-/// the sign of ΔT are sampled at 16 points and the first change of either
-/// is bisected; a reversal stops the step where ΔT = 0, on the conductance
-/// branch.  The fraction is floored at 1e-3 so a pipe on its switch point
-/// does not stall the iteration.
-fn heat_pipe_switch_fraction(
-    ctx: &SolverContext,
-    state: &StepState,
-    base: &[f64],
-    step: &[f64],
-) -> f64 {
-    const SAMPLES: usize = 16;
-    const BISECTIONS: usize = 30;
-    let at = |lambda: f64| -> Vec<f64> {
-        base.iter()
-            .zip(step)
-            .map(|(b, d)| js_max(1.0, b + lambda * d))
-            .collect()
-    };
-    let temp = |r: super::types::TempRef, tv: &[f64]| -> f64 {
+/// Fraction λ ∈ (0, 1] of the Newton step `step` at which the first heat
+/// pipe reverses (its ΔT passes through 0); 1 when none reverses.  ΔT is
+/// linear along the step, so λ = −ΔT₀/δΔT in closed form.
+///
+/// On the capped branch the heat rate depends on T_v alone, so the Newton
+/// step carries no information about ΔT and can carry a pipe through
+/// ΔT = 0 onto its reversed capped branch.  There the residual norm falls
+/// as every temperature drops toward the 1 K floor, and the line search
+/// follows it.  Stopping at ΔT = 0 puts the pipe on its conductance
+/// branch, where the next linearization sees G.  The fraction is strictly
+/// positive: a pipe with ΔT₀ = 0 takes the full step.
+fn heat_pipe_reversal_fraction(ctx: &SolverContext, state: &StepState, step: &[f64]) -> f64 {
+    let delta = |r: super::types::TempRef| -> f64 {
         match r {
-            super::types::TempRef::Solid(k) => match ctx.solid_index[k] {
-                Some(i) => tv[i],
-                None => state.solid_t[k],
-            },
-            other => other.temperature(state),
+            super::types::TempRef::Solid(k) => ctx.solid_index[k].map_or(0.0, |i| step[i]),
+            _ => 0.0,
         }
     };
     let mut lambda: f64 = 1.0;
     for cond in &ctx.conductors {
-        let ConductorKind::HeatPipe(hp) = &cond.kind else {
+        if !matches!(cond.kind, ConductorKind::HeatPipe(_)) {
             continue;
-        };
-        let capped = |l: f64| {
-            let tv = at(l);
-            let (tf, tt) = (temp(cond.from_ref, &tv), temp(cond.to_ref, &tv));
-            (hp.evaluate(tf, tt).at_limit(), tf >= tt)
-        };
-        let start = capped(0.0);
-        let mut lo = 0.0;
-        for k in 1..=SAMPLES {
-            let hi = k as f64 / SAMPLES as f64;
-            if hi >= lambda {
-                break;
-            }
-            if capped(hi) != start {
-                let (mut a, mut b) = (lo, hi);
-                for _ in 0..BISECTIONS {
-                    let m = 0.5 * (a + b);
-                    if capped(m) == start {
-                        a = m;
-                    } else {
-                        b = m;
-                    }
-                }
-                lambda = js_min(lambda, js_max(1e-3, b));
-                break;
-            }
-            lo = hi;
+        }
+        let dt0 = cond.from_ref.temperature(state) - cond.to_ref.temperature(state);
+        let d_dt = delta(cond.from_ref) - delta(cond.to_ref);
+        let dt1 = dt0 + d_dt;
+        if dt0 * dt1 < 0.0 {
+            lambda = js_min(lambda, -dt0 / d_dt);
         }
     }
     lambda

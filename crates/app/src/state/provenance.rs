@@ -107,7 +107,14 @@ pub fn sha256_hex(text: &str) -> String {
 }
 
 /// Entity arrays whose ORDER is presentation, not physics.
-const ORDERED_ENTITY_KEYS: [&str; 5] = ["nodes", "branches", "solidNodes", "conductors", "groups"];
+const ORDERED_ENTITY_KEYS: [&str; 6] = [
+    "nodes",
+    "branches",
+    "solidNodes",
+    "conductors",
+    "interfaces",
+    "groups",
+];
 
 /// The config as it matters to the numbers.
 ///

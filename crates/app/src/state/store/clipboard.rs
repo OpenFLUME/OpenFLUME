@@ -1,20 +1,20 @@
 //! Copy / paste of canvas selections.
 //!
-//! Copy serialises the selected nodes, the branches / conductors fully inside
-//! the selection and the selected notes to a JSON text (`openflume.clip/1`) that
+//! Copy serialises the selected nodes, the branches / conductors / interfaces
+//! fully inside the selection and the selected notes to a JSON text (`openflume.clip/1`) that
 //! travels through the system clipboard, so a paste works across documents and
 //! app windows.  Paste mints fresh ids (the editor's first-free naming),
 //! offsets the copies, retargets `{ expr }` references among the pasted
 //! entities, drops references that dangle in the target document (group, named
 //! fluid) and commits the whole thing as exactly ONE undo step.  The payload is
-//! untrusted text, so a branch or conductor whose endpoint is not among the
-//! payload's nodes is dropped and the rest is pasted.
+//! untrusted text, so a branch, conductor or interface whose endpoint is not
+//! among the payload's nodes is dropped and the rest is pasted.
 
 use std::collections::{HashMap, HashSet};
 
 use openflume_core::schema::{
-    Branch, BranchId, Conductor, ConductorId, FluidNode, NetworkConfig, NodeId, Note, ParamSlot,
-    SolidNode,
+    Branch, BranchId, Conductor, ConductorId, FluidNode, Interface, InterfaceId, NetworkConfig,
+    NodeId, Note, ParamSlot, SolidNode,
 };
 use openflume_core::usercode::formula_tokens::{
     FormulaAccessor, FormulaSegment, quote_formula_id, segment_formula,
@@ -42,6 +42,8 @@ pub struct ClipPayload {
     pub branches: Vec<Branch>,
     #[serde(default)]
     pub conductors: Vec<Conductor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interfaces: Vec<Interface>,
     #[serde(default)]
     pub notes: Vec<Note>,
 }
@@ -166,6 +168,13 @@ impl Store {
             .filter(|k| set.contains(k.from.as_str()) && set.contains(k.to.as_str()))
             .cloned()
             .collect();
+        let interfaces = c
+            .interfaces
+            .iter()
+            .flatten()
+            .filter(|i| set.contains(i.from.as_str()) && set.contains(i.to.as_str()))
+            .cloned()
+            .collect();
         let notes = c
             .notes
             .iter()
@@ -179,6 +188,7 @@ impl Store {
             solid_nodes,
             branches,
             conductors,
+            interfaces,
             notes,
         };
         (!payload.is_empty()).then_some(payload)
@@ -199,6 +209,13 @@ impl Store {
             .iter()
             .flatten()
             .map(|c| c.id.clone())
+            .collect();
+        let mut taken_interfaces: HashSet<InterfaceId> = self
+            .config
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|i| i.id.clone())
             .collect();
         let mut taken_notes: HashSet<String> = self
             .config
@@ -332,6 +349,23 @@ impl Store {
             counts.conductors += 1;
             cfg.conductors.get_or_insert_with(Vec::new).push(k);
         }
+        // Interfaces join fluid nodes; their fields are plain numbers, with
+        // no formulas to retarget.
+        let pasted_fluid: HashSet<&str> = clip.nodes.iter().map(|n| n.id.as_str()).collect();
+        let mut interface_count = 0;
+        for itf in clip.interfaces.iter().filter(|i| {
+            pasted_fluid.contains(i.from.as_str()) && pasted_fluid.contains(i.to.as_str())
+        }) {
+            let mut i = itf.clone();
+            i.id = create_id("i", &taken_interfaces);
+            taken_interfaces.insert(i.id.clone());
+            i.from = node_map[i.from.as_str()].clone();
+            i.to = node_map[i.to.as_str()].clone();
+            i.x = i.x.map(|x| x + PASTE_OFFSET);
+            i.y = i.y.map(|y| y + PASTE_OFFSET);
+            interface_count += 1;
+            cfg.interfaces.get_or_insert_with(Vec::new).push(i);
+        }
         let notes_only = created_nodes.is_empty();
         for mut n in clip.notes.iter().cloned() {
             let new_id = create_id("NOTE", &taken_notes);
@@ -354,10 +388,14 @@ impl Store {
                 Selection::SolidNode(only.clone())
             };
         }
-        self.notice = format!(
-            "Pasted {}",
-            super::super::repeat_selection::format_repeat_counts(&counts)
-        );
+        let mut pasted = super::super::repeat_selection::format_repeat_counts(&counts);
+        if interface_count > 0 {
+            pasted.push_str(&format!(
+                ", {interface_count} interface{}",
+                if interface_count == 1 { "" } else { "s" }
+            ));
+        }
+        self.notice = format!("Pasted {pasted}");
         Some(counts)
     }
 }

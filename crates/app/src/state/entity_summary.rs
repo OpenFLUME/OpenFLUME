@@ -8,7 +8,7 @@
 use openflume_core::schema::NetworkConfig;
 use serde_json::{Map, Value};
 
-use super::component_registry::{component_label, conductor_label};
+use super::component_registry::{component_label, conductor_label, interface_label};
 use super::fluids_ui::fluid_spec_label;
 use super::format::{DEFAULT_SIG_FIGS, format_sig, format_with_unit};
 use super::selection::EntityKind;
@@ -27,6 +27,7 @@ pub enum GlyphSpec {
     Branch { component: String },
     SolidNode { ambient: bool },
     Conductor { kind: String },
+    Interface { kind: String },
     Group,
     Note,
 }
@@ -169,6 +170,7 @@ fn branch_parameter_rows(
             }
             push_plain(r, "Rated speed", c.get("ratedSpeed"), " rpm");
             push_plain(r, "Speed", c.get("speed"), " rpm");
+            push_plain(r, "Locked-rotor K", c.get("lockedRotorK"), "");
         }
         "bend" => {
             push(r, "Diameter", c.get("diameter"), Q::Length, prefs);
@@ -270,6 +272,35 @@ fn conductor_parameter_rows(
     rows
 }
 
+fn interface_parameter_rows(
+    i: &Map<String, Value>,
+    prefs: Option<&UnitPreferences>,
+) -> Vec<SummaryRow> {
+    use QuantityKind as Q;
+    let mut rows = Vec::new();
+    let r = &mut rows;
+    push(r, "Area", i.get("area"), Q::Area, prefs);
+    push_plain(r, "Mass", i.get("mass"), " kg");
+    push_plain(r, "Spring rate", i.get("springRate"), " N/m");
+    push(
+        r,
+        "ΔP held",
+        i.get("pressureDifference"),
+        Q::Pressure,
+        prefs,
+    );
+    if let (Some(lo), Some(hi)) = (
+        scalar_text(i.get("minPosition"), Q::Length, prefs),
+        scalar_text(i.get("maxPosition"), Q::Length, prefs),
+    ) {
+        r.push(SummaryRow {
+            label: "Stroke".into(),
+            value: format!("{lo} to {hi}"),
+        });
+    }
+    rows
+}
+
 fn as_map(v: Value) -> Map<String, Value> {
     match v {
         Value::Object(m) => m,
@@ -313,6 +344,12 @@ pub fn entity_glyph(config: &NetworkConfig, kind: EntityKind, id: &str) -> Optio
             let c = config.conductors.iter().flatten().find(|c| c.id == id)?;
             GlyphSpec::Conductor {
                 kind: c.spec.kind().into(),
+            }
+        }
+        EntityKind::Interface => {
+            let i = config.interfaces.iter().flatten().find(|i| i.id == id)?;
+            GlyphSpec::Interface {
+                kind: i.kind.as_str().into(),
             }
         }
         EntityKind::Group => {
@@ -457,6 +494,25 @@ pub fn summarize_entity(
                 subtitle: format!("{} tie", conductor_label(c.spec.kind())),
                 glyph: GlyphSpec::Conductor {
                     kind: c.spec.kind().into(),
+                },
+                rows,
+            })
+        }
+        EntityKind::Interface => {
+            let i = config.interfaces.iter().flatten().find(|i| i.id == id)?;
+            let j = as_map(serde_json::to_value(i).ok()?);
+            let mut rows = Vec::new();
+            labelled(&i.label, i.id.as_str(), &mut rows);
+            rows.push(SummaryRow {
+                label: "From → to".into(),
+                value: format!("{} → {}", i.from, i.to),
+            });
+            rows.extend(interface_parameter_rows(&j, prefs));
+            Some(EntitySummary {
+                title: i.id.to_string(),
+                subtitle: interface_label(i.kind).into(),
+                glyph: GlyphSpec::Interface {
+                    kind: i.kind.as_str().into(),
                 },
                 rows,
             })

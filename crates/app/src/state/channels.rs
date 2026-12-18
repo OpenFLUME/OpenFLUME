@@ -92,8 +92,7 @@ impl ChannelEntity {
             ChannelEntity::Branch => Selection::Branch(id.into()),
             ChannelEntity::SolidNode => Selection::SolidNode(id.into()),
             ChannelEntity::Conductor => Selection::Conductor(id.into()),
-            // Interfaces are not selectable on the canvas.
-            ChannelEntity::Interface => Selection::None,
+            ChannelEntity::Interface => Selection::Interface(id.into()),
         }
     }
 }
@@ -1276,6 +1275,7 @@ fn selection_entity_id(selection: &Selection) -> Option<(ChannelEntity, &str)> {
         Selection::Branch(id) => Some((ChannelEntity::Branch, id.as_str())),
         Selection::SolidNode(id) => Some((ChannelEntity::SolidNode, id.as_str())),
         Selection::Conductor(id) => Some((ChannelEntity::Conductor, id.as_str())),
+        Selection::Interface(id) => Some((ChannelEntity::Interface, id.as_str())),
         _ => None,
     }
 }

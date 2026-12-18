@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 use openflume_core::fluid_assignment::resolve_fluid_spec;
 use openflume_core::schema::{
-    BranchId, ConductorId, FluidModelKind, FluidNode, FluidPreset, NetworkConfig, NodeId, Param,
+    BranchId, ConductorId, FluidModelKind, FluidNode, FluidPreset, InterfaceId, NetworkConfig,
+    NodeId, Param,
 };
 
 use super::channels::{
@@ -682,6 +683,8 @@ pub struct Snapshot {
     pub branches: HashMap<BranchId, BranchSnapshot>,
     pub solid_nodes: HashMap<NodeId, Option<f64>>,
     pub conductors: HashMap<ConductorId, Option<f64>>,
+    /// Interface displacement \[m\].
+    pub interfaces: HashMap<InterfaceId, Option<f64>>,
 }
 
 pub fn resolve_snapshot(
@@ -703,6 +706,9 @@ pub fn resolve_snapshot(
     }
     for c in config.conductors.iter().flatten() {
         s.conductors.insert(c.id.clone(), None);
+    }
+    for i in config.interfaces.iter().flatten() {
+        s.interfaces.insert(i.id.clone(), None);
     }
     let source = match (running, result, live_result) {
         (_, Some(SolveOutput::Steady(_)), _) => result,
@@ -738,6 +744,9 @@ pub fn resolve_snapshot(
             for (id, c) in r.conductors.iter().flatten() {
                 s.conductors.insert(id.clone(), Some(c.heat_rate));
             }
+            for (id, i) in r.interfaces.iter().flatten() {
+                s.interfaces.insert(id.clone(), Some(i.position));
+            }
         }
         Some(SolveOutput::Transient(t)) if !t.times.is_empty() => {
             let idx = time_index
@@ -768,6 +777,9 @@ pub fn resolve_snapshot(
             }
             for (id, c) in t.conductors.iter().flatten() {
                 s.conductors.insert(id.clone(), at(&c.heat_rate));
+            }
+            for (id, i) in t.interfaces.iter().flatten() {
+                s.interfaces.insert(id.clone(), at(&i.position));
             }
         }
         _ => {}
