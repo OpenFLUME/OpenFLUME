@@ -6,13 +6,13 @@ type: software
 authors:
   - family-names: Rising
     given-names: John
-version: 0.5.1
+version: 0.5.2
 doi: 10.5281/zenodo.22051608
 identifiers:
   - type: doi
     value: 10.5281/zenodo.25365268
     description: OpenFLUME 0.5.1
-date-released: "2026-12-17"
+date-released: "2026-12-18"
 license: MIT
 repository-code: "https://github.com/OpenFLUME/OpenFLUME"
 keywords:

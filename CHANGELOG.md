@@ -9,6 +9,8 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-18
+
 ### Added
 
 - `heatExchanger` branch component: a two-stream exchanger (counterflow, parallel flow, single-pass crossflow) that couples its branch to an `otherBranch` by ε-NTU, with an optional segmented mode for cryogens, near-critical fluids and boiling streams. Both streams' energy balances are solved in one Newton system, so it converges at any NTU. Results report duty, effectiveness, NTU, outlet temperatures and the approach temperature, and warn on a temperature cross. Examples: **Coolant distribution unit (plate heat exchanger)** and **LN2-cooled gas precooler**.
@@ -876,7 +878,8 @@ Initial public release of OpenFLUME (Open FLUid Model Environment).
   results honor the display-unit preferences).
 - Parameter sweeps and convergence diaries are session-only (not persisted).
 
-[Unreleased]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.4.0...v0.4.1
