@@ -6,20 +6,24 @@
 use std::collections::HashSet;
 
 use egui::{Align2, Area, Frame, Id, Order, Pos2, Rect, RichText, Role, Sense, Ui, vec2};
-use openflume_core::schema::{BranchId, ConductorId, NodeKind, SolidKind};
+use openflume_core::schema::{
+    BranchId, ConductorId, InterfaceId, InterfaceKind, NodeKind, SolidKind,
+};
 
 use super::CanvasState;
 use super::scene::Scene;
 use crate::state::component_library::{ResolvedTool, resolve_branch_tool};
-use crate::state::component_registry::{component_label, conductor_label, default_conductor};
+use crate::state::component_registry::{
+    component_label, conductor_label, default_conductor, interface_label,
+};
 use crate::state::connection_rules::{
     ConductorKind, can_start_conductor, can_start_fluid_branch, compatible_conductor_kinds,
-    conductor_endpoint_error, fluid_branch_endpoint_error,
+    conductor_endpoint_error, fluid_branch_endpoint_error, interface_endpoint_error,
 };
 pub use crate::state::parts::PlaceKind;
 use crate::state::parts::{PartKind, filter_type_choices, type_choices};
 use crate::state::repeat_selection::{analyze_repeat_selection, analyze_split_selection};
-use crate::state::selection::Selection;
+use crate::state::selection::{EntityKind, Selection};
 use crate::state::store::{CanvasView, Placement, Store};
 use crate::ui::components::{self as c, ButtonKind};
 use crate::ui::icons::{
@@ -77,6 +81,7 @@ pub enum ChooserKind {
 pub enum ArmedTool {
     Branch(String),
     Conductor(ConductorKind),
+    Interface(InterfaceKind),
 }
 
 /// The type chip on a newly created connection ("Pipe ▾"): one click lists
@@ -86,7 +91,8 @@ pub enum ArmedTool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeChip {
     pub edge: String,
-    pub conductor: bool,
+    /// What the edge is: `Branch`, `Conductor` or `Interface`.
+    pub kind: EntityKind,
     /// The type list is open.
     pub open: bool,
     pub query: String,
@@ -96,13 +102,39 @@ pub struct TypeChip {
 
 impl TypeChip {
     pub fn new(edge: &str, conductor: bool, open: bool) -> Self {
+        Self::of(
+            edge,
+            if conductor {
+                EntityKind::Conductor
+            } else {
+                EntityKind::Branch
+            },
+            open,
+        )
+    }
+
+    /// The chip of an interface: it lists the interface types.
+    pub fn interface(edge: &str, open: bool) -> Self {
+        Self::of(edge, EntityKind::Interface, open)
+    }
+
+    fn of(edge: &str, kind: EntityKind, open: bool) -> Self {
         TypeChip {
             edge: edge.to_string(),
-            conductor,
+            kind,
             open,
             query: String::new(),
             all: false,
         }
+    }
+
+    fn for_tool(edge: &str, tool: &ArmedTool, open: bool) -> Self {
+        let kind = match tool {
+            ArmedTool::Branch(_) => EntityKind::Branch,
+            ArmedTool::Conductor(_) => EntityKind::Conductor,
+            ArmedTool::Interface(_) => EntityKind::Interface,
+        };
+        Self::of(edge, kind, open)
     }
 }
 
@@ -121,6 +153,9 @@ fn conductor_kind_of(name: &str) -> Option<ConductorKind> {
 }
 
 pub(super) fn armed(store: &Store) -> Option<ArmedTool> {
+    if let Some(k) = store.view.interface_tool {
+        return Some(ArmedTool::Interface(k));
+    }
     if let Some(c) = &store.view.conductor_tool {
         return conductor_kind_of(c).map(ArmedTool::Conductor);
     }
@@ -185,9 +220,14 @@ pub fn eligible_targets(store: &Store, scene: &Scene) -> Option<HashSet<String>>
             .nodes
             .iter()
             .filter(|n| match (&tool, pending) {
-                (ArmedTool::Branch(_), None) => can_start_fluid_branch(cfg, &n.id),
+                (ArmedTool::Branch(_) | ArmedTool::Interface(_), None) => {
+                    can_start_fluid_branch(cfg, &n.id)
+                }
                 (ArmedTool::Branch(_), Some(src)) => {
                     n.id != src && fluid_branch_endpoint_error(cfg, src, &n.id).is_none()
+                }
+                (ArmedTool::Interface(_), Some(src)) => {
+                    n.id != src && interface_endpoint_error(cfg, src, &n.id).is_none()
                 }
                 (ArmedTool::Conductor(k), None) => can_start_conductor(cfg, *k, &n.id),
                 (ArmedTool::Conductor(k), Some(src)) => {
@@ -209,38 +249,43 @@ fn create(store: &mut Store, st: &mut CanvasState, from: &str, to: &str, tool: &
         ArmedTool::Conductor(kind) => store
             .connect_conductor(from, to, *kind)
             .map(ConductorId::into_string),
+        ArmedTool::Interface(kind) => store
+            .connect_interface(from, to, *kind)
+            .map(InterfaceId::into_string),
     };
     match result {
         Ok(id) => {
             if let ArmedTool::Branch(component) = tool {
                 store.set_last_component(component);
             }
-            st.type_chip = Some(TypeChip::new(
-                &id,
-                matches!(tool, ArmedTool::Conductor(_)),
-                false,
-            ));
+            st.type_chip = Some(TypeChip::for_tool(&id, tool, false));
         }
         Err(e) => st.connect_error = Some(e),
+    }
+}
+
+/// The pending click-click source of `tool`: interfaces join fluid nodes and
+/// share the branch's.
+fn pending_source(store: &Store, tool: &ArmedTool) -> Option<String> {
+    match tool {
+        ArmedTool::Branch(_) | ArmedTool::Interface(_) => store.view.pending_source_node_id.clone(),
+        ArmedTool::Conductor(_) => store.view.pending_conductor_source_id.clone(),
     }
 }
 
 /// Click-click creation with an armed tool.
 pub fn armed_click(store: &mut Store, st: &mut CanvasState, id: &str) {
     let Some(tool) = armed(store) else { return };
-    let pending = match &tool {
-        ArmedTool::Branch(_) => store.view.pending_source_node_id.clone(),
-        ArmedTool::Conductor(_) => store.view.pending_conductor_source_id.clone(),
-    };
+    let pending = pending_source(store, &tool);
     let set_pending = |store: &mut Store, v: Option<String>| match &tool {
-        ArmedTool::Branch(_) => store.set_pending_source_node_id(v),
+        ArmedTool::Branch(_) | ArmedTool::Interface(_) => store.set_pending_source_node_id(v),
         ArmedTool::Conductor(_) => store.set_pending_conductor_source_id(v),
     };
     match pending {
         None => {
             let cfg = store.config();
             let ok = match &tool {
-                ArmedTool::Branch(_) => can_start_fluid_branch(cfg, id),
+                ArmedTool::Branch(_) | ArmedTool::Interface(_) => can_start_fluid_branch(cfg, id),
                 ArmedTool::Conductor(k) => can_start_conductor(cfg, *k, id),
             };
             if ok {
@@ -249,6 +294,9 @@ pub fn armed_click(store: &mut Store, st: &mut CanvasState, id: &str) {
                 st.connect_error = Some(match &tool {
                     ArmedTool::Branch(_) => {
                         "Fluid branches can connect only fluid nodes".to_string()
+                    }
+                    ArmedTool::Interface(_) => {
+                        "Interfaces can connect only fluid nodes".to_string()
                     }
                     ArmedTool::Conductor(k) => conductor_endpoint_error(cfg, *k, id, id)
                         .unwrap_or("This node cannot start that connection")
@@ -269,17 +317,16 @@ pub fn armed_click(store: &mut Store, st: &mut CanvasState, id: &str) {
 /// connects straight through, several open the member picker.
 pub fn armed_group_click(store: &mut Store, st: &mut CanvasState, members: &[String], at: Pos2) {
     let Some(tool) = armed(store) else { return };
-    let pending = match &tool {
-        ArmedTool::Branch(_) => store.view.pending_source_node_id.clone(),
-        ArmedTool::Conductor(_) => store.view.pending_conductor_source_id.clone(),
+    let Some(src) = pending_source(store, &tool) else {
+        return;
     };
-    let Some(src) = pending else { return };
     let cfg = store.config();
     let qualifying: Vec<String> = members
         .iter()
         .filter(|m| match &tool {
             ArmedTool::Branch(_) => fluid_branch_endpoint_error(cfg, &src, m).is_none(),
             ArmedTool::Conductor(k) => conductor_endpoint_error(cfg, *k, &src, m).is_none(),
+            ArmedTool::Interface(_) => interface_endpoint_error(cfg, &src, m).is_none(),
         })
         .cloned()
         .collect();
@@ -291,7 +338,9 @@ pub fn armed_group_click(store: &mut Store, st: &mut CanvasState, members: &[Str
         [only] => {
             create(store, st, &src, only, &tool);
             match &tool {
-                ArmedTool::Branch(_) => store.set_pending_source_node_id(None),
+                ArmedTool::Branch(_) | ArmedTool::Interface(_) => {
+                    store.set_pending_source_node_id(None)
+                }
                 ArmedTool::Conductor(_) => store.set_pending_conductor_source_id(None),
             }
         }
@@ -380,6 +429,10 @@ pub fn extend_into_space(
 ) {
     let tool = match armed(store) {
         Some(ArmedTool::Branch(t)) => t,
+        Some(ArmedTool::Interface(_)) => {
+            st.connect_error = Some("Drop an interface on a second fluid node".into());
+            return;
+        }
         _ => store.last_component().to_string(),
     };
     match store.extend_from(from, (world.x as f64, world.y as f64), &tool, group_tab) {
@@ -447,34 +500,51 @@ fn edge_mid(
     scene: &Scene,
     st: &mut CanvasState,
     id: &str,
-    conductor: bool,
+    kind: EntityKind,
     rect: Rect,
     group: Option<&str>,
 ) -> Option<Pos2> {
-    let e = scene.edges.iter().find(|e| {
-        e.id == id
-            && matches!(
-                (&e.kind, conductor),
-                (super::scene::EdgeKind::Branch(_), false)
-                    | (super::scene::EdgeKind::Conductor(_), true)
-            )
-    })?;
+    let e = scene
+        .edges
+        .iter()
+        .find(|e| e.id == id && super::edge_entity(&e.kind) == kind)?;
     let v = *st.view_for(group);
     Some(v.to_screen(rect.min, e.mid_point()))
 }
 
 /// The display name of a connection's current type ("Pipe", "Radiation").
-fn edge_type_label(store: &Store, id: &str, conductor: bool) -> Option<String> {
-    if conductor {
-        store
+fn edge_type_label(store: &Store, id: &str, kind: EntityKind) -> Option<String> {
+    match kind {
+        EntityKind::Conductor => store
             .config()
             .conductors
             .iter()
             .flatten()
             .find(|c| c.id == id)
-            .map(|c| conductor_label(c.spec.kind()).to_string())
-    } else {
-        branch_tool_of(store, id).map(|t| branch_tool_label(store, &t))
+            .map(|c| conductor_label(c.spec.kind()).to_string()),
+        EntityKind::Interface => interface_of(store, id).map(|i| interface_label(i).to_string()),
+        _ => branch_tool_of(store, id).map(|t| branch_tool_label(store, &t)),
+    }
+}
+
+/// The type of interface `id`, if it exists.
+fn interface_of(store: &Store, id: &str) -> Option<InterfaceKind> {
+    store
+        .config()
+        .interfaces
+        .iter()
+        .flatten()
+        .find(|i| i.id == id)
+        .map(|i| i.kind)
+}
+
+/// Whether connection `id` of `kind` exists in the model.
+fn edge_exists(store: &Store, id: &str, kind: EntityKind) -> bool {
+    let c = store.config();
+    match kind {
+        EntityKind::Conductor => c.conductors.iter().flatten().any(|k| k.id == id),
+        EntityKind::Interface => c.interfaces.iter().flatten().any(|i| i.id == id),
+        _ => c.branches.iter().any(|b| b.id == id),
     }
 }
 
@@ -492,11 +562,8 @@ fn type_chip(
     };
     // Branch and conductor ids are separate namespaces: the chip belongs to
     // the selection only if the kinds match too.
-    let selected = match store.selection() {
-        Selection::Branch(id) => !chip.conductor && *id == chip.edge,
-        Selection::Conductor(id) => chip.conductor && *id == chip.edge,
-        _ => false,
-    };
+    let selected = store.selection().kind() == Some(chip.kind)
+        && store.selection().id() == Some(chip.edge.as_str());
     let fade_id = Id::unique(("type-chip-fade", &chip.edge));
     let alpha = ui.ctx().animate_bool_with_time(fade_id, selected, 0.25);
     if !selected {
@@ -506,18 +573,9 @@ fn type_chip(
         st.type_chip = None;
         return;
     }
-    let Some(mid) = edge_mid(scene, st, &chip.edge, chip.conductor, rect, group_tab) else {
+    let Some(mid) = edge_mid(scene, st, &chip.edge, chip.kind, rect, group_tab) else {
         // Created this frame (the scene predates it): drawn from the next.
-        let exists = if chip.conductor {
-            store
-                .config()
-                .conductors
-                .iter()
-                .flatten()
-                .any(|c| c.id == chip.edge)
-        } else {
-            store.config().branches.iter().any(|b| b.id == chip.edge)
-        };
+        let exists = edge_exists(store, &chip.edge, chip.kind);
         st.type_chip = exists.then_some(chip);
         return;
     };
@@ -526,7 +584,7 @@ fn type_chip(
         st.type_chip = Some(chip);
         return;
     }
-    let Some(current_label) = edge_type_label(store, &chip.edge, chip.conductor) else {
+    let Some(current_label) = edge_type_label(store, &chip.edge, chip.kind) else {
         st.type_chip = None;
         return;
     };
@@ -564,7 +622,16 @@ fn type_chip(
             .show(ui.ctx(), |ui| {
                 Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_min_width(190.0);
-                    if chip.conductor {
+                    if chip.kind == EntityKind::Interface {
+                        for kind in InterfaceKind::ALL {
+                            let label = interface_label(kind);
+                            if ui.selectable_label(label == current_label, label).clicked() {
+                                pick = Some(kind.as_str().to_string());
+                            }
+                        }
+                        return;
+                    }
+                    if chip.kind == EntityKind::Conductor {
                         let (from, to) = store
                             .config()
                             .conductors
@@ -635,16 +702,22 @@ fn type_chip(
             });
         let list_rect = Some(resp.response.rect);
         if let Some(tool) = pick {
-            if chip.conductor {
-                if let Some(spec) = default_conductor(&tool) {
-                    let edge = chip.edge.clone();
-                    store.update_conductor(&edge, |c| c.spec = spec);
+            match chip.kind {
+                EntityKind::Conductor => {
+                    if let Some(spec) = default_conductor(&tool) {
+                        let edge = chip.edge.clone();
+                        store.update_conductor(&edge, |c| c.spec = spec);
+                    }
                 }
-            } else {
-                match store.set_branch_type(&chip.edge, &tool) {
+                EntityKind::Interface => {
+                    if let Some(kind) = InterfaceKind::from_name(&tool) {
+                        store.set_interface_type(&chip.edge, kind);
+                    }
+                }
+                _ => match store.set_branch_type(&chip.edge, &tool) {
                     Ok(()) => store.set_last_component(&tool),
                     Err(e) => st.connect_error = Some(e),
-                }
+                },
             }
             chip.open = false;
         }
@@ -684,14 +757,14 @@ fn context_menu(
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(160.0);
-                if let Hit::Branch(id) | Hit::Conductor(id) = &menu.hit
+                if let Hit::Branch(id) | Hit::Conductor(id) | Hit::Interface(id) = &menu.hit
                     && icon_text_button(ui, Icon::Rename, "Change type…").clicked()
                 {
-                    st.type_chip = Some(TypeChip::new(
-                        id,
-                        matches!(menu.hit, Hit::Conductor(_)),
-                        true,
-                    ));
+                    st.type_chip = Some(match menu.hit {
+                        Hit::Conductor(_) => TypeChip::new(id, true, true),
+                        Hit::Interface(_) => TypeChip::interface(id, true),
+                        _ => TypeChip::new(id, false, true),
+                    });
                     close = true;
                 }
                 if icon_text_button(ui, Icon::Duplicate, "Duplicate")
@@ -772,6 +845,7 @@ pub fn finish_placing(
         PartKind::Place(k) => k.label().to_string(),
         PartKind::Branch(t) => branch_tool_label(store, t),
         PartKind::Conductor(k) => conductor_label(k.as_str()).to_string(),
+        PartKind::Interface(k) => interface_label(*k).to_string(),
     };
     if let Some(p) = pointer {
         let painter = ui.ctx().layer_painter(egui::LayerId::new(
@@ -842,6 +916,15 @@ pub fn finish_placing(
                     store.set_branch_tool(None);
                     store.set_conductor_tool(Some(k.as_str().to_string()));
                 }
+            }
+        }
+        PartKind::Interface(k) => {
+            let hit = super::hit_test(scene, w, view.zoom, true);
+            if let Some(super::paint::Hit::Interface(id)) = hit {
+                store.set_interface_type(&id, k);
+                store.set_selection(Selection::Interface(id.into()));
+            } else {
+                store.set_interface_tool(Some(k));
             }
         }
     }
@@ -1062,12 +1145,10 @@ fn selection_bounds(
         add(n.rect());
     }
     for e in &scene.edges {
-        let kind = match e.kind {
-            super::scene::EdgeKind::Branch(_) => crate::state::selection::EntityKind::Branch,
-            super::scene::EdgeKind::Conductor(_) => crate::state::selection::EntityKind::Conductor,
-            super::scene::EdgeKind::Interface(_) => continue,
-        };
-        if store.selection().contains(kind, &e.id) {
+        if store
+            .selection()
+            .contains(super::edge_entity(&e.kind), &e.id)
+        {
             add(e.bounds());
         }
     }
@@ -1082,16 +1163,9 @@ fn selection_bounds(
         let mine = match l.owner {
             super::LabelOwner::Node(i) => scene.nodes.get(i).is_some_and(|n| keys.contains(&n.id)),
             super::LabelOwner::Edge(i) => scene.edges.get(i).is_some_and(|e| {
-                let kind = match e.kind {
-                    super::scene::EdgeKind::Branch(_) => {
-                        crate::state::selection::EntityKind::Branch
-                    }
-                    super::scene::EdgeKind::Conductor(_) => {
-                        crate::state::selection::EntityKind::Conductor
-                    }
-                    super::scene::EdgeKind::Interface(_) => return false,
-                };
-                store.selection().contains(kind, &e.id)
+                store
+                    .selection()
+                    .contains(super::edge_entity(&e.kind), &e.id)
             }),
             super::LabelOwner::Ghost(_) => false,
         };
@@ -1220,10 +1294,13 @@ fn selection_menu(
     let chip = st.type_chip.is_some();
     let single_edge = match store.selection() {
         Selection::Branch(id) if store.canvas_selection().is_empty() => {
-            Some((id.to_string(), false))
+            Some((id.to_string(), EntityKind::Branch))
         }
         Selection::Conductor(id) if store.canvas_selection().is_empty() => {
-            Some((id.to_string(), true))
+            Some((id.to_string(), EntityKind::Conductor))
+        }
+        Selection::Interface(id) if store.canvas_selection().is_empty() => {
+            Some((id.to_string(), EntityKind::Interface))
         }
         _ => None,
     };
@@ -1254,9 +1331,9 @@ fn selection_menu(
                         // type chip's (short list first, then all), so the chip
                         // opens over the run; while a chip already shows for this
                         // connection it is the control and the bar leaves it out.
-                        if let Some((id, conductor)) = single_edge
+                        if let Some((id, kind)) = single_edge
                             && !chip_shown
-                            && let Some(label) = edge_type_label(store, &id, conductor)
+                            && let Some(label) = edge_type_label(store, &id, kind)
                         {
                             let r = ui.add(
                                 egui::Button::new(
@@ -1269,7 +1346,7 @@ fn selection_menu(
                             if r.on_hover_text("Change type (keeps its endpoints)")
                                 .clicked()
                             {
-                                st.type_chip = Some(TypeChip::new(&id, conductor, true));
+                                st.type_chip = Some(TypeChip::of(&id, kind, true));
                             }
                             ui.separator();
                         }
@@ -1313,6 +1390,7 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
         let name = match &tool {
             ArmedTool::Branch(c) => branch_tool_label(store, c),
             ArmedTool::Conductor(k) => conductor_label(k.as_str()).to_string(),
+            ArmedTool::Interface(k) => interface_label(*k).to_string(),
         };
         let pending = store.view.pending_source_node_id.is_some()
             || store.view.pending_conductor_source_id.is_some();

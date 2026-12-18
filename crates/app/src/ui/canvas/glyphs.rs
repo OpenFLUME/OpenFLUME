@@ -186,12 +186,20 @@ pub fn draw_interface(
     path: EdgePath,
     kind: &str,
     zoom: f32,
+    selected: bool,
+    hovered: bool,
     tint: Option<Color32>,
 ) {
-    let color = tint.unwrap_or(theme::EDGE_BRANCH);
+    let color = if selected {
+        theme::SELECT
+    } else if hovered {
+        theme::LINE_FOCUS
+    } else {
+        tint.unwrap_or(theme::EDGE_BRANCH)
+    };
     painter.extend(Shape::dashed_line(
         path.pts,
-        theme::stroke(1.4, color),
+        theme::stroke(if selected { 2.2 } else { 1.4 }, color),
         2.0,
         3.0,
     ));

@@ -1,14 +1,16 @@
 //! What is selected in the model.
 
-use openflume_core::schema::{BranchId, ConductorId, NetworkConfig, NodeId};
+use openflume_core::schema::{BranchId, ConductorId, InterfaceId, NetworkConfig, NodeId};
 
-/// One entity of a canvas multi-selection: the four bulk-editable kinds.
+/// One entity of a canvas multi-selection: the four bulk-editable kinds and
+/// interfaces.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MultiItem {
     Node(NodeId),
     Branch(BranchId),
     SolidNode(NodeId),
     Conductor(ConductorId),
+    Interface(InterfaceId),
 }
 
 impl MultiItem {
@@ -17,6 +19,7 @@ impl MultiItem {
             MultiItem::Node(id) | MultiItem::SolidNode(id) => id.as_str(),
             MultiItem::Branch(id) => id.as_str(),
             MultiItem::Conductor(id) => id.as_str(),
+            MultiItem::Interface(id) => id.as_str(),
         }
     }
     pub fn as_selection(&self) -> Selection {
@@ -25,6 +28,7 @@ impl MultiItem {
             MultiItem::Branch(id) => Selection::Branch(id.clone()),
             MultiItem::SolidNode(id) => Selection::SolidNode(id.clone()),
             MultiItem::Conductor(id) => Selection::Conductor(id.clone()),
+            MultiItem::Interface(id) => Selection::Interface(id.clone()),
         }
     }
 }
@@ -38,6 +42,7 @@ pub enum Selection {
     Group(String),
     SolidNode(NodeId),
     Conductor(ConductorId),
+    Interface(InterfaceId),
     Note(String),
     Multi(Vec<MultiItem>),
 }
@@ -49,6 +54,7 @@ pub enum EntityKind {
     Branch,
     SolidNode,
     Conductor,
+    Interface,
     Group,
     Note,
 }
@@ -60,6 +66,7 @@ impl Selection {
             Selection::Node(id) | Selection::SolidNode(id) => Some(id.as_str()),
             Selection::Branch(id) => Some(id.as_str()),
             Selection::Conductor(id) => Some(id.as_str()),
+            Selection::Interface(id) => Some(id.as_str()),
             Selection::Group(id) | Selection::Note(id) => Some(id),
             Selection::None | Selection::Multi(_) => None,
         }
@@ -72,6 +79,7 @@ impl Selection {
             Selection::Group(_) => EntityKind::Group,
             Selection::SolidNode(_) => EntityKind::SolidNode,
             Selection::Conductor(_) => EntityKind::Conductor,
+            Selection::Interface(_) => EntityKind::Interface,
             Selection::Note(_) => EntityKind::Note,
             Selection::None | Selection::Multi(_) => return None,
         })
@@ -84,6 +92,7 @@ impl Selection {
             EntityKind::Branch => Selection::Branch(id.into()),
             EntityKind::SolidNode => Selection::SolidNode(id.into()),
             EntityKind::Conductor => Selection::Conductor(id.into()),
+            EntityKind::Interface => Selection::Interface(id.into()),
             EntityKind::Group => Selection::Group(id),
             EntityKind::Note => Selection::Note(id),
         }
@@ -111,6 +120,7 @@ impl Selection {
             Selection::Branch(id) => cfg.branches.iter().any(|b| &b.id == id),
             Selection::SolidNode(id) => cfg.solid_nodes.iter().flatten().any(|n| &n.id == id),
             Selection::Conductor(id) => cfg.conductors.iter().flatten().any(|c| &c.id == id),
+            Selection::Interface(id) => cfg.interfaces.iter().flatten().any(|i| &i.id == id),
             Selection::Group(id) => cfg.groups.iter().flatten().any(|g| &g.id == id),
             Selection::Note(id) => cfg.notes.iter().flatten().any(|n| &n.id == id),
             Selection::Multi(items) => items.iter().any(|i| i.as_selection().exists_in(cfg)),

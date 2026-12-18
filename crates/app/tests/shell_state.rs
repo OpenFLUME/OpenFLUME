@@ -346,6 +346,7 @@ fn clip_text_round_trips_and_rejects_foreign_text() {
         solid_nodes: vec![],
         branches: vec![],
         conductors: vec![],
+        interfaces: vec![],
         notes: vec![],
     };
     assert!(

@@ -21,6 +21,7 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 - Interfaces: a piston, bellows or diaphragm between two fluid nodes, which may hold different fluids. Its displacement and velocity are transient states with mass, spring, preload, damping, seal friction and hard stops; steady solves place it by force balance. Results report position, velocity, both chamber volumes, the pressure and stop forces and a bottomed-out flag.
 - Node `compliance` (m³/Pa): an elastic wall whose volume follows the node pressure. Variable-volume nodes store mass at their current volume and include the boundary work −P·dV/dt in the gas and real-fluid energy balance. Models without interfaces or compliance give the same results as before.
 - Examples: **Water hammer accumulator** and **Piston tank blowdown**.
+- The editor creates, selects and edits interfaces: **Piston**, **Bellows** and **Diaphragm** under **Moving boundaries** in **Parts**, an **Interface** property panel with its validation messages, delete, duplicate, copy and paste, the outline, the model table, the command palette and sweep targets.
 - Phase-change solid nodes: `phaseChange` (melting temperature, latent heat, melting range) solves a solid node in enthalpy form and reports its melt fraction. Solids without it give the same results as before. Example: **Phase-change battery buffer**.
 
 ## [0.5.1] - 2026-12-17

@@ -7,8 +7,8 @@
 //! entry is pushed and the result is committed.
 
 use openflume_core::schema::{
-    Branch, Conductor, FluidNode, FluidSpec, Group, JunctionConfig, NetworkConfig, Note, SolidNode,
-    SpeciesConfig, UserComponentLibraryEntry,
+    Branch, Conductor, FluidNode, FluidSpec, Group, Interface, JunctionConfig, NetworkConfig, Note,
+    SolidNode, SpeciesConfig, UserComponentLibraryEntry,
 };
 
 use std::sync::Arc;
@@ -439,6 +439,28 @@ impl Store {
         self.edit(|c| {
             if let Some(k) = c.conductors.as_mut() {
                 k.retain(|k| k.id != id);
+            }
+        })
+    }
+
+    // ── interfaces ──────────────────────────────────────────────────────
+
+    pub fn add_interface(&mut self, interface: Interface) -> bool {
+        self.edit(|c| c.interfaces.get_or_insert_with(Vec::new).push(interface))
+    }
+
+    pub fn update_interface(&mut self, id: &str, f: impl FnOnce(&mut Interface)) -> bool {
+        self.edit(|c| {
+            if let Some(i) = c.interfaces.iter_mut().flatten().find(|i| i.id == id) {
+                f(i);
+            }
+        })
+    }
+
+    pub fn remove_interface(&mut self, id: &str) -> bool {
+        self.edit(|c| {
+            if let Some(i) = c.interfaces.as_mut() {
+                i.retain(|i| i.id != id);
             }
         })
     }

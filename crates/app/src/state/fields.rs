@@ -365,6 +365,53 @@ pub fn conductor_fields(kind: &str) -> &'static [FieldDef] {
     }
 }
 
+static INTERFACE: [FieldDef; 12] = [
+    num(f("area", "Area", AREA, 1e-4)),
+    opt(num(note(f("mass", "Mass", DIMLESS, 0.1), "kg"))),
+    opt(num(note(
+        f("springRate", "Spring rate", DIMLESS, 100.0),
+        "N/m",
+    ))),
+    opt(num(note(f("preload", "Preload", DIMLESS, 1.0), "N"))),
+    opt(num(note(f("damping", "Damping", DIMLESS, 1.0), "N·s/m"))),
+    opt(num(note(
+        f("frictionForce", "Seal friction", DIMLESS, 1.0),
+        "N",
+    ))),
+    opt(num(f(
+        "frictionVelocity",
+        "Friction velocity (blank = 1e-3 m/s)",
+        Q::Velocity,
+        1e-4,
+    ))),
+    opt(num(f(
+        "pressureDifference",
+        "Pressure difference held",
+        Q::Pressure,
+        1e3,
+    ))),
+    opt(num(f("initialPosition", "Initial position", LEN, 1e-3))),
+    opt(num(f(
+        "initialVelocity",
+        "Initial velocity",
+        Q::Velocity,
+        1e-3,
+    ))),
+    num(f("minPosition", "Lower stop", LEN, 1e-3)),
+    num(f("maxPosition", "Upper stop", LEN, 1e-3)),
+];
+
+/// The fields of an interface of `kind`, in display order: the required
+/// area and stops, and the optional fields the type accepts
+/// (`InterfaceKind::accepts`).  All are plain numbers in SI.
+pub fn interface_fields(kind: openflume_core::schema::InterfaceKind) -> Vec<FieldDef> {
+    INTERFACE
+        .iter()
+        .filter(|d| !d.optional || kind.accepts(d.key))
+        .copied()
+        .collect()
+}
+
 /// The `Param` stored under `key`, when present and a number / `{ expr }`.
 pub fn get_param(entity: &impl Serialize, key: &str) -> Option<Param> {
     serde_json::to_value(entity)
