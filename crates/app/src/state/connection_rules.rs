@@ -23,6 +23,14 @@ pub fn fluid_branch_endpoint_error(
     t::fluid_branch_endpoint_error(&topology_of(config), from, to)
 }
 
+pub fn interface_endpoint_error(
+    config: &NetworkConfig,
+    from: &str,
+    to: &str,
+) -> Option<&'static str> {
+    t::interface_endpoint_error(&topology_of(config), from, to)
+}
+
 pub fn conductor_endpoint_error(
     config: &NetworkConfig,
     kind: ConductorKind,

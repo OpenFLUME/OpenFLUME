@@ -167,16 +167,24 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
         .filter(|c| conductor_ids.contains(&c.id.as_str()))
         .collect();
 
-    ui.label(
-        RichText::new(format!(
-            "{} fluid node(s), {} solid node(s), {} branch(es), {} conductor(s)",
-            nodes.len(),
-            solids.len(),
-            branches.len(),
-            conductors.len()
-        ))
-        .color(theme::TEXT_2),
+    let interfaces = items
+        .iter()
+        .filter(|i| matches!(i, MultiItem::Interface(_)))
+        .count();
+    let mut counts = format!(
+        "{} fluid node(s), {} solid node(s), {} branch(es), {} conductor(s)",
+        nodes.len(),
+        solids.len(),
+        branches.len(),
+        conductors.len()
     );
+    if interfaces > 0 {
+        counts.push_str(&format!(", {interfaces} interface(s)"));
+    }
+    ui.label(RichText::new(counts).color(theme::TEXT_2));
+    if interfaces > 0 {
+        widgets::hint(ui, "Select one interface at a time to edit its fields.");
+    }
     widgets::hint(
         ui,
         "Edits apply to every selected element as one undo step.",

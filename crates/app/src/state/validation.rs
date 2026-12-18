@@ -22,6 +22,7 @@ pub fn is_authored(config: &NetworkConfig) -> bool {
         + config.solid_nodes.as_ref().map_or(0, Vec::len)
         + config.branches.len()
         + config.conductors.as_ref().map_or(0, Vec::len)
+        + config.interfaces.as_ref().map_or(0, Vec::len)
         > 0
 }
 
@@ -134,6 +135,12 @@ pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Opti
             (
                 c.id.as_str(),
                 (|id: String| Selection::Conductor(id.into())) as fn(String) -> Selection,
+            )
+        }))
+        .chain(config.interfaces.iter().flatten().map(|i| {
+            (
+                i.id.as_str(),
+                (|id: String| Selection::Interface(id.into())) as fn(String) -> Selection,
             )
         }))
         .chain(

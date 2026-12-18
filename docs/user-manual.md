@@ -1267,8 +1267,10 @@ internal node with no branch) to fix the position.
 
 The interface fields are plain numbers and are not formula-bindable. In the
 `.fn` text an interface is one record line (Appendix C). The editor draws an
-interface as a dotted tie between its nodes with a mark across the middle; edit
-its fields in **Model text**. Results report `position`, `velocity`,
+interface as a dotted tie between its nodes with a mark across the middle: a
+bar for a piston or diaphragm, a zig-zag for a bellows. Create one from
+**Moving boundaries** in **Parts** and edit it in the property panel (sections
+6.4 and 6.5). Results report `position`, `velocity`,
 `volumeFrom`, `volumeTo`, the pressure `force`, the `stopForce` and the
 `bottomedOut` flag, and the Results views list them under **Interfaces**.
 
@@ -3206,7 +3208,8 @@ the boundary pressures and run. It disappears when you place the first element.
 6.11). **Parts** opens for an empty model and **Outline** for a built one; your
 choice then holds for the session. Parts are grouped as **Nodes** (Boundary,
 Volume node, Text note), **Pipes and fittings**, **Valves and orifices**,
-**Pumps and turbomachinery**, **Thermal: solids and conductors** (Solid node,
+**Pumps and turbomachinery**, **Moving boundaries** (Piston, Bellows,
+Diaphragm), **Thermal: solids and conductors** (Solid node,
 Ambient, and the conduction, convection and radiation ties) and **Library
 components** (your local components, with **New component…**, refresh and
 **Component library…** beside the heading). Each flow section lists its common
@@ -3217,10 +3220,11 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
 - **Nodes, solids, ambients and notes**: drag the part onto the canvas, or click
   it and then click the canvas. A clicked part follows the pointer until you
   place it or press Escape.
-- **Flow components and thermal ties**: click the part to arm it for
-  click-then-click connecting (section 6.4); click it again, or press Escape, to
-  release it. Dragging a flow part onto an existing branch changes that branch's
-  type, and a thermal tie retypes a conductor the same way.
+- **Flow components, interfaces and thermal ties**: click the part to arm it
+  for click-then-click connecting (section 6.4); click it again, or press
+  Escape, to release it. Dragging a flow part onto an existing branch changes
+  that branch's type. A thermal tie retypes a conductor and an interface part
+  retypes an interface the same way.
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
 Space-drag, middle-drag and right-drag also pan. Pinch, or Ctrl/Cmd + scroll,
@@ -3326,7 +3330,16 @@ above it, right-click it and choose **Change type…**, double-click it, or use
 **Click, then click.** Arm a component (click it in **Parts**, or press **P**,
 **V** or **O** for a pipe, valve or orifice), click a source node, then click a
 target node. The connection is created with the component's defaults, and the
-tool stays armed for the next one. A hint at the bottom of the canvas reads
+tool stays armed for the next one. A port drag from one fluid node to another
+while a tool is armed creates the same connection.
+
+**Interfaces.** Arm **Piston**, **Bellows** or **Diaphragm** under **Moving
+boundaries** and connect two fluid nodes, by click-then-click or by a port drag
+onto the second node. The first node is `from`, the second `to`. A new
+interface has 0.01 m² of area and stops at ±0.05 m, a piston a 1 kg mass and a
+bellows a spring rate of 10⁴ N/m. Its type chip lists the three types. An armed
+interface dropped on empty canvas creates nothing, since both chambers must
+exist. A hint at the bottom of the canvas reads
 _click a source node, then click a target node to connect_, then _now click the
 target node_. Click the source again to release it. A port drag while a tool is
 armed creates that tool's component.
@@ -3342,19 +3355,22 @@ tool. Clicking empty canvas drops a pending source and clears the selection, but
 leaves the tool armed.
 
 Connection rules are enforced on creation, with a red banner that explains a
-rejection: fluid branches join only fluid nodes; conduction and radiation join
-only thermal nodes; convection needs one fluid end and one thermal end. The
+rejection: fluid branches and interfaces join only fluid nodes; conduction and
+radiation join only thermal nodes; convection needs one fluid end and one
+thermal end. The
 banner stays until your next action.
 
 Connecting to a group container asks **Select member node** when more than one
 member qualifies, and connects directly when exactly one does.
 
-**To select,** click an element; the property panel shows it, and after a
+**To select,** click an element (an interface is picked anywhere along its
+dotted tie); the property panel shows it, and after a
 converged run its solved values head the panel (section 6.5). A drag on empty
 canvas selects the nodes the box touches. Shift-click toggles an element, and
 Shift-drag adds a box to the selection; clicking empty canvas clears it. A bar
-above the selection offers, for a single connection, its type button, then
-**Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original) and **Delete**.
+above the selection offers, for a single connection or interface, its type
+button, then **Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original;
+a single connection or interface is copied in parallel) and **Delete**.
 **More selection actions** holds **Repeat as chain…** and **Split…** (section
 3.13) and **Create subnetwork**. Right-click an element for the same actions,
 with **Change type…** first on a connection.
@@ -3375,7 +3391,8 @@ a subnetwork tab stays there.
 
 With nothing selected the panel reads _Select a node, branch, or group to edit
 properties._ Otherwise its title names the selection: **Node**, **Solid node**,
-**Branch**, **Conductor**, **Subnetwork**, **Note** or **N selected**.
+**Branch**, **Conductor**, **Interface**, **Subnetwork**, **Note** or **N
+selected**.
 
 **Results.** After a converged steady run, or a transient with at least two
 time steps, a **Results (N)** section opens at the top with every solved value
@@ -3446,12 +3463,27 @@ parameters. Convection conductors have a heat-transfer-model editor with
 per-model inputs and suitability warnings; **Specified h (constant or
 equation)** takes a number or an equation (the `custom` model).
 
+**Interface.** **Label**, **From**, **To** and **Type** (Piston, Bellows or
+Diaphragm), then **Area**, the optional fields the type accepts (section 3.14:
+**Mass**, **Spring rate**, **Preload**, **Damping**, **Seal friction**,
+**Friction velocity**, **Pressure difference held**, **Initial position**,
+**Initial velocity**) and the **Lower stop** and **Upper stop**. Lengths,
+areas, pressures and velocities use your display units; mass, spring rate,
+forces and damping are in kg, N/m, N and N·s/m. A blank optional field is
+absent. Changing **Type** keeps the label, the ends, the area, the stops and
+every field the new type accepts, drops the rest, and gives a bellows its
+required spring rate. Validation messages about the interface, such as a stop
+that empties a chamber, appear below the fields. After a run, the **Results**
+section shows its position, velocity, chamber volumes, forces and whether it is
+on a stop.
+
 **Subnetwork.** **Label**, position, member count, **Open tab**, **Ungroup**.
 
 **Note.** **Text**, **X**, **Y**, **Width**, **Height**, **Delete note**.
 
 **Multi-selection** groups the selection by kind and edits shared numeric fields
-in bulk, marking differing values **Mixed**. Labels, endpoints, schedules, gas
+in bulk, marking differing values **Mixed**. Interfaces in a multi-selection
+are counted and edited one at a time. Labels, endpoints, schedules, gas
 cushions, property specs, convection models and physical positions are not
 bulk-edited.
 
@@ -3744,7 +3776,8 @@ never written to the model file or to browser storage. For larger studies,
 take any number of parameters, addressed by path into the model.
 
 Under **Define a sweep**, pick a **Sweep target** from the grouped list of
-settings, fluid-node, solid-node, branch and conductor fields (with a filter box
+settings, fluid-node, solid-node, branch, conductor and interface fields (with
+a filter box
 for large models), then set **Start**, **End** and **Variants** (1 to 25,
 linear spacing including both ends). Values are in SI whatever the display
 units. **Run sweep** creates and starts the job, **Create** defines it without
@@ -3791,7 +3824,7 @@ variant and marks everything below as belonging to it. Below it:
   Units and Extensibility, each with its current value. A click opens the
   Setup tab on that section.
 - **Element sections**: fluid nodes, branches, solid nodes, conductors,
-  subnetworks and notes. Each row carries the symbol the canvas draws: a circle
+  interfaces, subnetworks and notes. Each row carries the symbol the canvas draws: a circle
   for an internal node, a rounded square for a boundary, a diamond for a solid
   (dashed when ambient), and the component's P&ID glyph for branches and
   conductors. A click selects the element and brings it into view.

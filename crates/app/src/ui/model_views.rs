@@ -3,7 +3,7 @@
 use egui::{Id, Key, RichText, TextEdit, Ui};
 use openflume_core::text::ParseErrorSeverity;
 
-use crate::state::component_registry::{component_label, conductor_label};
+use crate::state::component_registry::{component_label, conductor_label, interface_label};
 use crate::state::fields::get_param;
 use crate::state::format::format_sig;
 use crate::state::selection::Selection;
@@ -516,6 +516,40 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .collect(),
     });
     out.push(Table {
+        title: "Interfaces",
+        kind: K::Interface,
+        headers: vec![
+            col("ID"),
+            col("Name"),
+            col("Type"),
+            col("From"),
+            col("To"),
+            qcol("Area", QuantityKind::Area),
+            qcol("Lower stop", QuantityKind::Length),
+            qcol("Upper stop", QuantityKind::Length),
+        ],
+        rows: c
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|i| {
+                (
+                    i.id.to_string(),
+                    vec![
+                        Cell::text(i.id.clone()),
+                        Cell::text(i.label.clone().unwrap_or_default()),
+                        Cell::text(interface_label(i.kind)),
+                        Cell::text(i.from.clone()),
+                        Cell::text(i.to.clone()),
+                        value_cell(store, Some(i.area), QuantityKind::Area),
+                        value_cell(store, Some(i.min_position), QuantityKind::Length),
+                        value_cell(store, Some(i.max_position), QuantityKind::Length),
+                    ],
+                )
+            })
+            .collect(),
+    });
+    out.push(Table {
         title: "Notes",
         kind: K::Note,
         headers: vec![col("ID"), col("Text"), ncol("X"), ncol("Y")],
@@ -590,6 +624,12 @@ fn table_view(
                 .iter()
                 .flatten()
                 .flat_map(|k| [k.from.as_str(), k.to.as_str()]),
+        )
+        .chain(
+            c.interfaces
+                .iter()
+                .flatten()
+                .flat_map(|i| [i.from.as_str(), i.to.as_str()]),
         )
         .collect();
     let disconnected = c

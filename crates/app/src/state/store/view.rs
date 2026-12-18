@@ -2,7 +2,7 @@
 //! the setters of persisted preferences.  Session-only (not persisted) except
 //! the preferences in [`Prefs`](crate::state::persistence::Prefs).
 
-use openflume_core::schema::NodeId;
+use openflume_core::schema::{InterfaceKind, NodeId};
 
 use super::Store;
 use crate::state::persistence::CanvasVisibility;
@@ -45,6 +45,9 @@ pub struct ViewState {
     pub branch_tool: Option<String>,
     /// Armed conductor kind when adding a conductor.
     pub conductor_tool: Option<String>,
+    /// Armed interface type when adding an interface (its click-click source
+    /// is `pending_source_node_id`, as for a branch).
+    pub interface_tool: Option<InterfaceKind>,
     /// First click of click-click branch / conductor creation.
     pub pending_source_node_id: Option<String>,
     pub pending_conductor_source_id: Option<String>,
@@ -68,6 +71,7 @@ impl Default for ViewState {
             show_command_palette: false,
             branch_tool: None,
             conductor_tool: None,
+            interface_tool: None,
             pending_source_node_id: None,
             pending_conductor_source_id: None,
             open_group_tabs: Vec::new(),
@@ -88,6 +92,7 @@ impl ViewState {
         self.active_tab = AppTab::Editor;
         self.branch_tool = None;
         self.conductor_tool = None;
+        self.interface_tool = None;
         self.pending_source_node_id = None;
         self.pending_conductor_source_id = None;
         self.canvas_focus_request = None;
@@ -157,12 +162,25 @@ impl Store {
             crate::state::component_library::ResolvedTool::StaleLocal(_)
         );
         self.view.branch_tool = if stale { None } else { tool };
+        self.view.interface_tool = None;
         self.view.pending_source_node_id = None;
     }
 
     pub fn set_conductor_tool(&mut self, tool: Option<String>) {
         self.view.conductor_tool = tool;
+        self.view.interface_tool = None;
         self.view.pending_conductor_source_id = None;
+    }
+
+    /// Arm / disarm an interface tool.  Arming disarms the branch and
+    /// conductor tools; either of those setters disarms this one.
+    pub fn set_interface_tool(&mut self, tool: Option<InterfaceKind>) {
+        if tool.is_some() {
+            self.set_branch_tool(None);
+            self.set_conductor_tool(None);
+        }
+        self.view.interface_tool = tool;
+        self.view.pending_source_node_id = None;
     }
 
     pub fn set_pending_source_node_id(&mut self, id: Option<String>) {

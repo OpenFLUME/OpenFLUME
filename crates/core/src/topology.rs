@@ -180,6 +180,23 @@ where
     None
 }
 
+/// `None` when a moving-boundary interface may join `from` and `to`;
+/// otherwise the reason.  An interface separates two fluid volumes, so the
+/// rule is the fluid branch's with its own wording.
+pub fn interface_endpoint_error<Q>(model: &TopologyModel, from: &Q, to: &Q) -> Option<&'static str>
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
+    if from == to {
+        return Some("An interface requires two different fluid nodes");
+    }
+    if !is_fluid_node(model, from) || !is_fluid_node(model, to) {
+        return Some("Interfaces can connect only fluid nodes");
+    }
+    None
+}
+
 /// `None` when a conductor of `kind` may connect `from` → `to`; otherwise the reason.
 pub fn conductor_endpoint_error<Q>(
     model: &TopologyModel,
