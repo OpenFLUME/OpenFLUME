@@ -14,6 +14,7 @@
 
 use crate::fluids::{FluidError, FluidModel, FluidResult, PSState};
 use crate::js_compat::js_max;
+use crate::math::DetMath;
 
 /// 1/φ for the golden-section search.
 const INV_PHI: f64 = 0.618_033_988_749_894_9;
@@ -26,6 +27,15 @@ const SEARCH_REL_WIDTH: f64 = 1e-9;
 /// Upper bound on golden-section iterations (0.618⁶⁰ ≈ 3e-13 of the
 /// interval: never reached for a positive lower bound).
 const SEARCH_MAX_ITER: usize = 60;
+
+/// Width in ln p at which the sonic-point root of
+/// [`Isentrope::sonic_critical`] stops: p* to 1e-12 relative.  G is flat
+/// there, so G* is exact to the square of this width.
+const SONIC_LN_P_TOL: f64 = 1e-12;
+
+/// Upper bound on Brent iterations of the sonic-point root (it converges
+/// superlinearly in fewer than ten from a factor-of-two bracket).
+const SONIC_MAX_ITER: usize = 60;
 
 /// The maximum of `f` on `[a, b]` by golden-section search, as `(x, f(x))`.
 /// `f` must be unimodal on the interval.  The end point `a` is compared too,
@@ -111,6 +121,157 @@ impl<'a> Isentrope<'a> {
     /// The critical (maximum) mass flux on `[p_low, p0]` as `(p*, G*)`.
     pub fn critical(&self, p_low: f64) -> FluidResult<(f64, f64)> {
         golden_max(|p| self.mass_flux(p), p_low, self.p0)
+    }
+
+    /// The critical mass flux as [`critical`](Self::critical) finds it, at
+    /// the sonic point of the isentrope.  Along it `∂G/∂p|s = (u² − a²) /
+    /// (a² u)`, so the maximum of G is where the velocity reaches the speed
+    /// of sound: the root of `F(ln p) = 2 (h₀ − h) − a²`, bracketed by
+    /// halving p from p₀ and closed by Brent's method to
+    /// 1e-12 in ln p.  About ten flashes instead of the search's
+    /// fifty; G* agrees with the search's to the square of the bracket
+    /// width.  An isentrope that reaches the dome (no speed of sound) or no
+    /// sonic point above `p_low` takes the search.
+    pub fn sonic_critical(&self, p_low: f64) -> FluidResult<(f64, f64)> {
+        match self.sonic_pressure(p_low)? {
+            Some(p) => Ok((p, self.mass_flux(p)?)),
+            None => self.critical(p_low),
+        }
+    }
+
+    /// `F(ln p)` of [`sonic_critical`](Self::sonic_critical); `None` without
+    /// a speed of sound.
+    fn sonic_residual(&self, x: f64) -> FluidResult<Option<f64>> {
+        let st = self.state(x.dexp())?;
+        Ok(st.speed_of_sound.map(|a| 2.0 * (self.h0 - st.h) - a * a))
+    }
+
+    fn sonic_pressure(&self, p_low: f64) -> FluidResult<Option<f64>> {
+        if !(p_low > 0.0 && p_low < self.p0) {
+            return Ok(None);
+        }
+        let x_low = p_low.dln();
+        let mut b = self.p0.dln();
+        let Some(mut fb) = self.sonic_residual(b)? else {
+            return Ok(None);
+        };
+        if !(fb < 0.0) {
+            return Ok(None);
+        }
+        // Bracket: F < 0 at p₀ (at rest), F > 0 once supersonic.
+        let mut a = b;
+        let mut fa = fb;
+        while fa < 0.0 {
+            b = a;
+            fb = fa;
+            if a <= x_low {
+                return Ok(None);
+            }
+            a = js_max(a - core::f64::consts::LN_2, x_low);
+            match self.sonic_residual(a)? {
+                Some(f) => fa = f,
+                None => return Ok(None),
+            }
+        }
+        if !fa.is_finite() {
+            return Ok(None);
+        }
+        // Brent's method (Brent, *Algorithms for Minimization without
+        // Derivatives*, Prentice-Hall 1973, ch. 4, `zero`).
+        let (mut c, mut fc) = (a, fa);
+        let mut d = b - a;
+        let mut e = d;
+        for _ in 0..SONIC_MAX_ITER {
+            if (fb > 0.0) == (fc > 0.0) {
+                c = a;
+                fc = fa;
+                d = b - a;
+                e = d;
+            }
+            if fc.abs() < fb.abs() {
+                a = b;
+                b = c;
+                c = a;
+                fa = fb;
+                fb = fc;
+                fc = fa;
+            }
+            let tol = 0.5 * SONIC_LN_P_TOL;
+            let m = 0.5 * (c - b);
+            if m.abs() <= tol || fb == 0.0 {
+                break;
+            }
+            if e.abs() >= tol && fa.abs() > fb.abs() {
+                let s = fb / fa;
+                let (mut p, mut q);
+                if a == c {
+                    p = 2.0 * m * s;
+                    q = 1.0 - s;
+                } else {
+                    let qa = fa / fc;
+                    let r = fb / fc;
+                    p = s * (2.0 * m * qa * (qa - r) - (b - a) * (r - 1.0));
+                    q = (qa - 1.0) * (r - 1.0) * (s - 1.0);
+                }
+                if p > 0.0 {
+                    q = -q;
+                } else {
+                    p = -p;
+                }
+                if 2.0 * p < (3.0 * m * q - (tol * q).abs()).min((e * q).abs()) {
+                    e = d;
+                    d = p / q;
+                } else {
+                    d = m;
+                    e = m;
+                }
+            } else {
+                d = m;
+                e = m;
+            }
+            a = b;
+            fa = fb;
+            b += if d.abs() > tol { d } else { tol.copysign(m) };
+            match self.sonic_residual(b)? {
+                Some(f) => fb = f,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(b.dexp()))
+    }
+
+    /// `(∂s₀/∂p₀, ∂s₀/∂h₀)` of the stagnation entropy, from the Gibbs
+    /// relation `T ds = dh − dp/ρ`: `(−1/(ρ₀T₀), 1/T₀)`.
+    pub fn entropy_partials(&self) -> FluidResult<(f64, f64)> {
+        let st = self.fluid.state_ph(self.p0, self.h0)?;
+        Ok((-1.0 / (st.rho * st.t), 1.0 / st.t))
+    }
+
+    /// `(∂h/∂p₀, ∂h/∂h₀, ∂h/∂p)` of the enthalpy `h(p, s₀)` of `state`, the
+    /// state at `p` on the isentrope.  Along an isobar `∂h/∂s = T`, along
+    /// the isentrope `∂h/∂p = 1/ρ`.
+    pub fn enthalpy_partials(&self, state: &PSState) -> FluidResult<[f64; 3]> {
+        let (ds_dp0, ds_dh0) = self.entropy_partials()?;
+        Ok([state.t * ds_dp0, state.t * ds_dh0, 1.0 / state.rho])
+    }
+
+    /// `(∂G/∂p₀, ∂G/∂h₀, ∂G/∂p)` of the mass flux [`mass_flux`](Self::mass_flux)
+    /// at `p`, `state` the state there.  With `V = √(2 (h₀ − h))`, at fixed p
+    /// `∂ρ/∂s = T ∂ρ/∂h|p` and `∂h/∂s = T`; along the isentrope
+    /// `∂ρ/∂p|s = ∂ρ/∂p|h + ∂ρ/∂h|p / ρ` and `∂h/∂p|s = 1/ρ`.  Zero where the
+    /// flux is identically zero (`p ≥ p₀`, no velocity).
+    pub fn mass_flux_partials(&self, p: f64, state: &PSState) -> FluidResult<[f64; 3]> {
+        let v = self.velocity(state);
+        if !(p < self.p0) || !(v > 0.0) {
+            return Ok([0.0; 3]);
+        }
+        let d = self.fluid.derivatives_ph(p, state.h)?;
+        let (rho, t) = (state.rho, state.t);
+        let dg_ds = t * d.drho_dh_p * v - rho * t / v;
+        let dg_dh0 = rho / v;
+        let dg_dp = (d.drho_dp_h + d.drho_dh_p / rho) * v - 1.0 / v;
+        let (ds_dp0, ds_dh0) = self.entropy_partials()?;
+        Ok([dg_ds * ds_dp0, dg_ds * ds_dh0 + dg_dh0, dg_dp])
     }
 }
 
