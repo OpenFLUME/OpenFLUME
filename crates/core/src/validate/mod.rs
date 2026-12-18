@@ -19,6 +19,7 @@
 //! | [`logic`]             | register + `LogicRule` expression checks                  |
 //! | [`controllers`]       | PID/register controller reference and range checks        |
 //! | [`junctions`]         | reacting-junction reference / type / fluid checks         |
+//! | [`shafts`]            | shaft ids, members, rotor parameters, pumpSpeed conflicts |
 //! | [`component_library`] | declarative component-library syntax checks               |
 //! | [`external_transport`]| consumers of fluids declared `params.transport = "external"` |
 //! | [`expressions`]       | shared parse-only `check_expression` helper               |
@@ -60,6 +61,7 @@ pub mod junctions;
 pub mod logic;
 pub mod nodes;
 pub mod references;
+pub mod shafts;
 pub mod solid_nodes;
 pub mod species;
 pub mod transient_settings;
@@ -195,6 +197,8 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
     ));
 
     errors.extend(component_library::validate_component_library(config));
+
+    errors.extend(shafts::validate_shafts(config));
 
     errors.extend(ValidationIssue::others(
         external_transport::validate_external_transport(config),

@@ -11,12 +11,13 @@ use crate::run::Solution;
 
 /// The entity tables of a result, in report order, with the singular used in
 /// CSV column names.
-pub const ENTITY_TABLES: [(&str, &str); 5] = [
+pub const ENTITY_TABLES: [(&str, &str); 6] = [
     ("nodes", "node"),
     ("branches", "branch"),
     ("solidNodes", "solid"),
     ("conductors", "conductor"),
     ("junctions", "junction"),
+    ("shafts", "shaft"),
 ];
 
 #[must_use]
@@ -162,15 +163,19 @@ pub fn to_csv(solution: &Solution) -> String {
     out
 }
 
-/// An entity's fields with the nested nozzle performance block spread out as
-/// `nozzle.<quantity>`.
+/// An entity's fields with the nested nozzle and turbomachine performance
+/// blocks spread out as `nozzle.<quantity>` and `turbomachine.<quantity>`.
 fn flat_fields(fields: &serde_json::Map<String, Value>) -> Vec<(String, &Value)> {
     let mut out = Vec::new();
     for (quantity, v) in fields {
         match v {
-            Value::Object(inner) if quantity == "nozzle" => {
+            Value::Object(inner)
+                if quantity == "nozzle"
+                    || quantity == "turbomachine"
+                    || quantity == "memberTorques" =>
+            {
                 for (q, iv) in inner {
-                    out.push((format!("nozzle.{q}"), iv));
+                    out.push((format!("{quantity}.{q}"), iv));
                 }
             }
             _ => out.push((quantity.clone(), v)),
@@ -317,6 +322,52 @@ pub fn to_summary(solution: &Solution) -> String {
                     regime.and_then(Value::as_str).unwrap_or("-"),
                 );
             }
+        }
+        let machines: Vec<_> = branches
+            .iter()
+            .filter_map(|(id, b)| Some((id, b.get("turbomachine")?)))
+            .collect();
+        if !machines.is_empty() {
+            let _ = writeln!(
+                out,
+                "\n{:<w$}  {:>14}  {:>14}  {:>14}  {:>14}  {:>14}  {:>14}",
+                "machine",
+                "speed [rpm]",
+                "PR",
+                "efficiency",
+                "power [W]",
+                "torque [N m]",
+                "outlet T [K]"
+            );
+            for (id, m) in machines {
+                let _ = writeln!(
+                    out,
+                    "{id:<w$}  {:>14}  {:>14}  {:>14}  {:>14}  {:>14}  {:>14}",
+                    fmt_g(last_or_scalar(m.get("speed"))),
+                    fmt_g(last_or_scalar(m.get("pressureRatio"))),
+                    fmt_g(last_or_scalar(m.get("efficiency"))),
+                    fmt_g(last_or_scalar(m.get("power"))),
+                    fmt_g(last_or_scalar(m.get("torque"))),
+                    fmt_g(last_or_scalar(m.get("outletTemperature"))),
+                );
+            }
+        }
+    }
+    if let Some(Value::Object(shafts)) = value.get("shafts") {
+        let w = shafts.keys().map(|k| k.len()).max().unwrap_or(0).max(5);
+        let _ = writeln!(
+            out,
+            "\n{:<w$}  {:>14}  {:>14}  {:>14}",
+            "shaft", "speed [rpm]", "loss [N m]", "net [N m]"
+        );
+        for (id, s) in shafts {
+            let _ = writeln!(
+                out,
+                "{id:<w$}  {:>14}  {:>14}  {:>14}",
+                fmt_g(last_or_scalar(s.get("speed"))),
+                fmt_g(last_or_scalar(s.get("lossTorque"))),
+                fmt_g(last_or_scalar(s.get("netTorque"))),
+            );
         }
     }
     out

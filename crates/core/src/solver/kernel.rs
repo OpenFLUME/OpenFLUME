@@ -52,11 +52,13 @@ use super::dof_map::{DofKind, DofMap, EnergyKind};
 use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
+use super::turbomachinery::{MachineIn, ideal_gas, work_into_fluid};
 use super::types::{
     ConductorKind, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
     area_or_nan,
 };
 use crate::components::heat_exchanger::StreamInlet;
+use crate::components::turbomachinery::{MachineInlet, TurbineFlow};
 use crate::components::{
     BranchEnd, DropContext, IdealChamber, InjectorInlet, kinetic_end_area, orifice_kappa,
 };
@@ -1162,6 +1164,10 @@ impl NewtonKernel {
                 self.mass_flow_law_row(io, mode, j, p_from, p_to, x, r, sc)?;
                 return Ok(true);
             }
+            MomentumClosure::Turbine | MomentumClosure::Compressor => {
+                self.turbomachine_row(io, mode, j, p_from, p_to, x, r, sc)?;
+                return Ok(true);
+            }
             _ => {}
         }
 
@@ -1406,6 +1412,163 @@ impl NewtonKernel {
         Ok(())
     }
 
+    /// Total temperature of `node` at the iterate: from its enthalpy on the
+    /// statePH path, else the frozen node temperature.
+    fn iterate_temperature<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        p: S,
+        x: &[S],
+    ) -> SolverResult<S> {
+        if self.use_ph[node] {
+            let h = self.node_h_from_x(io, node, x)?;
+            Ok(mode.ph(io, node, p, h)?.t)
+        } else {
+            Ok(S::constant(io.state.node_t[node]))
+        }
+    }
+
+    /// Turbine and compressor momentum rows: the machine's mass-flow law.
+    /// A compressor delivers from → to at `ṁ_map(P_from, T_from, P_to/P_from,
+    /// N)`; a turbine passes flow from its high-pressure side,
+    /// `ṁ − sgn(P_from − P_to)·ṁ_turbine(P_hi, T_hi, P_lo, N)`.  Map and
+    /// ellipse laws are differentiated exactly; the real-fluid nozzle law is
+    /// value-only and FD-patched.
+    #[allow(clippy::too_many_arguments)]
+    fn turbomachine_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let mdot = x[row];
+        if b.closure == MomentumClosure::Compressor {
+            let t = self.iterate_temperature(io, mode, b.from_idx, p_from, x)?;
+            let pt = b
+                .compressor()?
+                .operating_point(&MachineInlet { p: p_from, t }, p_to);
+            r[row] = mdot - pt.mdot;
+            return Ok(());
+        }
+        let from_is_high = p_from.value() >= p_to.value();
+        let (hi, p_hi, p_lo) = if from_is_high {
+            (b.from_idx, p_from, p_to)
+        } else {
+            (b.to_idx, p_to, p_from)
+        };
+        let sign = if from_is_high { 1.0 } else { -1.0 };
+        let turbine = b.turbine()?;
+        let fluid = &ctx.node_fluid[hi];
+        let gas = ideal_gas(&**fluid);
+        if gas.is_none() && matches!(turbine.flow, TurbineFlow::Nozzle(_)) {
+            if S::HAS_DERIVATIVE {
+                sc.cols.clear();
+                sc.cols.push(row);
+                self.dof
+                    .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
+                self.dof
+                    .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
+                mode.mark_fd(row, &sc.cols);
+                r[row] = S::constant(0.0);
+            } else {
+                let h = self.node_h_from_x(io, hi, x)?.value();
+                let law = turbine.real_nozzle_flow(&**fluid, p_hi.value(), h, p_lo.value())?;
+                r[row] = mdot - S::constant(law * sign);
+            }
+            return Ok(());
+        }
+        let t = self.iterate_temperature(io, mode, hi, p_hi, x)?;
+        let pt = turbine.operating_point(&MachineInlet { p: p_hi, t }, p_lo, S::constant(0.0), gas);
+        r[row] = mdot - pt.mdot * sign;
+        Ok(())
+    }
+
+    /// Shaft power each turbomachine adds to the fluid at the iterate \[W\]
+    /// (negative for a turbine), with a flag for the real-fluid machines whose
+    /// isentrope is value-only (their energy entries are FD-patched on the
+    /// dual path).
+    fn turbomachine_work<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        x: &[S],
+    ) -> SolverResult<Vec<(S, bool)>> {
+        let ctx = io.ctx;
+        let mut out = Vec::with_capacity(ctx.turbomachines.len());
+        for &j in &ctx.turbomachines {
+            let b = &ctx.branches[j];
+            let up = b.from_idx;
+            let fluid = &*ctx.node_fluid[up];
+            let value_only = ideal_gas(fluid).is_none();
+            if value_only && S::HAS_DERIVATIVE {
+                out.push((S::constant(0.0), true));
+                continue;
+            }
+            let p_in = self.pressure_at(io, up, x);
+            let h_in = self.node_h_from_x(io, up, x)?;
+            let t_in = mode.ph(io, up, p_in, h_in)?.t;
+            let cp = if value_only {
+                S::constant(0.0)
+            } else {
+                mode.cp(io, up, p_in, h_in)?
+            };
+            let m = MachineIn {
+                mdot: x[ctx.n_int + j],
+                p_in,
+                t_in,
+                h_in: h_in.value(),
+                cp,
+                p_out: self.pressure_at(io, b.to_idx, x),
+            };
+            out.push((work_into_fluid(b, fluid, &m)?, false));
+        }
+        Ok(out)
+    }
+
+    /// Add the turbomachine work delivered into internal node `i` (the
+    /// outlet node of the machine, flow forward).
+    #[allow(clippy::too_many_arguments)]
+    fn add_turbomachine_work<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        i: usize,
+        energy_idx: usize,
+        work: &[(S, bool)],
+        mut h_sum: S,
+        sc: &mut FaceScratch<S>,
+    ) -> S {
+        let ctx = io.ctx;
+        let node = ctx.internal_nodes[i];
+        for (k, &j) in ctx.turbomachines.iter().enumerate() {
+            let b = &ctx.branches[j];
+            if b.to_idx != node {
+                continue;
+            }
+            let (w, fd) = work[k];
+            if fd {
+                sc.cols.clear();
+                sc.cols.push(ctx.n_int + j);
+                self.dof.cols_for_node(b.from_idx, true, &mut sc.cols);
+                self.dof.cols_for_node(b.to_idx, true, &mut sc.cols);
+                mode.mark_fd(energy_idx, &sc.cols);
+            } else {
+                h_sum += w;
+            }
+        }
+        h_sum
+    }
+
     /// Regulator momentum row.
     #[allow(clippy::too_many_arguments)]
     fn regulator_row<S: DropScalar, M: Mode<S>>(
@@ -1565,6 +1728,11 @@ impl NewtonKernel {
         let state = io.state;
         let n_int = ctx.n_int;
         let hx_q = self.heat_exchanger_duties(io, mode, x)?;
+        let turbo_w = if ctx.turbomachines.is_empty() {
+            Vec::new()
+        } else {
+            self.turbomachine_work(io, mode, x)?
+        };
         for i in 0..n_int {
             let node = ctx.internal_nodes[i];
             let Some(energy_idx) = self.energy_col_h(node) else {
@@ -1621,6 +1789,9 @@ impl NewtonKernel {
             } = self.node_energy_flows(io, mode, node, rho_curr, x)?;
             h_sum = self.add_branch_heat(io, mode, i, energy_idx, h_sum, x, sc)?;
             h_sum = self.add_exchanger_duty(io, i, &hx_q, h_sum, x);
+            if !turbo_w.is_empty() {
+                h_sum = self.add_turbomachine_work(io, mode, i, energy_idx, &turbo_w, h_sum, sc);
+            }
             let (q_conv, convects) = self.convection_heat_rate(io, mode, node, t_curr, x)?;
             has_energy_coupling |= convects;
             let q = ctx.heat_input_of_node(node);

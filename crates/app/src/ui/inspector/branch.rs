@@ -3,7 +3,7 @@
 use egui::{Id, RichText, Ui};
 use openflume_core::schema::{
     BoilingModel, BranchComponent, ChannelEnd, Extrapolate, HeatExchangerArrangement,
-    InjectorModel, Param, ResistanceK, StopValve,
+    InjectorModel, Param, ResistanceK, StopValve, TurbineFlowModel,
 };
 use serde_json::{Value, json};
 
@@ -248,6 +248,41 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 &opts,
             ) {
                 set_json(store, id, "model", m.map(|m| json!(m.as_str())));
+            }
+        }
+        BranchComponent::Turbine {
+            map, flow_model, ..
+        } => {
+            if let Some(m) = map {
+                ui.label(format!(
+                    "Map: {} speed lines × {} pressure ratios",
+                    m.speeds.len(),
+                    m.pressure_ratios.len()
+                ));
+            } else {
+                let opts = [
+                    (Some(TurbineFlowModel::Ellipse), "Stodola ellipse"),
+                    (Some(TurbineFlowModel::Nozzle), "Choked nozzle"),
+                ];
+                if let Some(m) = select(
+                    ui,
+                    Id::unique((&salt, "turbine-flow-model")),
+                    "Flow model",
+                    flow_model,
+                    &opts,
+                ) {
+                    set_json(store, id, "flowModel", m.map(|m| json!(m.as_str())));
+                }
+            }
+        }
+        BranchComponent::Compressor { map, .. } => {
+            ui.label(format!(
+                "Map: {} speed lines × {} β lines",
+                map.speeds.len(),
+                map.betas.len()
+            ));
+            if let Some(src) = &map.source {
+                ui.label(RichText::new(src).small().weak());
             }
         }
         BranchComponent::Valve {

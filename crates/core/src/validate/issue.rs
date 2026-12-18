@@ -68,6 +68,7 @@ pub enum IssueField {
     Registers,
     Species,
     Fluids,
+    Shafts,
 }
 
 impl IssueField {
@@ -82,6 +83,7 @@ impl IssueField {
             IssueField::Registers => "registers",
             IssueField::Species => "species",
             IssueField::Fluids => "fluids",
+            IssueField::Shafts => "shafts",
         }
     }
 }
@@ -193,6 +195,22 @@ pub enum ComponentProblem {
     HxOutletBoundary { stream: BranchId, node: NodeId },
     #[error("does not support networks with species transport")]
     HxSpecies,
+    #[error("map {detail}")]
+    MapInvalid { detail: String },
+    #[error("requires a map or a flowModel (ellipse or nozzle)")]
+    TurbineNeedsFlowModel,
+    #[error(
+        "flowModel ellipse requires positive designMassFlow, designInletPressure and designInletTemperature and a designPressureRatio above 1"
+    )]
+    TurbineEllipseDesign,
+    #[error("flowModel nozzle requires a positive nozzleArea")]
+    TurbineNozzleArea,
+    #[error("requires an efficiency in (0,1] without a map")]
+    TurbineEfficiency,
+    #[error(
+        "meanDiameter and designVelocityRatio must be given together, both positive, without a map"
+    )]
+    TurbineVelocityRatio,
 }
 
 /// One semantic validation problem.  `Display` is the user-facing message.
@@ -518,6 +536,8 @@ impl ComponentKind {
             ComponentKind::Injector => "Injector",
             ComponentKind::Nozzle => "Nozzle",
             ComponentKind::HeatExchanger => "Heat exchanger",
+            ComponentKind::Turbine => "Turbine",
+            ComponentKind::Compressor => "Compressor",
             ComponentKind::UserComponent => "User component",
         }
     }

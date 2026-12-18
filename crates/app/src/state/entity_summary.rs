@@ -124,6 +124,14 @@ fn branch_parameter_rows(
             push_plain(r, "Cd", c.get("cd"), "");
             push_plain(r, "Model", c.get("model"), "");
         }
+        "turbine" => {
+            push_plain(r, "Speed", c.get("speed"), " rpm");
+            push_plain(r, "Flow model", c.get("flowModel"), "");
+            push_plain(r, "Efficiency", c.get("efficiency"), "");
+        }
+        "compressor" => {
+            push_plain(r, "Speed", c.get("speed"), " rpm");
+        }
         "nozzle" => {
             push(r, "Throat area", c.get("throatArea"), Q::Area, prefs);
             push_plain(r, "Area ratio", c.get("areaRatio"), "");

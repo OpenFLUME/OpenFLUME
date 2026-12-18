@@ -11,6 +11,7 @@ use super::fluids::{FluidSpec, SpeciesConfig};
 use super::junctions::JunctionConfig;
 use super::logic::{ControllerConfig, LogicRule, UserComponentLibraryEntry};
 use super::nodes::{FluidNode, GravityVector};
+use super::shafts::ShaftConfig;
 use super::solids::{Conductor, SolidNode};
 use super::variants::VariantSpec;
 
@@ -530,6 +531,9 @@ pub struct NetworkConfig {
     /// for the physics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub junctions: Option<Vec<JunctionConfig>>,
+    /// Shafts linking pump, turbine and compressor branches (`ShaftConfig`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shafts: Option<Vec<ShaftConfig>>,
     /// User-code component library, keyed by component name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub component_library: Option<IndexMap<String, UserComponentLibraryEntry>>,

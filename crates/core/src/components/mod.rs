@@ -30,6 +30,7 @@
 //! | [`nozzle`]             | converging–diverging nozzle: choked flow, thrust, I_sp       |
 //! | [`isentrope`]          | real-fluid isentropic expansion shared by injector and nozzle |
 //! | [`heat_exchanger`]     | two-stream ε-NTU / zone-analysis exchanger coupled to a second branch |
+//! | [`turbomachinery`]     | turbine and compressor: maps, Stodola ellipse, isentropic work, torque |
 //! | [`user_defined`]       | sandboxed user-code (Rhai) component                         |
 //! | [`registry`]           | one exhaustive `match` on the schema's component enum        |
 //! | [`factory`]            | per-branch instantiation incl. user-component compilation    |
@@ -93,6 +94,7 @@ pub mod rect_channel;
 pub mod registry;
 pub mod regulator;
 pub mod relief_valve;
+pub mod turbomachinery;
 pub mod user_defined;
 pub mod valve;
 
@@ -122,6 +124,7 @@ pub use rect_channel::{
 };
 pub use regulator::Regulator;
 pub use relief_valve::ReliefValve;
+pub use turbomachinery::{Compressor, Turbine};
 pub use user_defined::UserDefinedComponent;
 pub use valve::Valve;
 

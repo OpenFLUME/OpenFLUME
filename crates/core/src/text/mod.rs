@@ -22,7 +22,7 @@
 //! fieldLine    ::= fieldKey ": " jsonValue
 //! fieldKey     ::= "settings" | "fluid" | "fluids" | "closureParams" | "species"
 //!                | "registers" | "logic" | "controllers" | "junctions"
-//!                | "componentLibrary" | "variants"
+//!                | "shafts" | "componentLibrary" | "variants"
 //! markerLine   ::= markerKey ": []"
 //! markerKey    ::= "solidNodes" | "conductors" | "groups" | "notes"
 //! nodeRec      ::= "node " jsonString " " nodeType

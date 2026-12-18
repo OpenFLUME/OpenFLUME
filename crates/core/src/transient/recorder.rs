@@ -20,7 +20,7 @@ use crate::schema::{
     TransientResult, TtWfConductorHistory, TtWfRegime,
 };
 use crate::schema::{
-    BranchId, ConductorId, HeatPipeSteadyResult, HeatPipeTransientResult, NodeId,
+    BranchId, ConductorId, HeatPipeSteadyResult, HeatPipeTransientResult, NodeId, ShaftHistory,
     ThermoelectricSteadyResult, ThermoelectricTransientResult,
 };
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
@@ -87,6 +87,11 @@ fn seed_branch(d: &BranchDerivedProperties) -> BranchFlowHistories {
             h.push(p);
             h
         }),
+        turbomachine: d.turbomachine.as_ref().map(|p| {
+            let mut h = crate::schema::TurbomachinePerformanceHistory::default();
+            h.push(p);
+            h
+        }),
     }
 }
 
@@ -99,6 +104,9 @@ fn append_branch(h: &mut BranchFlowHistories, d: &BranchDerivedProperties) {
     push(&mut h.mass_flux, d.mass_flux);
     push(&mut h.dynamic_pressure, d.dynamic_pressure);
     if let (Some(hist), Some(p)) = (&mut h.nozzle, &d.nozzle) {
+        hist.push(p);
+    }
+    if let (Some(hist), Some(p)) = (&mut h.turbomachine, &d.turbomachine) {
         hist.push(p);
     }
 }
@@ -158,6 +166,7 @@ pub struct Accumulators {
     pub solids: IndexMap<NodeId, SolidTransientResult>,
     pub conductors: IndexMap<ConductorId, ConductorTransientResult>,
     pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
+    pub shafts: Option<IndexMap<String, ShaftHistory>>,
 }
 
 /// Seed every accumulator array with the t = 0 state.
@@ -245,6 +254,13 @@ pub fn init_transient_results(
             .map(|(id, s)| (id.clone(), seed_junction(s)))
             .collect()
     });
+    let shafts = if ctx.shafts.is_empty() {
+        None
+    } else {
+        let mut h = IndexMap::new();
+        crate::solver::turbomachinery::record_shafts(ctx, state, 0.0, &mut h)?;
+        Some(h)
+    };
     Ok(Accumulators {
         times: vec![0.0],
         nodes,
@@ -252,6 +268,7 @@ pub fn init_transient_results(
         solids,
         conductors,
         junctions,
+        shafts,
     })
 }
 
@@ -359,6 +376,20 @@ pub fn record_transient_step(
                 append_junction(h, s);
             }
         }
+    }
+    Ok(())
+}
+
+/// Append one shaft sample at time `t`, after the step's shaft speeds have
+/// advanced (so the sample is the speed at `t`).
+pub fn record_shaft_step(
+    ctx: &SolverContext,
+    acc: &mut Accumulators,
+    t: f64,
+    state: &StepState,
+) -> SolverResult<()> {
+    if let Some(h) = acc.shafts.as_mut() {
+        crate::solver::turbomachinery::record_shafts(ctx, state, t, h)?;
     }
     Ok(())
 }
@@ -620,6 +651,7 @@ pub fn build_partial(
                         mass_flux: sl_opt(&f.mass_flux, n),
                         dynamic_pressure: sl_opt(&f.dynamic_pressure, n),
                         nozzle: f.nozzle.as_ref().map(|h| h.truncated(n)),
+                        turbomachine: f.turbomachine.as_ref().map(|h| h.truncated(n)),
                     },
                     mdot: sl(&b.mdot, n),
                 },
@@ -741,6 +773,21 @@ pub fn build_partial(
         tt_wf,
         fluid_front,
         capillary: history.capillary_result(Some(step_index)),
+        shafts: acc.shafts.as_ref().map(|m| {
+            m.iter()
+                .map(|(id, h)| {
+                    (
+                        id.clone(),
+                        ShaftHistory {
+                            speed: sl(&h.speed, n),
+                            motor_torque: sl(&h.motor_torque, n),
+                            loss_torque: sl(&h.loss_torque, n),
+                            net_torque: sl(&h.net_torque, n),
+                        },
+                    )
+                })
+                .collect()
+        }),
         aborted: aborted.then_some(true),
         user_terminated: None,
         termination_reason: None,

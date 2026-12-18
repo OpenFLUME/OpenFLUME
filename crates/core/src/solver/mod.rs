@@ -18,6 +18,7 @@
 //! | [`derived_properties`] | reporting-only derived quantities shared by the steady packer and the transient recorder |
 //! | [`junction_summary`]   | reacting-junction reporting summary |
 //! | [`heat_exchanger`]     | heat-exchanger duties at a solved state (closure, result) |
+//! | [`turbomachinery`]     | turbine and compressor work, performance and shaft speed (steady balance, spin-up) |
 //! | [`energy_closure`]     | steady energy closure of a candidate state (soft-exit gate, result report) |
 //! | [`admissibility`]      | transonic second-law audit (root selection) |
 //! | [`step_controls`]      | the one place `settings` becomes step options |
@@ -45,6 +46,7 @@ pub mod steady;
 pub mod step;
 pub mod step_controls;
 pub mod thermal;
+pub mod turbomachinery;
 pub mod types;
 
 pub use conductor_h::{

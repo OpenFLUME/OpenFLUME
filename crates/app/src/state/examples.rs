@@ -57,6 +57,14 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../../examples/electric-pump-feed-speed-ramp.fn"),
     ),
     (
+        "cold-gas-turbopump-startup.fn",
+        include_str!("../../../../examples/cold-gas-turbopump-startup.fn"),
+    ),
+    (
+        "single-spool-gas-turbine-tmats-maps.fn",
+        include_str!("../../../../examples/single-spool-gas-turbine-tmats-maps.fn"),
+    ),
+    (
         "capillary-circuit-stop-plus-trigger-valve.fn",
         include_str!("../../../../examples/capillary-circuit-stop-plus-trigger-valve.fn"),
     ),

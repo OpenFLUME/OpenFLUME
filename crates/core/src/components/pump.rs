@@ -24,6 +24,8 @@ pub struct Pump {
     /// Operating speed written by a controller or a driving shaft \[rpm\];
     /// wins over `speed.operating` once set.
     pub speed_override: Option<f64>,
+    /// Hydraulic over shaft power, for the shaft torque; `None` is 1.
+    pub efficiency: Option<f64>,
 }
 
 /// Rated and operating shaft speed of a [`Pump`] \[rpm\].
@@ -39,7 +41,34 @@ impl Pump {
             curve,
             speed: None,
             speed_override: None,
+            efficiency: None,
         }
+    }
+
+    /// Pump efficiency (hydraulic over shaft power) for the shaft torque.
+    pub fn with_efficiency(mut self, efficiency: Option<f64>) -> Self {
+        self.efficiency = efficiency;
+        self
+    }
+
+    /// Operating speed \[rpm\], or `None` for a pump without a rated speed.
+    pub fn operating_speed(&self) -> Option<f64> {
+        let s = self.speed?;
+        Some(self.speed_override.unwrap_or(s.operating))
+    }
+
+    /// Torque the pump draws from its shaft \[N·m\] at volumetric flow `q`
+    /// \[m³/s\]: shaft power `q ΔP_rise(q)/η` over ω; 0 at rest (the rise
+    /// vanishes with speed) and without a rated speed.
+    pub fn shaft_torque(&self, q: f64) -> f64 {
+        let Some(n) = self.operating_speed() else {
+            return 0.0;
+        };
+        let omega = n * std::f64::consts::PI / 30.0;
+        if !(omega > 0.0) {
+            return 0.0;
+        }
+        q * self.rise(q) / self.efficiency.unwrap_or(1.0) / omega
     }
 
     /// The curve at rated speed `rated`, run at `operating` \[rpm\].

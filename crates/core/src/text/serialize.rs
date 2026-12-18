@@ -7,7 +7,7 @@ use super::{HEADER, LineMap, LineRange, SerializeOptions};
 use crate::schema::NetworkConfig;
 
 /// Singleton top-level field lines, in deterministic emission order.
-pub(crate) const FIELD_ORDER: [&str; 11] = [
+pub(crate) const FIELD_ORDER: [&str; 12] = [
     "settings",
     "fluid",
     "fluids",
@@ -17,6 +17,7 @@ pub(crate) const FIELD_ORDER: [&str; 11] = [
     "logic",
     "controllers",
     "junctions",
+    "shafts",
     "componentLibrary",
     // Named alternatives to this network, as sparse patches (`variants`).
     // Emitted last: they are authorship metadata about the model rather than

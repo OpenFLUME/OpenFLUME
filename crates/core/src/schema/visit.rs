@@ -84,6 +84,14 @@ impl NetworkConfig {
             let p = format!("branch '{}'", b.id);
             visit_component(f, &p, &mut b.component);
         }
+        for s in self.shafts.iter_mut().flatten() {
+            let p = format!("shaft '{}'", s.id);
+            f(&format!("{p}.speed"), ParamSlot::Param(&mut s.speed));
+            opt(f, &format!("{p}.inertia"), &mut s.inertia);
+            opt(f, &format!("{p}.frictionTorque"), &mut s.friction_torque);
+            opt(f, &format!("{p}.damping"), &mut s.damping);
+            opt(f, &format!("{p}.motorTorque"), &mut s.motor_torque);
+        }
         for c in self.conductors.iter_mut().flatten() {
             let p = format!("conductor '{}'", c.id);
             match &mut c.spec {
@@ -229,11 +237,40 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             req!("cd", cd);
         }
         BranchComponent::Pump {
-            rated_speed, speed, ..
+            rated_speed,
+            speed,
+            efficiency,
+            ..
         } => {
             optional!("ratedSpeed", rated_speed);
             optional!("speed", speed);
+            optional!("efficiency", efficiency);
         }
+        BranchComponent::Turbine {
+            speed,
+            design_mass_flow,
+            design_inlet_pressure,
+            design_inlet_temperature,
+            design_pressure_ratio,
+            nozzle_area,
+            discharge_coefficient,
+            efficiency,
+            mean_diameter,
+            design_velocity_ratio,
+            ..
+        } => {
+            req!("speed", speed);
+            optional!("designMassFlow", design_mass_flow);
+            optional!("designInletPressure", design_inlet_pressure);
+            optional!("designInletTemperature", design_inlet_temperature);
+            optional!("designPressureRatio", design_pressure_ratio);
+            optional!("nozzleArea", nozzle_area);
+            optional!("dischargeCoefficient", discharge_coefficient);
+            optional!("efficiency", efficiency);
+            optional!("meanDiameter", mean_diameter);
+            optional!("designVelocityRatio", design_velocity_ratio);
+        }
+        BranchComponent::Compressor { speed, .. } => req!("speed", speed),
         BranchComponent::DpTable { .. } => {}
         BranchComponent::Bend {
             diameter,
