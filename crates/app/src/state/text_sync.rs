@@ -60,7 +60,8 @@ pub fn line_map_key_for_selection(sel: &Selection) -> Option<String> {
         Selection::Interface(id) => ("interface", id.as_str()),
         Selection::Group(id) => ("group", id.as_str()),
         Selection::Note(id) => ("note", id.as_str()),
-        Selection::Multi(_) | Selection::None => return None,
+        // Shafts share one `shafts:` field line: no record of their own.
+        Selection::Shaft(_) | Selection::Multi(_) | Selection::None => return None,
     };
     Some(format!("{prefix}:{id}"))
 }

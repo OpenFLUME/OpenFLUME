@@ -348,6 +348,16 @@ const INTERFACE_FIELDS: &Table = &[
     ("initialVelocity", fs(Q::Velocity)),
 ];
 
+/// Sweepable shaft fields (formula-capable; a formula-bound one is reported,
+/// not swept).  Gear ratios live on the members and are not swept here.
+const SHAFT_FIELDS: &Table = &[
+    ("speed", DIMLESS.raw("rpm").nonneg()),
+    ("inertia", DIMLESS.raw("kg·m²").positive()),
+    ("frictionTorque", DIMLESS.raw("N·m").nonneg()),
+    ("damping", DIMLESS.raw("N·m·s/rad").nonneg()),
+    ("motorTorque", DIMLESS.raw("N·m")),
+];
+
 /// Numeric sub-fields of a convection `correlation` block (target field path
 /// `correlation.<name>`).  `model` (enum) and `fluidFront` (boolean) are option
 /// axes.
@@ -476,6 +486,10 @@ fn interface_name(itf: &Value) -> String {
         .and_then(openflume_core::schema::InterfaceKind::from_name)
         .map_or("Interface", interface_label);
     format!("{kind} {}", element_name(itf))
+}
+
+fn shaft_name(shaft: &Value) -> String {
+    format!("Shaft {}", element_name(shaft))
 }
 
 fn conductor_name(conductor: &Value) -> String {
@@ -1128,6 +1142,21 @@ fn list_sweep_targets_json(root: &Value) -> Vec<SweepTargetDescriptor> {
             }
         }
     }
+
+    for shaft in list(root, "shafts") {
+        let id = str_of(shaft, "id").unwrap_or("");
+        let name = shaft_name(shaft);
+        for (field, spec) in SHAFT_FIELDS {
+            if let Some(v) = finite(shaft.get(field)) {
+                out.push(num(descriptor(
+                    SweepTarget::shaft(id, field),
+                    format!("{name} · {field}"),
+                    spec,
+                    v,
+                )));
+            }
+        }
+    }
     out
 }
 
@@ -1304,6 +1333,37 @@ fn resolve_json(root: &Value, target: &SweepTarget) -> Result<SweepTargetDescrip
                 v,
             ))
         }
+        SweepTarget::Shaft { id, field } => {
+            let Some(shaft) = find(root, "shafts", id) else {
+                return Err(format!("Unknown shaft: {id}"));
+            };
+            let Some(spec) = lookup(SHAFT_FIELDS, field) else {
+                let valid: Vec<&str> = SHAFT_FIELDS.iter().map(|(k, _)| *k).collect();
+                return Err(format!(
+                    "Shaft {id} has no sweepable field {} (sweepable: {})",
+                    js(field),
+                    valid.join(", ")
+                ));
+            };
+            let value = shaft.get(field);
+            if let Some(expr) = expr_of(value) {
+                return Err(formula_bound_error(
+                    &format!("Shaft {id} field {field}"),
+                    expr,
+                ));
+            }
+            let Some(v) = finite(value) else {
+                return Err(format!(
+                    "Shaft {id} field {field} is not set to a finite number"
+                ));
+            };
+            num(descriptor(
+                target.clone(),
+                format!("{} · {field}", shaft_name(shaft)),
+                &spec,
+                v,
+            ))
+        }
     }
 }
 
@@ -1398,6 +1458,7 @@ pub fn apply_sweep_value(
         SweepTarget::Interface { id, field } => {
             entity_mut(&mut next, "interfaces", id, None, field)
         }
+        SweepTarget::Shaft { id, field } => entity_mut(&mut next, "shafts", id, None, field),
     };
     match slot {
         Some(s) => *s = json_number,

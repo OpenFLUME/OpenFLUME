@@ -67,6 +67,15 @@ pub fn paint(painter: &Painter, rect: Rect, glyph: &GlyphSpec) {
                 theme::stroke(w, theme::EDGE_BRANCH),
             );
         }
+        GlyphSpec::Shaft => {
+            crate::ui::canvas::glyphs::shaft_mark(
+                painter,
+                c,
+                h * 0.8,
+                theme::EDGE_SHAFT,
+                theme::BG_0,
+            );
+        }
         GlyphSpec::Group => {
             painter.rect_stroke(
                 rect.shrink(2.0),

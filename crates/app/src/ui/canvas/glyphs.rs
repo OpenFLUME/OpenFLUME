@@ -224,6 +224,62 @@ pub fn draw_interface(
     }
 }
 
+/// The shaft mark: a rotor seen end-on (a ring round the shaft) with the
+/// axis through it.  `r` is the ring radius (screen px).
+pub fn shaft_mark(painter: &Painter, center: Pos2, r: f32, color: Color32, fill: Color32) {
+    painter.circle_filled(center, r, fill);
+    painter.circle_stroke(center, r, theme::stroke(1.6, color));
+    painter.circle_filled(center, r * 0.32, color);
+    painter.line_segment(
+        [center - vec2(r * 1.45, 0.0), center - vec2(r * 0.55, 0.0)],
+        theme::stroke(1.6, color),
+    );
+    painter.line_segment(
+        [center + vec2(r * 0.55, 0.0), center + vec2(r * 1.45, 0.0)],
+        theme::stroke(1.6, color),
+    );
+}
+
+/// A shaft on the canvas: a dashed spoke from its badge to each member's
+/// symbol and the badge itself.  Selected or hovered, the members are ringed.
+pub fn draw_shaft(
+    painter: &Painter,
+    badge: Pos2,
+    members: &[Pos2],
+    zoom: f32,
+    selected: bool,
+    hovered: bool,
+) {
+    let color = if selected {
+        theme::SELECT
+    } else if hovered {
+        theme::LINE_FOCUS
+    } else {
+        theme::EDGE_SHAFT
+    };
+    let r = (SHAFT_BADGE_RADIUS * zoom).max(5.0);
+    for m in members {
+        let d = *m - badge;
+        let len = d.length();
+        if len > r {
+            let from = badge + d * (r / len);
+            painter.extend(Shape::dashed_line(
+                &[from, *m],
+                theme::stroke(if selected { 2.0 } else { 1.3 }, color),
+                5.0,
+                3.0,
+            ));
+        }
+        if selected || hovered {
+            painter.circle_stroke(*m, 15.0 * zoom.max(0.5), theme::stroke(1.6, color));
+        }
+    }
+    shaft_mark(painter, badge, r, color, theme::BG_0);
+}
+
+/// Radius of a shaft's badge (world px).
+pub const SHAFT_BADGE_RADIUS: f32 = 9.0;
+
 pub fn draw_conductor(
     painter: &Painter,
     path: EdgePath,

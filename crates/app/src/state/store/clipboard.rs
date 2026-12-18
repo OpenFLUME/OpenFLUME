@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use openflume_core::schema::{
     Branch, BranchId, Conductor, ConductorId, FluidNode, Interface, InterfaceId, NetworkConfig,
-    NodeId, Note, ParamSlot, SolidNode,
+    NodeId, Note, ParamSlot, ShaftConfig, SolidNode,
 };
 use openflume_core::usercode::formula_tokens::{
     FormulaAccessor, FormulaSegment, quote_formula_id, segment_formula,
@@ -44,6 +44,9 @@ pub struct ClipPayload {
     pub conductors: Vec<Conductor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interfaces: Vec<Interface>,
+    /// Shafts whose every member branch is in the clip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shafts: Vec<ShaftConfig>,
     #[serde(default)]
     pub notes: Vec<Note>,
 }
@@ -155,10 +158,22 @@ impl Store {
             .filter(|n| set.contains(n.id.as_str()))
             .cloned()
             .collect();
-        let branches = c
+        let branches: Vec<Branch> = c
             .branches
             .iter()
             .filter(|b| set.contains(b.from.as_str()) && set.contains(b.to.as_str()))
+            .cloned()
+            .collect();
+        let shafts = c
+            .shafts
+            .iter()
+            .flatten()
+            .filter(|s| {
+                !s.members.is_empty()
+                    && s.members
+                        .iter()
+                        .all(|m| branches.iter().any(|b| b.id == m.branch))
+            })
             .cloned()
             .collect();
         let conductors = c
@@ -189,6 +204,7 @@ impl Store {
             branches,
             conductors,
             interfaces,
+            shafts,
             notes,
         };
         (!payload.is_empty()).then_some(payload)
@@ -269,6 +285,19 @@ impl Store {
         scratch.solid_nodes = Some(clip.solid_nodes.clone());
         scratch.branches = branches.into_iter().cloned().collect();
         scratch.conductors = Some(conductors.into_iter().cloned().collect());
+        // A shaft comes along when every member branch does.
+        scratch.shafts = Some(
+            clip.shafts
+                .iter()
+                .filter(|s| {
+                    !s.members.is_empty()
+                        && s.members
+                            .iter()
+                            .all(|m| branch_map.contains_key(m.branch.as_str()))
+                })
+                .cloned()
+                .collect(),
+        );
         let maps = PastedIds {
             nodes: &node_map,
             branches: &branch_map,
@@ -349,6 +378,18 @@ impl Store {
             counts.conductors += 1;
             cfg.conductors.get_or_insert_with(Vec::new).push(k);
         }
+        let mut taken_shafts: HashSet<String> =
+            cfg.shafts.iter().flatten().map(|s| s.id.clone()).collect();
+        let mut shaft_count = 0;
+        for mut s in scratch.shafts.into_iter().flatten() {
+            s.id = create_id("shaft", &taken_shafts);
+            taken_shafts.insert(s.id.clone());
+            for m in &mut s.members {
+                m.branch = branch_map[m.branch.as_str()].clone();
+            }
+            shaft_count += 1;
+            cfg.shafts.get_or_insert_with(Vec::new).push(s);
+        }
         // Interfaces join fluid nodes; their fields are plain numbers, with
         // no formulas to retarget.
         let pasted_fluid: HashSet<&str> = clip.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -393,6 +434,12 @@ impl Store {
             pasted.push_str(&format!(
                 ", {interface_count} interface{}",
                 if interface_count == 1 { "" } else { "s" }
+            ));
+        }
+        if shaft_count > 0 {
+            pasted.push_str(&format!(
+                ", {shaft_count} shaft{}",
+                if shaft_count == 1 { "" } else { "s" }
             ));
         }
         self.notice = format!("Pasted {pasted}");

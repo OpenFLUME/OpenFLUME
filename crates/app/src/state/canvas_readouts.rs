@@ -83,5 +83,13 @@ pub fn build_readouts(
             );
         }
     }
+    for s in config.shafts.iter().flatten() {
+        if let Some(Some(n)) = snap.shafts.get(&s.id) {
+            map.insert(
+                (ChannelEntity::Shaft, s.id.clone()),
+                format!("{} rpm", crate::state::format::format_sig(*n, 4)),
+            );
+        }
+    }
     Readouts { map }
 }

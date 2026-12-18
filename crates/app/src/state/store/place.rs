@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use openflume_core::schema::{
     Branch, BranchId, Conductor, ConductorId, FluidNode, InterfaceId, InterfaceKind, NetworkConfig,
-    NodeId, NodeKind, Note, Param, SolidKind, SolidNode,
+    NodeId, NodeKind, Note, Param, ShaftMember, SolidKind, SolidNode,
 };
 
 use super::Store;
@@ -16,6 +16,7 @@ use crate::state::connection_rules::{
 };
 use crate::state::ids::{EdgeId, FlowRect, create_id, find_free_position};
 use crate::state::selection::Selection;
+use crate::state::shaft_ui::{member_error, new_shaft};
 
 /// Where a new element lands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -269,7 +270,143 @@ impl Store {
         self.set_selection(Selection::Interface(id.clone()));
         Ok(id)
     }
+
+    /// Put `members` (pump, turbine or compressor branches on no other
+    /// shaft) on a new shaft with its defaults (`shaft_ui::new_shaft`) and
+    /// select it: one undo step.
+    pub fn create_shaft(&mut self, members: &[BranchId]) -> Result<String, String> {
+        if members.is_empty() {
+            return Err("Select the pump, turbine and compressor branches to link".into());
+        }
+        for m in members {
+            if let Some(err) = member_error(&self.config, m.as_str()) {
+                return Err(err);
+            }
+        }
+        let taken: HashSet<String> = self
+            .config
+            .shafts
+            .iter()
+            .flatten()
+            .map(|s| s.id.clone())
+            .collect();
+        let id: String = create_id("shaft", &taken);
+        let mut unique: Vec<BranchId> = Vec::new();
+        for m in members {
+            if !unique.contains(m) {
+                unique.push(m.clone());
+            }
+        }
+        let shaft = new_shaft(&self.config, &id, &unique);
+        let speed = shaft.speed.value().unwrap_or(0.0);
+        self.edit(|c| {
+            for m in &unique {
+                rate_pump(c, m.as_str(), speed);
+            }
+            c.shafts.get_or_insert_with(Vec::new).push(shaft);
+        });
+        self.set_selection(Selection::Shaft(id.clone()));
+        self.notice = format!(
+            "Linked {} on shaft {id}",
+            unique
+                .iter()
+                .map(BranchId::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        Ok(id)
+    }
+
+    /// The selected pumps, turbines and compressors that are on no shaft
+    /// yet (a branch or a multi-selection), in selection order: what "Link on
+    /// a shaft" puts on a new shaft.
+    pub fn selected_free_machines(&self) -> Vec<BranchId> {
+        let ids: Vec<BranchId> = match &self.selection {
+            Selection::Branch(id) => vec![id.clone()],
+            Selection::Multi(items) => items
+                .iter()
+                .filter_map(|i| match i {
+                    crate::state::selection::MultiItem::Branch(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        ids.into_iter()
+            .filter(|b| member_error(&self.config, b.as_str()).is_none())
+            .collect()
+    }
+
+    /// The armed shaft tool's click on `branch`: it joins the selected shaft,
+    /// or a new shaft when no shaft is selected.  Returns the shaft's id.
+    pub fn shaft_tool_pick(&mut self, branch: &str) -> Result<String, String> {
+        if let Selection::Shaft(id) = self.selection.clone()
+            && self.config.shafts.iter().flatten().any(|s| s.id == id)
+        {
+            self.add_shaft_member(&id, branch)?;
+            self.notice = format!("Put {branch} on shaft {id}");
+            return Ok(id);
+        }
+        self.create_shaft(&[branch.into()])
+    }
+
+    /// Add `branch` to shaft `shaft` at gear ratio 1: one undo step.
+    pub fn add_shaft_member(&mut self, shaft: &str, branch: &str) -> Result<(), String> {
+        if !self.config.shafts.iter().flatten().any(|s| s.id == shaft) {
+            return Err(format!("Shaft {shaft} does not exist"));
+        }
+        if let Some(err) = member_error(&self.config, branch) {
+            return Err(err);
+        }
+        self.edit(|c| {
+            let Some(s) = c.shafts.iter_mut().flatten().find(|s| s.id == shaft) else {
+                return;
+            };
+            s.members.push(ShaftMember {
+                branch: branch.into(),
+                gear_ratio: None,
+            });
+            let speed = s.speed.value().unwrap_or(0.0);
+            rate_pump(c, branch, speed);
+        });
+        Ok(())
+    }
+
+    /// Take `branch` off shaft `shaft` (the shaft stays, even when empty, so
+    /// the next member can be added in its panel).
+    pub fn remove_shaft_member(&mut self, shaft: &str, branch: &str) -> bool {
+        self.update_shaft(shaft, |s| s.members.retain(|m| m.branch != branch))
+    }
+
+    /// Set (`Some`) or clear the gear ratio of `branch` on shaft `shaft`.
+    pub fn set_shaft_gear_ratio(&mut self, shaft: &str, branch: &str, ratio: Option<f64>) -> bool {
+        self.update_shaft(shaft, |s| {
+            if let Some(m) = s.members.iter_mut().find(|m| m.branch == branch) {
+                m.gear_ratio = ratio;
+            }
+        })
+    }
 }
+
+/// A pump joining a shaft needs a rated speed (the affinity laws scale its
+/// curve from it): one it lacks becomes the shaft's speed (3000 rpm for a
+/// shaft at rest), so the curve holds at the starting speed.
+fn rate_pump(c: &mut NetworkConfig, branch: &str, shaft_speed: f64) {
+    if let Some(b) = c.branches.iter_mut().find(|b| b.id == branch)
+        && let openflume_core::schema::BranchComponent::Pump { rated_speed, .. } = &mut b.component
+        && rated_speed.is_none()
+    {
+        let rpm = if shaft_speed > 0.0 {
+            shaft_speed
+        } else {
+            DEFAULT_PUMP_RATED_SPEED
+        };
+        *rated_speed = Some(Param::Value(rpm));
+    }
+}
+
+/// [`rate_pump`]'s rated speed for a pump joining a shaft at rest \[rpm\].
+pub const DEFAULT_PUMP_RATED_SPEED: f64 = 3000.0;
 
 /// What a port drag released over empty canvas created.
 #[derive(Debug, Clone, PartialEq, Eq)]

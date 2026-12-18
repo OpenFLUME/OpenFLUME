@@ -189,6 +189,23 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, items: &[MultiItem])
         ui,
         "Edits apply to every selected element as one undo step.",
     );
+    let machines = store.selected_free_machines();
+    if !machines.is_empty() {
+        let names: Vec<&str> = machines.iter().map(|b| b.as_str()).collect();
+        if crate::ui::components::button(
+            ui,
+            crate::ui::components::ButtonKind::Ghost,
+            crate::ui::components::ControlSize::Xs,
+            Some(crate::ui::icons::Icon::Link),
+            crate::ui::canvas::LINK_ON_SHAFT,
+        )
+        .on_hover_text(format!("Put {} on one new shaft", names.join(", ")))
+        .clicked()
+            && let Err(e) = store.create_shaft(&machines)
+        {
+            store.set_notice(e);
+        }
+    }
 
     if !nodes.is_empty() {
         section(ui, "Fluid nodes");

@@ -1311,9 +1311,16 @@ or the shaft a positive `speed`). A `.fn` file carries the list on a
 shafts: [{"id":"turbopump","members":[{"branch":"turbine"},{"branch":"pump"}],"speed":0,"inertia":0.0003,"frictionTorque":0.02}]
 ```
 
-Results carry `shafts`, keyed by id: `speed`, `motorTorque`, `lossTorque`
-and `netTorque`, plus `memberTorques` and the outer `iterations` in a steady
-solve. A network without shafts gives the same results as before, to the
+In the editor you never type that line. Create a shaft with **Shaft** under
+**Pumps and turbomachinery** in **Parts** (section 6.4) and edit it in the
+property panel (section 6.5). The canvas draws it as a round badge with a
+dashed spoke to each member's symbol.
+
+Results carry `shafts`, keyed by id: `speed`, `motorTorque`, `lossTorque`,
+`netTorque` and `memberTorques` (series in a transient solve), plus the
+outer `iterations` in a steady solve. The Results views list them under **Shafts**. Each member
+branch also gets a **Shaft power** channel: its torque on the shaft times the
+shaft speed, positive when it drives the shaft. A network without shafts gives the same results as before, to the
 bit.
 
 ## 4. Mathematical formulation
@@ -3174,8 +3181,8 @@ the boundary pressures and run. It disappears when you place the first element.
 6.11). **Parts** opens for an empty model and **Outline** for a built one; your
 choice then holds for the session. Parts are grouped as **Nodes** (Boundary,
 Volume node, Text note), **Pipes and fittings**, **Valves and orifices**,
-**Pumps and turbomachinery**, **Moving boundaries** (Piston, Bellows,
-Diaphragm), **Thermal: solids and conductors** (Solid node,
+**Pumps and turbomachinery** (with **Shaft**), **Moving boundaries** (Piston,
+Bellows, Diaphragm), **Thermal: solids and conductors** (Solid node,
 Ambient, and the conduction, convection and radiation ties) and **Library
 components** (your local components, with **New component…**, refresh and
 **Component library…** beside the heading). Each flow section lists its common
@@ -3191,6 +3198,7 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
   Escape, to release it. Dragging a flow part onto an existing branch changes
   that branch's type. A thermal tie retypes a conductor and an interface part
   retypes an interface the same way.
+- **Shaft**: links machines rather than nodes (section 6.4).
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
 Space-drag, middle-drag and right-drag also pan. Pinch, or Ctrl/Cmd + scroll,
@@ -3305,7 +3313,29 @@ onto the second node. The first node is `from`, the second `to`. A new
 interface has 0.01 m² of area and stops at ±0.05 m, a piston a 1 kg mass and a
 bellows a spring rate of 10⁴ N/m. Its type chip lists the three types. An armed
 interface dropped on empty canvas creates nothing, since both chambers must
-exist. A hint at the bottom of the canvas reads
+exist.
+
+**Shafts.** A shaft links pump, turbine and compressor branches (section
+3.15). There are three ways to make one:
+
+- Select the machines (Shift-click) and click **Shaft** in **Parts**.
+- Select the machines and choose **Link on a new shaft** in the selection
+  bar, the right-click menu or the multi-selection panel.
+- With nothing selected, click **Shaft** to arm it, then click each machine.
+  The first click makes a new shaft and the later ones add to it. Clicking
+  empty canvas starts another shaft.
+
+Dropping **Shaft** on a machine links that machine the same way. A new shaft
+starts at the first stated machine speed (0 rpm when none states one) with an
+inertia of 0.01 kg·m². A pump with no `ratedSpeed` gets the shaft's speed as
+its rated speed (3000 rpm for a shaft at rest), because a shaft pump needs
+one. Pipes, valves and machines already on a shaft are refused with a red
+banner.
+
+The canvas draws a shaft as a round badge with a dashed spoke to each member's
+symbol. The badge sits at the centre of its members, lifted above them when
+they are in a row. Click the badge or a spoke to select the shaft; selected
+or hovered, its members are ringed. A hint at the bottom of the canvas reads
 _click a source node, then click a target node to connect_, then _now click the
 target node_. Click the source again to release it. A port drag while a tool is
 armed creates that tool's component.
@@ -3330,13 +3360,18 @@ Connecting to a group container asks **Select member node** when more than one
 member qualifies, and connects directly when exactly one does.
 
 **To select,** click an element (an interface is picked anywhere along its
-dotted tie); the property panel shows it, and after a
+dotted tie, a shaft by its badge or a spoke); the property panel shows it, and after a
 converged run its solved values head the panel (section 6.5). A drag on empty
 canvas selects the nodes the box touches. Shift-click toggles an element, and
 Shift-drag adds a box to the selection; clicking empty canvas clears it. A bar
 above the selection offers, for a single connection or interface, its type
 button, then **Duplicate** (Ctrl/Cmd+D: one copy, offset beside the original;
 a single connection or interface is copied in parallel) and **Delete**.
+Duplicating a shaft copies it together with parallel copies of its machines,
+because a machine sits on one shaft. Duplicating, or copying and pasting,
+nodes copies a shaft when all of its machines come along. Deleting a shaft
+leaves its machines. Deleting a machine takes it off its shaft, and a shaft
+left with no machines goes with it.
 **More selection actions** holds **Repeat as chain…** and **Split…** (section
 3.13) and **Create subnetwork**. Right-click an element for the same actions,
 with **Change type…** first on a connection.
@@ -3357,7 +3392,7 @@ a subnetwork tab stays there.
 
 With nothing selected the panel reads _Select a node, branch, or group to edit
 properties._ Otherwise its title names the selection: **Node**, **Solid node**,
-**Branch**, **Conductor**, **Interface**, **Subnetwork**, **Note** or **N
+**Branch**, **Conductor**, **Interface**, **Shaft**, **Subnetwork**, **Note** or **N
 selected**.
 
 **Results.** After a converged steady run, or a transient with at least two
@@ -3442,6 +3477,19 @@ required spring rate. Validation messages about the interface, such as a stop
 that empties a chamber, appear below the fields. After a run, the **Results**
 section shows its position, velocity, chamber volumes, forces and whether it is
 on a stop.
+
+**Shaft.** **Label** and **Members**. Each member row has a remove button, the
+machine's name (click it to select the branch) and its **Gear ratio** (blank
+is 1). **Add** lists the machines that are on no shaft yet. **Rotor** holds
+**Speed** (rpm), **Inertia** (kg·m²), **Bearing friction** and **Motor
+torque** (N·m) and **Damping** (N·m·s/rad), all formula-capable. A transient
+model adds the **Motor torque schedule**. Validation messages about the shaft
+appear below the fields. After a run, **Torque balance** shows the speed, each
+member's torque and power on the shaft (positive drives it), the motor torque,
+the losses and the net torque, at the selected time step in a transient. The
+**Results** section lists the shaft's speed and torque channels for plotting.
+A pump, turbine or compressor's own panel ends with a **Shaft** section: the
+shaft that drives it (click to select it), or **Put on a new shaft**.
 
 **Subnetwork.** **Label**, position, member count, **Open tab**, **Ungroup**.
 
@@ -3742,8 +3790,8 @@ never written to the model file or to browser storage. For larger studies,
 take any number of parameters, addressed by path into the model.
 
 Under **Define a sweep**, pick a **Sweep target** from the grouped list of
-settings, fluid-node, solid-node, branch, conductor and interface fields (with
-a filter box
+settings, fluid-node, solid-node, branch, conductor, interface and shaft fields
+(with a filter box
 for large models), then set **Start**, **End** and **Variants** (1 to 25,
 linear spacing including both ends). Values are in SI whatever the display
 units. **Run sweep** creates and starts the job, **Create** defines it without
@@ -3790,7 +3838,7 @@ variant and marks everything below as belonging to it. Below it:
   Units and Extensibility, each with its current value. A click opens the
   Setup tab on that section.
 - **Element sections**: fluid nodes, branches, solid nodes, conductors,
-  interfaces, subnetworks and notes. Each row carries the symbol the canvas draws: a circle
+  interfaces, shafts, subnetworks and notes. Each row carries the symbol the canvas draws: a circle
   for an internal node, a rounded square for a boundary, a diamond for a solid
   (dashed when ambient), and the component's P&ID glyph for branches and
   conductors. A click selects the element and brings it into view.

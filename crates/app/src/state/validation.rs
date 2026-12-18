@@ -145,6 +145,13 @@ pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Opti
         }))
         .chain(
             config
+                .shafts
+                .iter()
+                .flatten()
+                .map(|s| (s.id.as_str(), Selection::Shaft as fn(String) -> Selection)),
+        )
+        .chain(
+            config
                 .groups
                 .iter()
                 .flatten()

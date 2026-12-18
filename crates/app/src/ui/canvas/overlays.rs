@@ -846,6 +846,7 @@ pub fn finish_placing(
         PartKind::Branch(t) => branch_tool_label(store, t),
         PartKind::Conductor(k) => conductor_label(k.as_str()).to_string(),
         PartKind::Interface(k) => interface_label(*k).to_string(),
+        PartKind::Shaft => "Shaft".to_string(),
     };
     if let Some(p) = pointer {
         let painter = ui.ctx().layer_painter(egui::LayerId::new(
@@ -925,6 +926,18 @@ pub fn finish_placing(
                 store.set_selection(Selection::Interface(id.into()));
             } else {
                 store.set_interface_tool(Some(k));
+            }
+        }
+        PartKind::Shaft => {
+            // Dropped on a machine: link it (on the selected shaft, or a new
+            // one); elsewhere: arm the tool.
+            match super::hit_test(scene, w, view.zoom, true) {
+                Some(super::paint::Hit::Branch(id)) => {
+                    if let Err(e) = store.shaft_tool_pick(&id) {
+                        st.connect_error = Some(e);
+                    }
+                }
+                _ => store.set_shaft_tool(true),
             }
         }
     }
@@ -1152,6 +1165,12 @@ fn selection_bounds(
             add(e.bounds());
         }
     }
+    for s in &scene.shafts {
+        if store.selection().contains(EntityKind::Shaft, &s.id) {
+            let (badge, _) = scene.shaft_geometry(s);
+            add(Rect::from_center_size(badge, vec2(24.0, 24.0)));
+        }
+    }
     let w = world?;
     let mut screen = Rect::from_two_pos(
         view.to_screen(rect.min, w.min),
@@ -1221,7 +1240,16 @@ fn structural_actions(
     let repeat = analyze_repeat_selection(cfg, store.selection(), store.canvas_selection());
     let split = analyze_split_selection(cfg, store.selection(), store.canvas_selection());
     let eligible = store.eligible_subnetwork_members();
+    let machines = store.selected_free_machines();
     let mut acted = false;
+    if !machines.is_empty()
+        && icon_text_button(ui, Icon::Link, LINK_ON_SHAFT)
+            .on_hover_text(LINK_ON_SHAFT_TIP)
+            .clicked()
+    {
+        let _ = store.create_shaft(&machines);
+        acted = true;
+    }
     if group_tab.is_none() {
         let r = ui
             .add_enabled_ui(repeat.can_repeat, |ui| {
@@ -1262,6 +1290,10 @@ fn structural_actions(
     }
     acted
 }
+
+/// The name of the shaft-linking action everywhere it appears.
+pub const LINK_ON_SHAFT: &str = "Link on a new shaft";
+const LINK_ON_SHAFT_TIP: &str = "Put the selected pumps, turbines and compressors on one new shaft";
 
 /// The name of the chain-repeat action everywhere it appears.
 pub const REPEAT_AS_CHAIN: &str = "Repeat as chain…";
@@ -1350,6 +1382,12 @@ fn selection_menu(
                             }
                             ui.separator();
                         }
+                        if !store.selected_free_machines().is_empty()
+                            && icon_button(ui, Icon::Link, LINK_ON_SHAFT).clicked()
+                        {
+                            let machines = store.selected_free_machines();
+                            let _ = store.create_shaft(&machines);
+                        }
                         if icon_button(ui, Icon::Duplicate, "Duplicate (Ctrl/Cmd+D)").clicked() {
                             store.duplicate_selection();
                         }
@@ -1408,6 +1446,22 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
                             "click a source node, then click a target node to connect"
                         }
                     ));
+                });
+            });
+    } else if store.view.shaft_tool {
+        let joining = match store.selection() {
+            Selection::Shaft(id) => {
+                format!("click a pump, turbine or compressor to put it on {id}")
+            }
+            _ => "click a pump, turbine or compressor to put it on a new shaft".to_string(),
+        };
+        Area::new(Id::unique("connect-hint"))
+            .order(Order::Foreground)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos)
+            .show(ui.ctx(), |ui| {
+                crate::ui::surface::floating(ui.style()).show(ui, |ui| {
+                    ui.label(format!("Shaft: {joining} — Esc releases"));
                 });
             });
     }

@@ -39,14 +39,16 @@ pub enum ChannelEntity {
     SolidNode,
     Conductor,
     Interface,
+    Shaft,
 }
 
-pub const ENTITY_KINDS: [ChannelEntity; 5] = [
+pub const ENTITY_KINDS: [ChannelEntity; 6] = [
     ChannelEntity::Node,
     ChannelEntity::Branch,
     ChannelEntity::SolidNode,
     ChannelEntity::Conductor,
     ChannelEntity::Interface,
+    ChannelEntity::Shaft,
 ];
 
 impl ChannelEntity {
@@ -57,6 +59,7 @@ impl ChannelEntity {
             ChannelEntity::SolidNode => "solidNode",
             ChannelEntity::Conductor => "conductor",
             ChannelEntity::Interface => "interface",
+            ChannelEntity::Shaft => "shaft",
         }
     }
 
@@ -72,6 +75,7 @@ impl ChannelEntity {
             ChannelEntity::SolidNode => ChannelField::Temperature,
             ChannelEntity::Conductor => ChannelField::HeatRate,
             ChannelEntity::Interface => ChannelField::Position,
+            ChannelEntity::Shaft => ChannelField::ShaftSpeed,
         }
     }
 
@@ -83,6 +87,7 @@ impl ChannelEntity {
             ChannelEntity::SolidNode => "Solid nodes",
             ChannelEntity::Conductor => "Conductors",
             ChannelEntity::Interface => "Interfaces",
+            ChannelEntity::Shaft => "Shafts",
         }
     }
 
@@ -93,6 +98,7 @@ impl ChannelEntity {
             ChannelEntity::SolidNode => Selection::SolidNode(id.into()),
             ChannelEntity::Conductor => Selection::Conductor(id.into()),
             ChannelEntity::Interface => Selection::Interface(id.into()),
+            ChannelEntity::Shaft => Selection::Shaft(id.into()),
         }
     }
 }
@@ -149,6 +155,12 @@ pub enum ChannelField {
     InterfaceForce,
     StopForce,
     BottomedOut,
+    // shafts (and the power a machine branch puts into its shaft)
+    ShaftSpeed,
+    MotorTorque,
+    LossTorque,
+    NetTorque,
+    ShaftPower,
 }
 
 impl ChannelField {
@@ -199,6 +211,11 @@ impl ChannelField {
             InterfaceForce => "force",
             StopForce => "stopForce",
             BottomedOut => "bottomedOut",
+            ShaftSpeed => "speed",
+            MotorTorque => "motorTorque",
+            LossTorque => "lossTorque",
+            NetTorque => "netTorque",
+            ShaftPower => "shaftPower",
         }
     }
 
@@ -209,7 +226,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 43] = [
+const ALL_FIELDS: [ChannelField; 48] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -253,6 +270,11 @@ const ALL_FIELDS: [ChannelField; 43] = [
     F::InterfaceForce,
     F::StopForce,
     F::BottomedOut,
+    F::ShaftSpeed,
+    F::MotorTorque,
+    F::LossTorque,
+    F::NetTorque,
+    F::ShaftPower,
 ];
 
 /// Which result mode(s) can carry the channel.
@@ -334,7 +356,7 @@ const NODE_FIELDS: [(ChannelField, FieldMeta); 14] = [
     ),
 ];
 
-const BRANCH_FIELDS: [(ChannelField, FieldMeta); 11] = [
+const BRANCH_FIELDS: [(ChannelField, FieldMeta); 12] = [
     (F::Mdot, meta("Mass flow", Q::MassFlow, Both, true)),
     (F::DP, meta("Pressure drop", Q::Pressure, Both, true)),
     (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
@@ -362,6 +384,9 @@ const BRANCH_FIELDS: [(ChannelField, FieldMeta); 11] = [
         F::SpecificImpulse,
         meta("Specific impulse (s)", Q::Dimensionless, Both, false),
     ),
+    // A machine on a shaft: torque on the shaft × shaft speed (positive
+    // drives the shaft).
+    (F::ShaftPower, meta("Shaft power", Q::Power, Both, true)),
 ];
 
 const SOLID_FIELDS: [(ChannelField, FieldMeta); 2] = [
@@ -430,6 +455,26 @@ const INTERFACE_FIELDS: [(ChannelField, FieldMeta); 7] = [
     ),
 ];
 
+// No torque or rotational-speed quantity in the unit system: rpm and N·m.
+const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
+    (
+        F::ShaftSpeed,
+        meta("Speed (rpm)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::MotorTorque,
+        meta("Motor torque (N·m)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::LossTorque,
+        meta("Loss torque (N·m)", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::NetTorque,
+        meta("Net torque (N·m)", Q::Dimensionless, Both, true),
+    ),
+];
+
 /// The declared fields of an entity, in canonical order.
 pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMeta)] {
     match entity {
@@ -438,6 +483,7 @@ pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMet
         ChannelEntity::SolidNode => &SOLID_FIELDS,
         ChannelEntity::Conductor => &CONDUCTOR_FIELDS,
         ChannelEntity::Interface => &INTERFACE_FIELDS,
+        ChannelEntity::Shaft => &SHAFT_FIELDS,
     }
 }
 
@@ -645,6 +691,17 @@ fn steady_source(
             })
             .flatten();
     }
+    if field == F::ShaftPower {
+        return (entity == ChannelEntity::Branch)
+            .then(|| {
+                r.shafts.as_ref()?.values().find_map(|s| {
+                    s.member_torques
+                        .get(id)
+                        .map(|t| t * s.speed * std::f64::consts::TAU / 60.0)
+                })
+            })
+            .flatten();
+    }
     match entity {
         ChannelEntity::Node => {
             let n = r.nodes.get(id)?;
@@ -719,6 +776,16 @@ fn steady_source(
                 _ => None,
             }
         }
+        ChannelEntity::Shaft => {
+            let s = r.shafts.as_ref()?.get(id)?;
+            match field {
+                F::ShaftSpeed => Some(s.speed),
+                F::MotorTorque => Some(s.motor_torque),
+                F::LossTorque => Some(s.loss_torque),
+                F::NetTorque => Some(s.net_torque),
+                _ => None,
+            }
+        }
     }
 }
 
@@ -773,6 +840,22 @@ fn transient_source<'a>(
                             .map(|w| if *w { 1.0 } else { 0.0 })
                             .collect::<Vec<f64>>(),
                     )
+                })
+            })
+            .flatten();
+    }
+    if field == F::ShaftPower {
+        return (entity == ChannelEntity::Branch)
+            .then(|| {
+                r.shafts.as_ref()?.values().find_map(|s| {
+                    s.member_torques.get(id).map(|t| {
+                        Cow::Owned(
+                            t.iter()
+                                .zip(&s.speed)
+                                .map(|(t, n)| t * n * std::f64::consts::TAU / 60.0)
+                                .collect::<Vec<f64>>(),
+                        )
+                    })
                 })
             })
             .flatten();
@@ -872,6 +955,16 @@ fn transient_source<'a>(
                 _ => None,
             }
         }
+        ChannelEntity::Shaft => {
+            let s = r.shafts.as_ref()?.get(id)?;
+            match field {
+                F::ShaftSpeed => Some(Cow::Borrowed(s.speed.as_slice())),
+                F::MotorTorque => Some(Cow::Borrowed(s.motor_torque.as_slice())),
+                F::LossTorque => Some(Cow::Borrowed(s.loss_torque.as_slice())),
+                F::NetTorque => Some(Cow::Borrowed(s.net_torque.as_slice())),
+                _ => None,
+            }
+        }
     }
 }
 
@@ -922,6 +1015,13 @@ fn element_ids(config: &NetworkConfig) -> Vec<(ChannelEntity, String)> {
             .flatten()
             .map(|i| (ChannelEntity::Interface, i.id.to_string())),
     );
+    out.extend(
+        config
+            .shafts
+            .iter()
+            .flatten()
+            .map(|s| (ChannelEntity::Shaft, s.id.clone())),
+    );
     out
 }
 
@@ -950,6 +1050,9 @@ pub fn build_label_map(
     }
     for i in config.interfaces.iter().flatten() {
         put(ChannelEntity::Interface, i.id.as_str(), i.label.as_deref());
+    }
+    for s in config.shafts.iter().flatten() {
+        put(ChannelEntity::Shaft, &s.id, s.label.as_deref());
     }
     map
 }
@@ -981,6 +1084,12 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .iter()
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Interface, k.to_string())),
+            );
+            out.extend(
+                r.shafts
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Shaft, k.clone())),
             );
         }
         SolveOutput::Transient(r) => {
@@ -1019,6 +1128,12 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .iter()
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Interface, k.to_string())),
+            );
+            out.extend(
+                r.shafts
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Shaft, k.clone())),
             );
         }
     }
@@ -1276,6 +1391,7 @@ fn selection_entity_id(selection: &Selection) -> Option<(ChannelEntity, &str)> {
         Selection::SolidNode(id) => Some((ChannelEntity::SolidNode, id.as_str())),
         Selection::Conductor(id) => Some((ChannelEntity::Conductor, id.as_str())),
         Selection::Interface(id) => Some((ChannelEntity::Interface, id.as_str())),
+        Selection::Shaft(id) => Some((ChannelEntity::Shaft, id.as_str())),
         _ => None,
     }
 }

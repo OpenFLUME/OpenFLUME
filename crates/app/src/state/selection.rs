@@ -43,6 +43,8 @@ pub enum Selection {
     SolidNode(NodeId),
     Conductor(ConductorId),
     Interface(InterfaceId),
+    /// A shaft (top-level `shafts` record) linking machine branches.
+    Shaft(String),
     Note(String),
     Multi(Vec<MultiItem>),
 }
@@ -55,6 +57,7 @@ pub enum EntityKind {
     SolidNode,
     Conductor,
     Interface,
+    Shaft,
     Group,
     Note,
 }
@@ -67,7 +70,7 @@ impl Selection {
             Selection::Branch(id) => Some(id.as_str()),
             Selection::Conductor(id) => Some(id.as_str()),
             Selection::Interface(id) => Some(id.as_str()),
-            Selection::Group(id) | Selection::Note(id) => Some(id),
+            Selection::Group(id) | Selection::Note(id) | Selection::Shaft(id) => Some(id),
             Selection::None | Selection::Multi(_) => None,
         }
     }
@@ -80,6 +83,7 @@ impl Selection {
             Selection::SolidNode(_) => EntityKind::SolidNode,
             Selection::Conductor(_) => EntityKind::Conductor,
             Selection::Interface(_) => EntityKind::Interface,
+            Selection::Shaft(_) => EntityKind::Shaft,
             Selection::Note(_) => EntityKind::Note,
             Selection::None | Selection::Multi(_) => return None,
         })
@@ -93,6 +97,7 @@ impl Selection {
             EntityKind::SolidNode => Selection::SolidNode(id.into()),
             EntityKind::Conductor => Selection::Conductor(id.into()),
             EntityKind::Interface => Selection::Interface(id.into()),
+            EntityKind::Shaft => Selection::Shaft(id),
             EntityKind::Group => Selection::Group(id),
             EntityKind::Note => Selection::Note(id),
         }
@@ -121,6 +126,7 @@ impl Selection {
             Selection::SolidNode(id) => cfg.solid_nodes.iter().flatten().any(|n| &n.id == id),
             Selection::Conductor(id) => cfg.conductors.iter().flatten().any(|c| &c.id == id),
             Selection::Interface(id) => cfg.interfaces.iter().flatten().any(|i| &i.id == id),
+            Selection::Shaft(id) => cfg.shafts.iter().flatten().any(|s| &s.id == id),
             Selection::Group(id) => cfg.groups.iter().flatten().any(|g| &g.id == id),
             Selection::Note(id) => cfg.notes.iter().flatten().any(|n| &n.id == id),
             Selection::Multi(items) => items.iter().any(|i| i.as_selection().exists_in(cfg)),

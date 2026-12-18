@@ -51,6 +51,7 @@ pub const INFO: Color32 = color::LINK_PRIMARY;
 pub const NODE_FLUID: Color32 = color::DIAGRAM_FLUID;
 pub const NODE_BOUNDARY: Color32 = color::DIAGRAM_BOUNDARY;
 pub const EDGE_BRANCH: Color32 = color::DIAGRAM_BRANCH;
+pub const EDGE_SHAFT: Color32 = color::DIAGRAM_SHAFT;
 pub const NODE_SOLID: Color32 = color::DIAGRAM_SOLID;
 pub const NODE_AMBIENT: Color32 = color::DIAGRAM_AMBIENT;
 pub const EDGE_CONDUCTOR: Color32 = color::DIAGRAM_CONDUCTOR;

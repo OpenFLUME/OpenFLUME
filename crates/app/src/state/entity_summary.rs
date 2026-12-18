@@ -28,6 +28,7 @@ pub enum GlyphSpec {
     SolidNode { ambient: bool },
     Conductor { kind: String },
     Interface { kind: String },
+    Shaft,
     Group,
     Note,
 }
@@ -351,6 +352,10 @@ pub fn entity_glyph(config: &NetworkConfig, kind: EntityKind, id: &str) -> Optio
                 kind: i.kind.as_str().into(),
             }
         }
+        EntityKind::Shaft => {
+            config.shafts.iter().flatten().find(|s| s.id == id)?;
+            GlyphSpec::Shaft
+        }
         EntityKind::Group => {
             config.groups.iter().flatten().find(|g| g.id == id)?;
             GlyphSpec::Group
@@ -434,6 +439,16 @@ pub fn summarize_entity(
                 &as_map(serde_json::to_value(&branch.component).ok()?),
                 prefs,
             ));
+            if let Some(shaft) = crate::state::shaft_ui::shaft_of(config, id) {
+                rows.push(SummaryRow {
+                    label: "Shaft".into(),
+                    value: shaft
+                        .label
+                        .clone()
+                        .filter(|l| !l.is_empty())
+                        .unwrap_or_else(|| shaft.id.clone()),
+                });
+            }
             Some(EntitySummary {
                 title: branch.id.to_string(),
                 subtitle: component_label(branch.component.type_name()).into(),
@@ -513,6 +528,52 @@ pub fn summarize_entity(
                 glyph: GlyphSpec::Interface {
                     kind: i.kind.as_str().into(),
                 },
+                rows,
+            })
+        }
+        EntityKind::Shaft => {
+            let shaft = config.shafts.iter().flatten().find(|s| s.id == id)?;
+            let j = as_map(serde_json::to_value(shaft).ok()?);
+            let mut rows = Vec::new();
+            labelled(&shaft.label, &shaft.id, &mut rows);
+            rows.push(SummaryRow {
+                label: "Members".into(),
+                value: if shaft.members.is_empty() {
+                    "none".into()
+                } else {
+                    shaft
+                        .members
+                        .iter()
+                        .map(|m| match m.gear_ratio {
+                            Some(g) if g != 1.0 => {
+                                format!("{} (×{})", m.branch, format_sig(g, DEFAULT_SIG_FIGS))
+                            }
+                            _ => m.branch.to_string(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+            });
+            push_plain(&mut rows, "Speed", j.get("speed"), " rpm");
+            push_plain(&mut rows, "Inertia", j.get("inertia"), " kg·m²");
+            push_plain(
+                &mut rows,
+                "Bearing friction",
+                j.get("frictionTorque"),
+                " N·m",
+            );
+            push_plain(&mut rows, "Damping", j.get("damping"), " N·m·s/rad");
+            push_plain(&mut rows, "Motor torque", j.get("motorTorque"), " N·m");
+            if shaft.motor_torque_schedule.is_some() {
+                rows.push(SummaryRow {
+                    label: "Motor torque".into(),
+                    value: "scheduled".into(),
+                });
+            }
+            Some(EntitySummary {
+                title: shaft.id.clone(),
+                subtitle: "Shaft".into(),
+                glyph: GlyphSpec::Shaft,
                 rows,
             })
         }

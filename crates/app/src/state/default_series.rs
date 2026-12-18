@@ -301,6 +301,12 @@ fn element_label(config: &NetworkConfig, c: &ChannelId) -> String {
             .flatten()
             .find(|i| i.id == c.id)
             .and_then(|i| i.label.clone()),
+        ChannelEntity::Shaft => config
+            .shafts
+            .iter()
+            .flatten()
+            .find(|s| s.id == c.id)
+            .and_then(|s| s.label.clone()),
     };
     label
         .filter(|l| !l.trim().is_empty())

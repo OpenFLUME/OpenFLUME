@@ -48,6 +48,9 @@ pub struct ViewState {
     /// Armed interface type when adding an interface (its click-click source
     /// is `pending_source_node_id`, as for a branch).
     pub interface_tool: Option<InterfaceKind>,
+    /// The shaft tool is armed: a click on a pump, turbine or compressor puts
+    /// it on the selected shaft, or on a new one when no shaft is selected.
+    pub shaft_tool: bool,
     /// First click of click-click branch / conductor creation.
     pub pending_source_node_id: Option<String>,
     pub pending_conductor_source_id: Option<String>,
@@ -72,6 +75,7 @@ impl Default for ViewState {
             branch_tool: None,
             conductor_tool: None,
             interface_tool: None,
+            shaft_tool: false,
             pending_source_node_id: None,
             pending_conductor_source_id: None,
             open_group_tabs: Vec::new(),
@@ -93,6 +97,7 @@ impl ViewState {
         self.branch_tool = None;
         self.conductor_tool = None;
         self.interface_tool = None;
+        self.shaft_tool = false;
         self.pending_source_node_id = None;
         self.pending_conductor_source_id = None;
         self.canvas_focus_request = None;
@@ -163,12 +168,14 @@ impl Store {
         );
         self.view.branch_tool = if stale { None } else { tool };
         self.view.interface_tool = None;
+        self.view.shaft_tool = false;
         self.view.pending_source_node_id = None;
     }
 
     pub fn set_conductor_tool(&mut self, tool: Option<String>) {
         self.view.conductor_tool = tool;
         self.view.interface_tool = None;
+        self.view.shaft_tool = false;
         self.view.pending_conductor_source_id = None;
     }
 
@@ -181,6 +188,16 @@ impl Store {
         }
         self.view.interface_tool = tool;
         self.view.pending_source_node_id = None;
+    }
+
+    /// Arm / disarm the shaft tool (disarms the connection tools).
+    pub fn set_shaft_tool(&mut self, armed: bool) {
+        if armed {
+            self.set_branch_tool(None);
+            self.set_conductor_tool(None);
+            self.set_interface_tool(None);
+        }
+        self.view.shaft_tool = armed;
     }
 
     pub fn set_pending_source_node_id(&mut self, id: Option<String>) {

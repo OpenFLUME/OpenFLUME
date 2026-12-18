@@ -93,6 +93,9 @@ pub enum PartKind {
     Conductor(ConductorKind),
     /// A moving-boundary interface between two fluid nodes.
     Interface(InterfaceKind),
+    /// A shaft: armed, a click on a pump, turbine or compressor puts it on
+    /// the selected shaft (a new one when none is selected).
+    Shaft,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +121,7 @@ impl Part {
             PartKind::Branch(t) => format!("branch:{t}"),
             PartKind::Conductor(k) => format!("conductor:{}", k.as_str()),
             PartKind::Interface(k) => format!("interface:{}", k.as_str()),
+            PartKind::Shaft => "shaft".into(),
         }
     }
 }
@@ -230,6 +234,15 @@ pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
             });
         }
     }
+    parts.push(Part {
+        kind: PartKind::Shaft,
+        label: "Shaft".into(),
+        hint: "links pumps, turbines and compressors".into(),
+        group: PartGroup::PumpsTurbomachinery,
+        shortcut: None,
+        secondary: false,
+        keywords: "shaft rotor spool turbopump gear inertia motor torque",
+    });
     for (kind, hint, keywords) in [
         (
             InterfaceKind::Piston,

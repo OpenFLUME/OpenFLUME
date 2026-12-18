@@ -15,6 +15,7 @@ use crate::state::repeat_selection::{
     RepeatCounts, analyze_repeat_selection, apply_duplicate_copy_labels, format_repeat_counts,
 };
 use crate::state::selection::Selection;
+use crate::state::shaft_ui::prune_shafts;
 
 /// The entity lists the outline can reorder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,7 @@ pub struct DuplicateCounts {
     pub branches: usize,
     pub conductors: usize,
     pub interfaces: usize,
+    pub shafts: usize,
 }
 
 fn move_item<T>(list: &mut [T], from: usize, to: usize) {
@@ -42,6 +44,10 @@ fn move_item<T>(list: &mut [T], from: usize, to: usize) {
     } else {
         list[to..=from].rotate_right(1);
     }
+}
+
+fn label_or_id<'a>(label: &'a Option<String>, id: &'a str) -> &'a str {
+    label.as_deref().filter(|l| !l.is_empty()).unwrap_or(id)
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -336,6 +342,54 @@ impl Store {
             });
         }
 
+        // Single selected shaft: a second shaft driving parallel copies of its
+        // machines (a machine sits on one shaft, so the members are copied
+        // too).
+        if target_ids.is_empty()
+            && let Selection::Shaft(sid) = &self.selection
+        {
+            let src = self
+                .config
+                .shafts
+                .iter()
+                .flatten()
+                .find(|s| &s.id == sid)?
+                .clone();
+            let mut cfg = NetworkConfig::clone(&self.config);
+            let mut taken_branches: HashSet<String> =
+                cfg.branches.iter().map(|b| b.id.to_string()).collect();
+            let mut copy = src.clone();
+            for m in &mut copy.members {
+                let Some(b) = cfg.branches.iter().find(|b| b.id == m.branch).cloned() else {
+                    continue;
+                };
+                let new_id = create_id("b", &taken_branches);
+                taken_branches.insert(new_id.clone());
+                let mut bc = b.clone();
+                bc.id = new_id.as_str().into();
+                bc.label = Some(format!("{} copy", label_or_id(&b.label, b.id.as_str())));
+                cfg.branches.push(bc);
+                m.branch = new_id.into();
+            }
+            let taken: HashSet<String> =
+                cfg.shafts.iter().flatten().map(|s| s.id.clone()).collect();
+            copy.id = create_id("shaft", &taken);
+            copy.label = Some(format!("{} copy", label_or_id(&src.label, &src.id)));
+            let (new_id, branches) = (copy.id.clone(), copy.members.len());
+            cfg.shafts.get_or_insert_with(Vec::new).push(copy);
+            self.commit_edited(cfg, true);
+            self.set_selection(Selection::Shaft(new_id));
+            self.notice = format!(
+                "Duplicated 1 shaft, {}",
+                plural(branches, "branch", "branches")
+            );
+            return Some(DuplicateCounts {
+                branches,
+                shafts: 1,
+                ..DuplicateCounts::default()
+            });
+        }
+
         // Single selected branch: duplicate as a parallel branch (endpoints are
         // explicit by construction, so it is safe).
         if target_ids.is_empty() {
@@ -440,6 +494,35 @@ impl Store {
             cfg.interfaces.get_or_insert_with(Vec::new).push(copy);
             interface_count += 1;
         }
+        // A shaft whose every member was copied drives the copies.
+        let branch_copy: HashMap<&str, &str> = analysis
+            .induced_branches
+            .iter()
+            .map(String::as_str)
+            .zip(result.created.branches.iter().map(String::as_str))
+            .collect();
+        let mut taken_shafts: HashSet<String> =
+            cfg.shafts.iter().flatten().map(|s| s.id.clone()).collect();
+        let mut shaft_count = 0;
+        for shaft in before.shafts.iter().flatten() {
+            if shaft.members.is_empty()
+                || !shaft
+                    .members
+                    .iter()
+                    .all(|m| branch_copy.contains_key(m.branch.as_str()))
+            {
+                continue;
+            }
+            let mut copy = shaft.clone();
+            for m in &mut copy.members {
+                m.branch = branch_copy[m.branch.as_str()].into();
+            }
+            copy.id = create_id("shaft", &taken_shafts);
+            taken_shafts.insert(copy.id.clone());
+            copy.label = Some(format!("{} copy", label_or_id(&shaft.label, &shaft.id)));
+            cfg.shafts.get_or_insert_with(Vec::new).push(copy);
+            shaft_count += 1;
+        }
         self.commit_edited(cfg.clone(), true);
         let new_nodes: Vec<NodeId> = result
             .created
@@ -465,6 +548,9 @@ impl Store {
         if interface_count > 0 {
             parts.push(plural(interface_count, "interface", "interfaces"));
         }
+        if shaft_count > 0 {
+            parts.push(plural(shaft_count, "shaft", "shafts"));
+        }
         self.notice = format!("Duplicated {}", parts.join(", "));
         self.select_created_nodes(&new_nodes);
         Some(DuplicateCounts {
@@ -472,6 +558,7 @@ impl Store {
             branches: branch_count,
             conductors: conductor_count,
             interfaces: interface_count,
+            shafts: shaft_count,
         })
     }
 
@@ -593,6 +680,7 @@ impl Store {
         let mut branch_ids: Vec<String> = Vec::new();
         let mut conductor_ids: Vec<String> = Vec::new();
         let mut interface_ids: Vec<String> = Vec::new();
+        let mut shaft_ids: Vec<String> = Vec::new();
         let mut note_ids: Vec<String> = Vec::new();
         let mut group_ids: Vec<String> = Vec::new();
         match &sel {
@@ -601,6 +689,7 @@ impl Store {
             Selection::Branch(id) => branch_ids.push(id.to_string()),
             Selection::Conductor(id) => conductor_ids.push(id.to_string()),
             Selection::Interface(id) => interface_ids.push(id.to_string()),
+            Selection::Shaft(id) => shaft_ids.push(id.clone()),
             Selection::Note(id) => note_ids.push(id.clone()),
             Selection::Group(id) => group_ids.push(id.clone()),
             Selection::Multi(items) => {
@@ -624,6 +713,7 @@ impl Store {
             && branch_ids.is_empty()
             && conductor_ids.is_empty()
             && interface_ids.is_empty()
+            && shaft_ids.is_empty()
             && note_ids.is_empty()
             && group_ids.is_empty()
         {
@@ -634,6 +724,7 @@ impl Store {
             &branch_ids,
             &conductor_ids,
             &interface_ids,
+            &shaft_ids,
             &note_ids,
             &group_ids,
         );
@@ -649,6 +740,7 @@ impl Store {
         branches: &[String],
         conductors: &[String],
         interfaces: &[String],
+        shafts: &[String],
         notes: &[String],
         groups: &[String],
     ) -> bool {
@@ -676,6 +768,13 @@ impl Store {
                         && !nodes.iter().any(|v| *v == i.to)
                 });
             }
+            if let Some(s) = c.shafts.as_mut() {
+                s.retain(|s| !shafts.contains(&s.id));
+                if s.is_empty() {
+                    c.shafts = None;
+                }
+            }
+            prune_shafts(c);
             if let Some(j) = c.junctions.as_mut() {
                 j.retain(|j| !nodes.iter().any(|v| *v == j.node));
                 if j.is_empty() {

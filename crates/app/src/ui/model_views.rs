@@ -550,6 +550,46 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .collect(),
     });
     out.push(Table {
+        title: "Shafts",
+        kind: K::Shaft,
+        headers: vec![
+            col("ID"),
+            col("Name"),
+            col("Members"),
+            col("Speed (rpm)"),
+            col("Inertia (kg·m²)"),
+            col("Bearing friction (N·m)"),
+        ],
+        rows: c
+            .shafts
+            .iter()
+            .flatten()
+            .map(|s| {
+                (
+                    s.id.clone(),
+                    vec![
+                        Cell::text(s.id.clone()),
+                        Cell::text(s.label.clone().unwrap_or_default()),
+                        Cell::text(
+                            s.members
+                                .iter()
+                                .map(|m| m.branch.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        ),
+                        param_cell(store, Some(s.speed.clone()), QuantityKind::Dimensionless),
+                        param_cell(store, s.inertia.clone(), QuantityKind::Dimensionless),
+                        param_cell(
+                            store,
+                            s.friction_torque.clone(),
+                            QuantityKind::Dimensionless,
+                        ),
+                    ],
+                )
+            })
+            .collect(),
+    });
+    out.push(Table {
         title: "Notes",
         kind: K::Note,
         headers: vec![col("ID"), col("Text"), ncol("X"), ncol("Y")],

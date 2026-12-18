@@ -428,6 +428,36 @@ pub fn show(
                     }
                 },
             );
+            let shafts = cfg.shafts.as_deref().unwrap_or_default();
+            section(
+                ui,
+                Icon::Refresh,
+                "Shafts",
+                shafts.len(),
+                "Select pumps, turbines or compressors, then Shaft in Parts.",
+                &mut |ui| {
+                    for (i, s) in shafts.iter().enumerate() {
+                        let extra = s
+                            .members
+                            .iter()
+                            .map(|m| m.branch.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if let Some(r) = row(
+                            ui,
+                            store,
+                            EntityKind::Shaft,
+                            &s.id,
+                            &label_of(&s.label, &s.id),
+                            &extra,
+                            i,
+                            None,
+                        ) {
+                            request = Some(r);
+                        }
+                    }
+                },
+            );
             let groups = cfg.groups.as_deref().unwrap_or_default();
             section(
                 ui,

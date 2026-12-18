@@ -25,6 +25,7 @@ fn armed(store: &Store, st: &CanvasState, part: &Part) -> bool {
         PartKind::Branch(t) => store.view.branch_tool.as_deref() == Some(t.as_str()),
         PartKind::Conductor(k) => store.view.conductor_tool.as_deref() == Some(k.as_str()),
         PartKind::Interface(k) => store.view.interface_tool == Some(*k),
+        PartKind::Shaft => store.view.shaft_tool,
     }
 }
 
@@ -41,6 +42,7 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, kind: &PartKind) {
         PartKind::Interface(k) => GlyphSpec::Interface {
             kind: k.as_str().to_string(),
         },
+        PartKind::Shaft => GlyphSpec::Shaft,
         PartKind::Branch(tool) => {
             let component = if tool.starts_with("userComponent:") {
                 "userComponent"
@@ -70,6 +72,11 @@ fn part_row(ui: &mut Ui, part: &Part, selected: bool) -> egui::Response {
         ),
         (PartKind::Place(_), None) => format!(
             "{}: drag onto the canvas, or click then click on the canvas",
+            part.label
+        ),
+        (PartKind::Shaft, _) => format!(
+            "{}: click with pumps, turbines or compressors selected to link them, or click \
+             to arm and then click each machine",
             part.label
         ),
         (_, Some(k)) => format!(
@@ -181,6 +188,17 @@ fn arm(store: &mut Store, st: &mut CanvasState, part: &Part, already: bool) {
         PartKind::Interface(k) => {
             st.place_armed = None;
             store.set_interface_tool(if already { None } else { Some(*k) });
+        }
+        PartKind::Shaft => {
+            st.place_armed = None;
+            let picked = store.selected_free_machines();
+            if already {
+                store.set_shaft_tool(false);
+            } else if picked.is_empty() {
+                store.set_shaft_tool(true);
+            } else if let Err(e) = store.create_shaft(&picked) {
+                st.connect_error = Some(e);
+            }
         }
     }
 }

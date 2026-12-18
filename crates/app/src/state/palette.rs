@@ -270,6 +270,16 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             CommandAction::Jump(Selection::Interface(i.id.clone())),
         ));
     }
+    for s in config.shafts.iter().flatten() {
+        let members: Vec<&str> = s.members.iter().map(|m| m.branch.as_str()).collect();
+        commands.push(cmd(
+            &format!("goto-shaft-{}", s.id),
+            &format!("Go to shaft {} ({})", s.id, members.join(", ")),
+            "shaft",
+            "select jump shaft rotor spool turbopump",
+            CommandAction::Jump(Selection::Shaft(s.id.clone())),
+        ));
+    }
     commands
 }
 

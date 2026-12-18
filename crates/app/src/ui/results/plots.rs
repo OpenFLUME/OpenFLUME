@@ -95,6 +95,7 @@ fn glyph_for(config: &NetworkConfig, d: &ChannelDescriptor) -> GlyphSpec {
                 .map(|i| i.kind.as_str().to_string())
                 .unwrap_or_default(),
         },
+        ChannelEntity::Shaft => GlyphSpec::Shaft,
     }
 }
 
@@ -171,6 +172,7 @@ fn preview_channel(
         Selection::SolidNode(id) => (ChannelEntity::SolidNode, id.as_str()),
         Selection::Conductor(id) => (ChannelEntity::Conductor, id.as_str()),
         Selection::Interface(id) => (ChannelEntity::Interface, id.as_str()),
+        Selection::Shaft(id) => (ChannelEntity::Shaft, id.as_str()),
         _ => return None,
     };
     match plot.kind {

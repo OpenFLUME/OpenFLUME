@@ -45,7 +45,7 @@ fn labels(c: &NetworkConfig, ids: &[openflume_app::state::channels::ChannelId]) 
                     .iter()
                     .find(|b| b.id == ch.id)
                     .and_then(|b| b.label.clone()),
-                ChannelEntity::Conductor | ChannelEntity::Interface => None,
+                ChannelEntity::Conductor | ChannelEntity::Interface | ChannelEntity::Shaft => None,
             };
             label.unwrap_or_else(|| ch.id.clone())
         })
