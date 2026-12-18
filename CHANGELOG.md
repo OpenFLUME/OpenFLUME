@@ -9,6 +9,10 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Added
+
+- `heatExchanger` branch component: a two-stream exchanger (counterflow, parallel flow, single-pass crossflow) that couples its branch to an `otherBranch` by ε-NTU, with an optional segmented mode for cryogens, near-critical fluids and boiling streams. Both streams' energy balances are solved in one Newton system, so it converges at any NTU. Results report duty, effectiveness, NTU, outlet temperatures and the approach temperature, and warn on a temperature cross. Examples: **Coolant distribution unit (plate heat exchanger)** and **LN2-cooled gas precooler**.
+
 ## [0.5.1] - 2026-12-17
 
 ### Added

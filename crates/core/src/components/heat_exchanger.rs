@@ -20,11 +20,10 @@
 //!
 //! with the effectiveness relations of Incropera, DeWitt, Bergman & Lavine,
 //! *Fundamentals of Heat and Mass Transfer*, 6th ed. (Wiley, 2007), Table
-//! 11.3 (Eqs. 11.28a, 11.29a, 11.34, 11.35), and for single-pass crossflow
+//! 11.3, and for single-pass crossflow
 //! with both streams unmixed the exact series of Mason, "Heat transfer in
 //! cross flow", Proc. 2nd U.S. National Congress of Applied Mechanics
-//! (ASME, 1955), pp. 801–803, as tabulated by Kays & London, *Compact Heat
-//! Exchangers*, 3rd ed. (McGraw-Hill, 1984).  Each relation is written in a
+//! (ASME, 1955), pp. 801–803.  Each relation is written in a
 //! form that stays exact through its removable singularities (`C_r → 1` in
 //! counterflow, `C_r → 0` and `NTU → 0` everywhere) so the closed forms hold
 //! to rounding at every operating point the Newton iteration visits.
@@ -36,8 +35,10 @@
 //! duty `Q` both streams' enthalpies change by `Q/N` per zone, the zone end
 //! temperatures come from `T(P_in, h)` of each stream's fluid, and each zone
 //! needs `UA_k = (Q/N) / LMTD_k`.  The duty is the root of
-//! `Σ UA_k(Q) = UA`.  This is the discretized heat-exchanger model of Nellis
-//! & Klein, *Heat Transfer* (Cambridge University Press, 2009), Chapter 8;
+//! `Σ UA_k(Q) = UA`.  This is the sub-heat-exchanger discretization of
+//! Nellis & Klein, *Heat Transfer* (Cambridge University Press, 2009),
+//! §8.6.3 (and §8.5.2 for a phase-changing stream), with each zone solved by
+//! its LMTD;
 //! with constant `c_p` it reproduces the lumped counterflow/parallel result as
 //! `N → ∞` and, for a single zone, exactly (the LMTD and ε-NTU methods agree
 //! for constant properties).  It captures an internal pinch that the inlet
@@ -138,14 +139,14 @@ fn factorial(n: u32) -> f64 {
 /// Incropera et al. (2007) Table 11.3, rewritten through
 /// [`exprel_neg`] (`g(y) = (1 − e^{−y})/y`):
 ///
-/// * counterflow (11.29a): `ε = (1 − e^{−a})/(1 − C_r e^{−a})`,
+/// * counterflow: `ε = (1 − e^{−a})/(1 − C_r e^{−a})`,
 ///   `a = NTU(1 − C_r)`, equal to `NTU·g(a)/(NTU·g(a) + e^{−a})`, which is
-///   `NTU/(1 + NTU)` at `C_r = 1` (11.29b) without a separate branch;
-/// * parallel flow (11.28a): `ε = (1 − e^{−NTU(1+C_r)})/(1 + C_r)
+///   `NTU/(1 + NTU)` at `C_r = 1` without a separate branch;
+/// * parallel flow: `ε = (1 − e^{−NTU(1+C_r)})/(1 + C_r)
 ///   = NTU·g(NTU(1 + C_r))`;
-/// * crossflow, `C_max` mixed (11.34): `ε = (1/C_r)(1 − e^{−C_r(1 − e^{−NTU})})
+/// * crossflow, `C_max` mixed: `ε = (1/C_r)(1 − e^{−C_r(1 − e^{−NTU})})
 ///   = w·g(C_r w)`, `w = 1 − e^{−NTU}`;
-/// * crossflow, `C_min` mixed (11.35): `ε = 1 − e^{−(1/C_r)(1 − e^{−C_r NTU})}
+/// * crossflow, `C_min` mixed: `ε = 1 − e^{−(1/C_r)(1 − e^{−C_r NTU})}
 ///   = z·g(z)`, `z = NTU·g(C_r NTU)`;
 /// * crossflow, both unmixed: Mason's (1955) exact series, see
 ///   [`crossflow_unmixed_effectiveness`].

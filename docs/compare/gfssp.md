@@ -104,6 +104,11 @@ the Lee & Martin sweep) are also solved against the golden results of 0.4.1 in
 At the shipped twelve-pass discretization, Example 5 outlets are within
 0.44 K (hot) and 0.19 K (cold) of the published GFSSP values
 ([§7.9](../user-manual.md#_7-9-water-water-counterflow-heat-exchanger)).
+Solved with one `heatExchanger` element
+([§4.3.20](../user-manual.md#_4-3-20-heat-exchanger)), the hot outlet is
+295.66 K, within 0.02 K of GFSSP, and both outlets match ε–NTU to 1e-10. The
+cold outlet is 291.21 K. GFSSP's published 290.94 K does not balance the duty
+of its own hot outlet at equal $c_p$.
 
 ### NBS cryogenic chilldown
 
@@ -159,7 +164,7 @@ From [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries):
 - **Turbomachinery is a pump curve.** No compressor or turbine maps.
 - **No general junction mixing** of unlike fluids outside CEA reacting
   junctions.
-- **Smaller, younger component library** (19 branch types plus user
+- **Smaller, younger component library** (20 branch types plus user
   sandboxed Rhai components). User code is sandboxed but still decides the physics it returns.
 - **Steady closed ideal-gas loops** need a pressure anchor.
 - **Alpha, no flight or program qualification.** Check results against the

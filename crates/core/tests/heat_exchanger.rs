@@ -3,9 +3,9 @@
 //! * the ε-NTU closures against the closed forms of Incropera, DeWitt,
 //!   Bergman & Lavine, *Fundamentals of Heat and Mass Transfer*, 6th ed.
 //!   (2007), Table 11.3, and Mason's (1955) crossflow series, to rounding;
-//! * GFSSP Example 5 (Majumdar et al., NASA/TM-2016-218218, water-water
-//!   counterflow exchanger) solved with the element, against ε-NTU, the
-//!   published GFSSP outlets and the hand-built 12-segment example;
+//! * GFSSP Example 5 (the water-water counterflow exchanger of the GFSSP
+//!   version 5 manual) solved with the element, against ε-NTU, the published
+//!   GFSSP outlets and the hand-built 12-segment example;
 //! * a high-NTU exchanger where the hand-built segregated wall model does not
 //!   converge and the element does;
 //! * the segmented (zone) mode: exact for constant c_p, convergent in N for a
@@ -36,21 +36,18 @@ use support::solve::{cfg, last, steady, transient};
 fn textbook(relation: EpsNtuRelation, ntu: f64, cr: f64) -> f64 {
     let e = |x: f64| x.dexp();
     match relation {
-        // Eq. 11.29a
         EpsNtuRelation::Counterflow => {
             (1.0 - e(-ntu * (1.0 - cr))) / (1.0 - cr * e(-ntu * (1.0 - cr)))
         }
-        // Eq. 11.28a
         EpsNtuRelation::ParallelFlow => (1.0 - e(-ntu * (1.0 + cr))) / (1.0 + cr),
-        // Eq. 11.34
         EpsNtuRelation::CrossflowCmaxMixed => (1.0 / cr) * (1.0 - e(-cr * (1.0 - e(-ntu)))),
-        // Eq. 11.35
         EpsNtuRelation::CrossflowCminMixed => 1.0 - e(-(1.0 / cr) * (1.0 - e(-cr * ntu))),
         EpsNtuRelation::CrossflowUnmixed => mason_forward(ntu, cr),
     }
 }
 
-/// Mason's (1955) series summed forward as printed (Kays & London 1984):
+/// Mason's (1955) series summed forward as printed (Mason, Proc. 2nd U.S.
+/// National Congress of Applied Mechanics, ASME, 1955, pp. 801–803):
 /// ε = 1/(C_r NTU) Σ_n [1 − e^{−NTU} Σ_{m≤n} NTUᵐ/m!][1 − e^{−C_r NTU} Σ_{m≤n} (C_r NTU)ᵐ/m!].
 /// Accurate for moderate NTU and C_r NTU (no tails below rounding).
 fn mason_forward(ntu: f64, cr: f64) -> f64 {
@@ -118,7 +115,7 @@ fn crossflow_unmixed_matches_mason_series_to_1e_12() {
     }
 }
 
-/// Limits (Incropera Table 11.3 footnote and Eq. 11.29b/11.36): every
+/// Limits (Incropera et al. 2007, Table 11.3): every
 /// relation tends to 1 − e^{−NTU} as C_r → 0; counterflow at C_r = 1 is
 /// NTU/(1 + NTU).  Checked at C_r = 0 exactly and, for continuity, at C_r
 /// one ulp-scale step away, to 1e-14 relative.
@@ -285,7 +282,7 @@ fn water() -> Value {
     json!({"model": "incompressible", "preset": "water"})
 }
 
-/// GFSSP Example 5 inputs (NASA/TM-2016-218218, Example 5): hot water
+/// GFSSP Example 5 inputs (as in `gfssp_benchmarks.rs`, benchmark C): hot water
 /// 0.4014 kg/s at 310.93 K, cold water 2.454 kg/s at 288.71 K, overall
 /// UA = 2094 W/K, counterflow.
 fn gfssp_ex5(ua: f64) -> NetworkConfig {
