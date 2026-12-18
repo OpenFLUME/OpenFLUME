@@ -33,6 +33,7 @@ pub mod derived_properties;
 pub mod dof_map;
 pub mod energy_closure;
 pub mod heat_exchanger;
+pub mod interfaces;
 pub mod junction_summary;
 pub mod kernel;
 pub mod linalg;

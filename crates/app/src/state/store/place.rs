@@ -46,6 +46,7 @@ pub fn blank_fluid_node(id: &str, kind: NodeKind, x: f64, y: f64) -> FluidNode {
         pressure_schedule: None,
         temperature_schedule: None,
         gas_cushion: None,
+        compliance: None,
         mass_fractions: None,
         fluid: None,
         fluid_front_inlet: None,

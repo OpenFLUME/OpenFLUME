@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::branches::Branch;
 use super::fluids::{FluidSpec, SpeciesConfig};
+use super::interfaces::Interface;
 use super::junctions::JunctionConfig;
 use super::logic::{ControllerConfig, LogicRule, UserComponentLibraryEntry};
 use super::nodes::{FluidNode, GravityVector};
@@ -538,6 +539,10 @@ pub struct NetworkConfig {
     pub solid_nodes: Option<Vec<SolidNode>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conductors: Option<Vec<Conductor>>,
+    /// Moving-boundary interfaces (pistons, bellows, diaphragms) between
+    /// pairs of fluid nodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interfaces: Option<Vec<Interface>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<Group>>,
     /// Named simulation variants: sparse patches over THIS network.

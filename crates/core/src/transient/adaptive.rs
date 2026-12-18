@@ -99,8 +99,8 @@ impl AdaptiveLimits {
     /// (`s1`) and the two-half-step (`s2`) solutions over every DYNAMIC state
     /// — internal-node P and T (or h for enthalpy-state fluids), solid T, the
     /// mass flow of branches with fluid inertia (an ODE state, not an
-    /// algebraic result), and the components' own integrated state
-    /// (`components1`, `components2`).  Each term is scaled by
+    /// algebraic result), the interface displacements, and the components' own
+    /// integrated state (`components1`, `components2`).  Each term is scaled by
     /// `abs_tol + rel_tol·|y₂|`; an error of 1 is exactly at tolerance.
     fn error_norm(
         &self,
@@ -147,6 +147,14 @@ impl AdaptiveLimits {
             let diff_m = y2m - s1.mdots[j];
             let scale_m = self.abs_tol_mdot + rel_tol * y2m.abs();
             sum_sq += js_pow(diff_m / scale_m, 2.0);
+            n_vars += 1;
+        }
+        for (k, itf) in ctx.interfaces.iter().enumerate() {
+            // Absolute displacement tolerance: 0.1 % of the stroke.
+            let y2x = s2.iface_x[k];
+            let diff_x = y2x - s1.iface_x[k];
+            let scale_x = 1e-3 * itf.stroke() + rel_tol * y2x.abs();
+            sum_sq += js_pow(diff_x / scale_x, 2.0);
             n_vars += 1;
         }
         for k in 0..components2.len() {

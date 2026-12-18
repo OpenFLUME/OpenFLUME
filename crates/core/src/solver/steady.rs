@@ -420,5 +420,12 @@ fn pack_steady_result(
         warnings,
         energy_closure,
         heat_exchangers,
+        interfaces: (!ctx.interfaces.is_empty()).then(|| {
+            ctx.interfaces
+                .iter()
+                .zip(super::interfaces::interface_report(ctx, state, None))
+                .map(|(itf, r)| (itf.id.clone(), r))
+                .collect()
+        }),
     })
 }

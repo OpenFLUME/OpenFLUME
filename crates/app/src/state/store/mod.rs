@@ -105,6 +105,7 @@ pub fn default_config() -> NetworkConfig {
         nodes: Vec::new(),
         solid_nodes: None,
         conductors: None,
+        interfaces: None,
         groups: None,
         variants: None,
         notes: None,

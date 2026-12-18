@@ -19,7 +19,7 @@ use crate::js_compat::{js_max, js_min};
 
 use super::newton_system::Newton;
 use super::thresholds::STEADY_ORIFICE_MAX_P_DROP;
-use crate::solver::dof_map::{DofKind, EnergyKind};
+use crate::solver::dof_map::{DofKind, DofMap, EnergyKind};
 use crate::solver::kernel::KernelIo;
 use crate::solver::linalg::{dot, norm2};
 use crate::solver::matrix::Matrix;
@@ -273,6 +273,7 @@ impl Newton<'_> {
             let c = dof.mdot_col(j);
             xt[c] = js_max(-MDOT_BOX, js_min(MDOT_BOX, xt[c]));
         }
+        project_interfaces_to_stops(io, dof, xt);
         for &node in &dof.energy_nodes {
             if dof.energy_kind(node) != EnergyKind::H {
                 continue;
@@ -323,6 +324,8 @@ impl Newton<'_> {
                 } else if kind == DofKind::Mdot {
                     let max_step = js_max(self.x[k].abs(), 0.1) * 0.5;
                     step = js_max(-max_step, js_min(max_step, step));
+                } else if kind == DofKind::Position {
+                    // Bounded by the stop projection below.
                 } else {
                     let max_step = 0.2 * js_max(self.x[k].abs(), 50.0);
                     step = js_max(-max_step, js_min(max_step, step));
@@ -336,6 +339,7 @@ impl Newton<'_> {
             let c = dof.internal_pressure_col(node);
             xt[c] = js_max(P_BOX_MIN, js_min(P_BOX_MAX, xt[c]));
         }
+        project_interfaces_to_stops(io, dof, &mut xt);
         for &node in &dof.energy_nodes {
             // Keep the energy unknown physical: T in [1, 1e5] K directly;
             // an h column gets the SAME temperature box mapped through
@@ -393,8 +397,9 @@ impl Newton<'_> {
             for k in 0..n {
                 let mut step = alpha * self.relax * dx_try[k];
                 let kind = self.kernel.dof.kind_of(k);
-                if kind == DofKind::P {
-                    // No clamp for P — the line search controls the step size
+                if kind == DofKind::P || kind == DofKind::Position {
+                    // No clamp for P or an interface displacement — the line
+                    // search controls the step size (and the stops bound x).
                 } else if kind == DofKind::Mdot {
                     let max_step = js_min(js_max(self.x[k].abs(), 0.1) * 0.5, 10.0);
                     step = js_max(-max_step, js_min(max_step, step));
@@ -598,5 +603,15 @@ impl Newton<'_> {
             }
         }
         None
+    }
+}
+
+/// Project every interface displacement onto its stroke \[x_min, x_max\]:
+/// the solution lies there, and outside it a chamber volume can turn
+/// negative.
+fn project_interfaces_to_stops(io: &KernelIo<'_>, dof: &DofMap, xt: &mut [f64]) {
+    for (k, itf) in io.ctx.interfaces.iter().enumerate() {
+        let c = dof.position_col(k);
+        xt[c] = js_max(itf.x_min, js_min(itf.x_max, xt[c]));
     }
 }

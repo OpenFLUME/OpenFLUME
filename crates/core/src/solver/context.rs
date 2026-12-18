@@ -139,6 +139,14 @@ pub fn build_solver_context_resolved(
     let (incident_branches, convection_conductors) =
         build_incidence_tables(&node_index, &nodes, &branches, &conductors);
 
+    let (interfaces, volume_laws) = super::interfaces::build_interfaces(
+        config.interfaces.as_deref().unwrap_or(&[]),
+        &nodes,
+        &node_index,
+        &node_fluid,
+        &incident_branches,
+    )?;
+
     let corr = build_correlation_ctx(
         &fluid,
         is_real_fluid,
@@ -203,6 +211,8 @@ pub fn build_solver_context_resolved(
         junctions,
         heat_exchangers,
         has_named_fluids,
+        interfaces,
+        volume_laws,
     };
     if config
         .branches
@@ -1083,6 +1093,8 @@ pub fn create_initial_state(
         node_y,
         mdots,
         solid_t,
+        iface_x: ctx.interfaces.iter().map(|k| k.x0).collect(),
+        iface_v: ctx.interfaces.iter().map(|k| k.v0).collect(),
     })
 }
 
