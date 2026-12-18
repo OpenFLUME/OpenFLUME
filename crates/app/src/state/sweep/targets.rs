@@ -170,8 +170,11 @@ const RELIEF_VALVE: &Table = &[
     ("area", AREA.positive()),
     ("cd", DIMLESS.positive()),
 ];
-/// A pump curve is tabular: nothing scalar to sweep.
-const PUMP: &Table = &[];
+/// The curve is tabular; the speeds are scalar.
+const PUMP: &Table = &[
+    ("ratedSpeed", DIMLESS.raw("rpm").positive()),
+    ("speed", DIMLESS.raw("rpm").nonneg()),
+];
 const BEND: &Table = &[
     ("diameter", LEN.positive()),
     // The schema stores bend angle in degrees (0 < angle ≤ 180); the unit system

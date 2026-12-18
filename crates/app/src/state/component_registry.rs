@@ -136,6 +136,8 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
         },
         "pump" => B::Pump {
             curve: vec![[0.0, 0.0], [0.001, 100000.0]],
+            rated_speed: None,
+            speed: None,
         },
         "checkValve" => B::CheckValve {
             area: p(0.001),

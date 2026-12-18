@@ -150,6 +150,8 @@ fn branch_parameter_rows(
                     value: format!("{} points", curve.len()),
                 });
             }
+            push_plain(r, "Rated speed", c.get("ratedSpeed"), " rpm");
+            push_plain(r, "Speed", c.get("speed"), " rpm");
         }
         "bend" => {
             push(r, "Diameter", c.get("diameter"), Q::Length, prefs);

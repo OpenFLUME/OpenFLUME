@@ -280,7 +280,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 );
             }
         }
-        BranchComponent::Pump { curve } => {
+        BranchComponent::Pump { curve, .. } => {
             ui.label(RichText::new("Pump curve").small().color(theme::TEXT_2));
             if let Some(rows) = widgets::schedule_editor(
                 ui,

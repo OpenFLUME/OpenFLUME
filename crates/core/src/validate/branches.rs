@@ -292,7 +292,25 @@ pub fn validate_branches(
                     sink.problem(ComponentProblem::FullOpenNotAboveCrack);
                 }
             }
-            BranchComponent::Pump { curve } => {
+            BranchComponent::Pump {
+                curve,
+                rated_speed,
+                speed,
+            } => {
+                if rated_speed
+                    .as_ref()
+                    .is_some_and(|n| !(pos(n).is_finite() && pos(n) > 0.0))
+                {
+                    sink.problem(param("ratedSpeed", ParamRule::PositiveFinite));
+                }
+                if let Some(n) = speed {
+                    if !(pos(n).is_finite() && pos(n) >= 0.0) {
+                        sink.problem(param("speed", ParamRule::NonNegativeFinite));
+                    }
+                    if rated_speed.is_none() {
+                        sink.problem(ComponentProblem::PumpSpeedNeedsRatedSpeed);
+                    }
+                }
                 if curve.is_empty() {
                     sink.problem(ComponentProblem::PumpCurveEmpty);
                 } else {

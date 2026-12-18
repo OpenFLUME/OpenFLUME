@@ -144,6 +144,8 @@ pub enum ComponentProblem {
     PumpCurveRiseIncreases,
     #[error("curve flow points must be strictly increasing")]
     PumpCurveFlowNotIncreasing,
+    #[error("speed requires ratedSpeed (the speed the curve was measured at)")]
+    PumpSpeedNeedsRatedSpeed,
     #[error("points must be an array of at least 2 [mdot, dP] points")]
     DpTableTooShort,
     #[error("points must be finite numbers")]
@@ -340,6 +342,8 @@ pub enum ValidationIssue {
     ControllerBoundaryLimits { id: String, kind: &'static str },
     #[error("Controller {id} initialOutput must be a finite number")]
     ControllerInitialOutputNotFinite { id: String },
+    #[error("Controller {id} output pump \"{target}\" needs a ratedSpeed to take a speed")]
+    ControllerPumpWithoutRatedSpeed { id: String, target: BranchId },
 
     // ---- everything else ----
     /// A message attributed to the singleton field `field` rather than to an
@@ -415,7 +419,8 @@ impl ValidationIssue {
             | ValidationIssue::ControllerLimitsOrder { .. }
             | ValidationIssue::ControllerValveLimits { .. }
             | ValidationIssue::ControllerBoundaryLimits { .. }
-            | ValidationIssue::ControllerInitialOutputNotFinite { .. } => {
+            | ValidationIssue::ControllerInitialOutputNotFinite { .. }
+            | ValidationIssue::ControllerPumpWithoutRatedSpeed { .. } => {
                 Some(IssueField::Controllers)
             }
             ValidationIssue::Field { field, .. } => Some(*field),

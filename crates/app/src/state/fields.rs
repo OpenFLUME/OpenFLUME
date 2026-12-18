@@ -138,7 +138,10 @@ static RELIEF: [FieldDef; 4] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
 ];
-static PUMP: [FieldDef; 0] = [];
+static PUMP: [FieldDef; 2] = [
+    opt(note(f("ratedSpeed", "Rated speed", DIMLESS, 100.0), "rpm")),
+    opt(note(f("speed", "Speed", DIMLESS, 100.0), "rpm")),
+];
 static BEND: [FieldDef; 4] = [
     f("diameter", "Diameter", LEN, 0.001),
     num({

@@ -163,8 +163,17 @@ pub enum BranchComponent {
         area: Param,
         cd: Param,
     },
+    /// Pressure rise vs volumetric flow at the rated speed.  With
+    /// `ratedSpeed` the curve scales by the pump affinity laws to the
+    /// operating `speed` (default: the rated speed); see `Pump`.
     Pump {
         curve: Vec<Pair>,
+        /// Shaft speed the curve was measured at \[rpm\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rated_speed: Option<Param>,
+        /// Operating shaft speed \[rpm\]. Requires `ratedSpeed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<Param>,
     },
     Bend {
         diameter: Param,
@@ -397,7 +406,7 @@ impl ComponentKind {
                 "initialPosition",
             ],
             ComponentKind::ReliefValve => &["crackPressure", "fullOpenPressure", "area", "cd"],
-            ComponentKind::Pump => &[],
+            ComponentKind::Pump => &["ratedSpeed", "speed"],
             ComponentKind::AreaChange => &["areaIn", "areaOut"],
             ComponentKind::FlowSource => &["massFlow"],
             ComponentKind::Regulator => &["setPressure", "maxCdA"],
@@ -609,8 +618,12 @@ impl BranchComponent {
                 put!("area", param(area));
                 put!("cd", param(cd));
             }
-            BranchComponent::Pump { .. } => {
+            BranchComponent::Pump {
+                rated_speed, speed, ..
+            } => {
                 put!("curve", V::Other);
+                put_param!("ratedSpeed", rated_speed);
+                put_param!("speed", speed);
             }
             BranchComponent::Bend {
                 diameter,
@@ -771,7 +784,11 @@ mod tests {
 
     #[test]
     fn branch_component_kind_matches_its_type_tag() {
-        let pump = BranchComponent::Pump { curve: vec![] };
+        let pump = BranchComponent::Pump {
+            curve: vec![],
+            rated_speed: None,
+            speed: None,
+        };
         assert_eq!(pump.kind(), ComponentKind::Pump);
         let json = serde_json::to_value(&pump).unwrap();
         assert_eq!(json["type"], "pump");
@@ -795,7 +812,7 @@ mod tests {
                 "discArea": 2e-4, "initialPosition": 0.1}),
             json!({"type": "reliefValve", "crackPressure": 1e5, "fullOpenPressure": 2e5,
                 "area": 1e-4, "cd": 0.6}),
-            json!({"type": "pump", "curve": [[0, 100], [1, 50]]}),
+            json!({"type": "pump", "curve": [[0, 100], [1, 50]], "ratedSpeed": 3000.0, "speed": 2400.0}),
             json!({"type": "bend", "diameter": 0.05, "angle": 90.0, "rOverD": 1.5, "roughness": 1e-5}),
             json!({"type": "areaChange", "areaIn": 1e-3, "areaOut": 2e-3}),
             json!({"type": "flowSource", "massFlow": 0.1, "massFlowSchedule": [[0, 0.1], [1, 0.2]]}),

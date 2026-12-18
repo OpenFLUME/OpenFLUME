@@ -203,7 +203,13 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             req!("area", area);
             req!("cd", cd);
         }
-        BranchComponent::Pump { .. } | BranchComponent::DpTable { .. } => {}
+        BranchComponent::Pump {
+            rated_speed, speed, ..
+        } => {
+            optional!("ratedSpeed", rated_speed);
+            optional!("speed", speed);
+        }
+        BranchComponent::DpTable { .. } => {}
         BranchComponent::Bend {
             diameter,
             r_over_d,

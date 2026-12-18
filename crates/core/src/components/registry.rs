@@ -136,7 +136,17 @@ pub fn construct_branch_component(
             area.resolved(),
             cd.resolved(),
         )),
-        C::Pump { curve } => Box::new(Pump::new(curve.clone())),
+        C::Pump {
+            curve,
+            rated_speed,
+            speed,
+        } => {
+            let pump = Pump::new(curve.clone());
+            Box::new(match rated_speed.resolved() {
+                Some(rated) => pump.with_speed(rated, speed.resolved().unwrap_or(rated)),
+                None => pump,
+            })
+        }
         C::Bend {
             diameter,
             angle,

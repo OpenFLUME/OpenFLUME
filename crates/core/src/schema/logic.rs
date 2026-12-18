@@ -150,7 +150,9 @@ pub enum ControllerSense {
 ///   pressureSchedule);
 /// - `boundaryTemperature` — temperature of a BOUNDARY node (overrides
 ///   temperature / temperatureSchedule);
-/// - `heatInput` — heat input \[W\] of a fluid or solid node.
+/// - `heatInput` — heat input \[W\] of a fluid or solid node;
+/// - `pumpSpeed` — operating speed \[rpm\] of a `pump` branch with a
+///   `ratedSpeed` (overrides `speed`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ControllerOutputTarget {
@@ -159,6 +161,7 @@ pub enum ControllerOutputTarget {
     BoundaryPressure { id: NodeId },
     BoundaryTemperature { id: NodeId },
     HeatInput { id: NodeId },
+    PumpSpeed { id: BranchId },
 }
 
 impl ControllerOutputTarget {
@@ -170,6 +173,7 @@ impl ControllerOutputTarget {
             ControllerOutputTarget::BoundaryPressure { .. } => "boundaryPressure",
             ControllerOutputTarget::BoundaryTemperature { .. } => "boundaryTemperature",
             ControllerOutputTarget::HeatInput { .. } => "heatInput",
+            ControllerOutputTarget::PumpSpeed { .. } => "pumpSpeed",
         }
     }
 
@@ -177,7 +181,8 @@ impl ControllerOutputTarget {
     pub fn id(&self) -> &str {
         match self {
             ControllerOutputTarget::ValvePosition { id }
-            | ControllerOutputTarget::FlowRate { id } => id.as_str(),
+            | ControllerOutputTarget::FlowRate { id }
+            | ControllerOutputTarget::PumpSpeed { id } => id.as_str(),
             ControllerOutputTarget::BoundaryPressure { id }
             | ControllerOutputTarget::BoundaryTemperature { id }
             | ControllerOutputTarget::HeatInput { id } => id.as_str(),

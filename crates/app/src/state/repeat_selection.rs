@@ -758,6 +758,7 @@ pub fn uncloned_unit_references(
             out,
             openflume_core::schema::ControllerOutputTarget::ValvePosition { .. }
                 | openflume_core::schema::ControllerOutputTarget::FlowRate { .. }
+                | openflume_core::schema::ControllerOutputTarget::PumpSpeed { .. }
         );
         note(out.id(), !is_branch);
         push(UnclonedSource::Controller, ctrl.id(), targets);
