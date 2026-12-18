@@ -132,8 +132,14 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   move: `glycol-coolant-loop` (loop +0.030 to +0.036 K, ṁ +1.1e-4
   relative), `coolant-distribution-unit-plate-heat-exchanger` (+0.020 to
   +0.036 K, exchanger duty 20 000 → 20 084 W) and
-  `cold-gas-turbopump-startup` (water discharge +0.93 K at η = 0.5; shaft
-  speed and flows unchanged). Two hand-calculation tests take the pump work
+  `cold-gas-turbopump-startup` (water discharge +0.93 K at η = 0.5; steady
+  speed and flows unchanged; the transient spin-up speed moves by up to
+  0.58 %, at 0.05 s, and ends 0.015 rpm lower, because at low speed the
+  tank-driven flow runs the pump beyond free delivery and the shaft now
+  receives η|H| there instead of |H|/η). The shaft pump law is
+  P_shaft = H/η for H = Q·ΔP_rise ≥ 0 and ηH for H < 0, in both flow
+  directions, and the fluid takes P_shaft (or P_shaft − H on the caloric
+  liquids) at the node the flow discharges into. Two hand-calculation tests take the pump work
   into their reference: `incomp_coolant_network.rs` (radiator rejects
   Q + W) and `examples.rs` (CDU duty = rack load + W).
 - **Strict decoding.** Unknown fields and wrongly typed values are decode

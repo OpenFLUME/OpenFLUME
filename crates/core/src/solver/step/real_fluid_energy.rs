@@ -18,7 +18,7 @@ use crate::fluids::FluidModel;
 use crate::js_compat::{js_max, js_min};
 use crate::solver::conductor_h::{HMap, effective_h};
 use crate::solver::props::{safe_internal_energy_ph, safe_state_ph};
-use crate::solver::turbomachinery::pump_power_into_fluid;
+use crate::solver::turbomachinery::{pump_ends, pump_power_into_fluid};
 use crate::solver::types::{ConductorKind, SolverContext, SolverError, SolverResult, StepState};
 
 use super::node_properties::{publish_ph, set_h};
@@ -200,8 +200,9 @@ fn add_branch_heat(
     Ok(h_sum)
 }
 
-/// Add the power of the pumps whose outlet is this node (forward flow) to
-/// `h_sum`, at the inner Newton's ṁ and the inlet node's density.
+/// Add the power of the pumps that discharge into this node (the to node
+/// for ṁ ≥ 0, the from node under reverse flow) to `h_sum`, at the inner
+/// Newton's ṁ and the density of the node the flow leaves.
 pub(super) fn add_pump_work(
     ctx: &SolverContext,
     state: &StepState,
@@ -211,12 +212,12 @@ pub(super) fn add_pump_work(
 ) -> SolverResult<f64> {
     for &j in &ctx.pumps {
         let b = &ctx.branches[j];
-        if b.to_idx != node {
+        let mdot = x[ctx.n_int + j];
+        let (up, down) = pump_ends(b, mdot);
+        if down != node {
             continue;
         }
-        let i = b.from_idx;
-        h_sum +=
-            pump_power_into_fluid(b, &*ctx.node_fluid[i], x[ctx.n_int + j], state.node_rho[i])?;
+        h_sum += pump_power_into_fluid(b, &*ctx.node_fluid[up], mdot, state.node_rho[up])?;
     }
     Ok(h_sum)
 }

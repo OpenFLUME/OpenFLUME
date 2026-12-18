@@ -10,6 +10,7 @@
 
 mod support;
 
+use openflume_core::components::Pump;
 use openflume_core::schema::{SteadyResult, TransientResult};
 use openflume_heos::{HeosState, InputPair};
 use serde_json::{Value, json};
@@ -266,4 +267,181 @@ fn turbopump_shaft_carries_turbine_power_into_the_pumped_liquid() {
             "{label}: water takes {into_water} W of {p_pump} W"
         );
     }
+}
+
+/// Boundary A → orifice → n1 → pump on a shaft (η = 0.5) → n2 → orifice →
+/// boundary B, steady, the shaft held by a motor torque `tau_m` (negative:
+/// a generator load).  `initial` seeds the branch flows.
+fn shaft_pump_line(fluid: Value, p_a: f64, p_b: f64, tau_m: f64, initial: f64) -> Value {
+    let int = |id: &str, p: f64| json!({ "id": id, "type": "internal", "pressure": p, "temperature": 293.0, "volume": 1e-4 });
+    json!({
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 200, "relaxation": 0.9 },
+        "fluid": fluid,
+        "shafts": [{ "id": "s", "members": [{ "branch": "pump" }], "speed": 30000,
+                     "motorTorque": tau_m }],
+        "nodes": [
+            { "id": "A", "type": "boundary", "pressure": p_a, "temperature": 293.0 },
+            int("n1", p_a), int("n2", p_b),
+            { "id": "B", "type": "boundary", "pressure": p_b, "temperature": 293.0 }
+        ],
+        "branches": [
+            { "id": "inlet", "from": "A", "to": "n1", "initialMdot": initial,
+              "component": { "type": "orifice", "area": 1e-4, "cd": 0.65 } },
+            { "id": "pump", "from": "n1", "to": "n2", "initialMdot": initial,
+              "component": { "type": "pump",
+                "curve": [[0.0, 4.0e6], [0.0005, 3.6e6], [0.001, 2.6e6], [0.0015, 0.0]],
+                "ratedSpeed": 30000, "speed": 30000, "efficiency": 0.5,
+                "lockedRotorK": 10, "lockedRotorArea": 0.000113097 } },
+            { "id": "outlet", "from": "n2", "to": "B", "initialMdot": initial,
+              "component": { "type": "orifice", "area": 2e-5, "cd": 0.65 } }
+        ]
+    })
+}
+
+/// Shaft and fluid close on a shaft pump in its three operating regions,
+/// steady, on real-fluid (HEOS) and caloric water:
+///
+/// * forward flow, positive rise (a pump);
+/// * reverse flow against the rise (60 bar back-pressure), where the fluid
+///   drives the impeller;
+/// * forward flow beyond free delivery, negative rise.
+///
+/// With H = Q (P_n2 − P_n1) the hydraulic power from the solved state
+/// (Q = ṁ/ρ of the node the flow leaves), the pump absorbs
+/// P_shaft = −τ_pump ω, which must be H/η for H ≥ 0 and ηH for H < 0, to
+/// 1e-6 relative (the momentum rows converge the rise to the solver
+/// tolerance).  The shaft balance τ_m + τ_pump = 0 holds to its 1e-8 bound.
+/// The fluid takes P_shaft (real fluid: ṁ Δh across the pump, discharge
+/// side minus the side the flow leaves) or the dissipation P_shaft − H
+/// = |H|(1 − η) ≥ 0 (caloric: ṁ cp ΔT), both to 1e-6 of |P_shaft|, and the
+/// steady energy closure holds.
+#[test]
+fn shaft_pump_closes_shaft_and_fluid_work_in_every_quadrant() {
+    let eta = 0.5;
+    // (label, P_A, P_B, motor torque, seed ṁ, expected sign of ṁ and of H)
+    let cases = [
+        ("forward", 3e5, 3e5, 2.0, 0.5, 1.0, 1.0),
+        ("reverse", 3e5, 6e6, -0.4, -0.5, -1.0, -1.0),
+        ("beyond free delivery", 1e7, 3e5, -0.2, 2.0, 1.0, -1.0),
+    ];
+    for (flow_work, fluid) in [(true, water_heos()), (false, water_incompressible())] {
+        for (label, p_a, p_b, tau_m, seed, s_m, s_h) in cases {
+            let r = steady_json(shaft_pump_line(fluid.clone(), p_a, p_b, tau_m, seed));
+            let tag = format!("{label} (flow work {flow_work})");
+            assert!(r.converged, "{tag}: {:?}", r.warnings);
+            let mdot = r.branches["pump"].mdot;
+            let (n1, n2) = (&r.nodes["n1"], &r.nodes["n2"]);
+            let (leave, down) = if mdot >= 0.0 { (n1, n2) } else { (n2, n1) };
+            let rho = if flow_work {
+                heos_water(InputPair::PT, leave.pressure, leave.temperature).rhomass()
+            } else {
+                998.0
+            };
+            let h = mdot / rho * (n2.pressure - n1.pressure);
+            assert!(mdot * s_m > 0.0 && h * s_h > 0.0, "{tag}: ṁ {mdot}, H {h}");
+            let shaft = &r.shafts.as_ref().unwrap()["s"];
+            let omega = shaft.speed * std::f64::consts::PI / 30.0;
+            let p_shaft = -shaft.member_torques["pump"] * omega;
+            let expected = if h >= 0.0 { h / eta } else { eta * h };
+            assert!(
+                (p_shaft / expected - 1.0).abs() < 1e-6,
+                "{tag}: P_shaft {p_shaft} W vs {expected} W (H {h} W)"
+            );
+            assert!(
+                (tau_m + shaft.member_torques["pump"]).abs() < 1e-8 * 2.0 * tau_m.abs(),
+                "{tag}: {shaft:?}"
+            );
+            let into_fluid = if flow_work {
+                mdot.abs()
+                    * (down.properties.enthalpy.unwrap() - leave.properties.enthalpy.unwrap())
+            } else {
+                mdot.abs() * 4182.0 * (down.temperature - leave.temperature)
+            };
+            let reference = if flow_work { p_shaft } else { p_shaft - h };
+            assert!(
+                (into_fluid - reference).abs() < 1e-6 * p_shaft.abs(),
+                "{tag}: fluid takes {into_fluid} W, reference {reference} W"
+            );
+            if !flow_work {
+                assert!(reference > 0.0, "{tag}: dissipation {reference}");
+            }
+            let c = r.energy_closure.as_ref().unwrap();
+            assert!(
+                c.global_relative <= c.bound && c.worst_node_relative <= c.bound,
+                "{tag}: {c:?}"
+            );
+        }
+    }
+}
+
+/// The audit repro of reverse flow on a shaft: an unpowered, frictionless
+/// shaft at 30 000 rpm whose pump (η = 0.5, 4 MPa shut-off) faces 60 bar
+/// back-pressure, transient.  The flow reverses at once and drives the
+/// impeller.  The shaft must receive η|H| of the hydraulic power the
+/// fluid gives up, H = Q·rise < 0, never more: each sample with reverse
+/// flow has τ_pump ω = η|H| to 1e-12 relative (the same arithmetic up to
+/// rounding).  Measured, the shaft
+/// gains 4861 rpm over 0.5 s (to 34 861 rpm, with 1435 W at the start from
+/// 2864 W of hydraulic power); with the 1/η of an absorbing pump applied to
+/// H < 0 it gained 5812 rpm, receiving 2H = 4678 W from 2327 W.
+#[test]
+fn reverse_flow_drives_a_shaft_pump_with_at_most_the_hydraulic_power() {
+    let r = transient_json(json!({
+        "settings": { "mode": "transient", "dt": 0.002, "endTime": 0.5, "tolerance": 1e-6,
+                      "maxIterations": 200, "relaxation": 0.9 },
+        "fluid": water_incompressible(),
+        "shafts": [{ "id": "s", "members": [{ "branch": "pump" }], "speed": 30000,
+                     "inertia": 0.0003 }],
+        "nodes": [
+            { "id": "tank", "type": "boundary", "pressure": 3e5, "temperature": 293.0 },
+            { "id": "pumpOut", "type": "internal", "pressure": 3e5, "temperature": 293.0,
+              "volume": 1e-4 },
+            { "id": "hp", "type": "boundary", "pressure": 6e6, "temperature": 293.0 }
+        ],
+        "branches": [
+            { "id": "pump", "from": "tank", "to": "pumpOut", "initialMdot": 0.3,
+              "component": { "type": "pump",
+                "curve": [[0.0, 4.0e6], [0.0005, 3.6e6], [0.001, 2.6e6], [0.0015, 0.0]],
+                "ratedSpeed": 30000, "speed": 30000, "efficiency": 0.5,
+                "lockedRotorK": 10, "lockedRotorArea": 0.000113097 } },
+            { "id": "line", "from": "pumpOut", "to": "hp", "initialMdot": 0.3,
+              "component": { "type": "orifice", "area": 2e-5, "cd": 0.65 } }
+        ]
+    }));
+    assert!(r.converged);
+    let hist = &r.shafts.as_ref().unwrap()["s"];
+    let tau = &hist.member_torques["pump"];
+    let b = &r.branches["pump"];
+    // The torque of a sample is evaluated at the shaft speed of that sample,
+    // after the step's speed update, so H is taken from the rated curve
+    // scaled by the affinity laws to that speed.
+    let mut pump = Pump::new(vec![
+        [0.0, 4.0e6],
+        [0.0005, 3.6e6],
+        [0.001, 2.6e6],
+        [0.0015, 0.0],
+    ])
+    .with_speed(30000.0, 30000.0);
+    let mut reverse = 0;
+    for k in 0..r.times.len() {
+        if !(b.mdot[k] < 0.0) {
+            continue;
+        }
+        pump.set_speed(hist.speed[k]);
+        let q = b.mdot[k] / 998.0;
+        let h = q * pump.rise(q);
+        reverse += 1;
+        assert!(h < 0.0, "t = {}: H {h}", r.times[k]);
+        let omega = hist.speed[k] * std::f64::consts::PI / 30.0;
+        let p_shaft = tau[k] * omega;
+        assert!(
+            (p_shaft / (0.5 * -h) - 1.0).abs() < 1e-12,
+            "t = {}: shaft receives {p_shaft} W of {} W",
+            r.times[k],
+            -h
+        );
+    }
+    assert!(reverse > 200, "{reverse} reverse-flow samples");
+    let end = last(&hist.speed);
+    assert!((34_000.0..35_500.0).contains(&end), "end speed {end}");
 }

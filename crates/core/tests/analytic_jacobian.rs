@@ -523,6 +523,22 @@ mod analytic_real_fluid_jacobian_vs_fd {
         expect_jacobians_agree("water pump work", &ctx, &probe);
     }
 
+    /// Reverse flow through the pump (H < 0, the ηH branch): the work enters
+    /// the nIn energy row, the node the flow discharges into, with partials
+    /// in the (P, h) of nOut, the node it leaves.
+    #[test]
+    fn pump_work_under_reverse_flow_on_the_inlet_energy_row() {
+        let config = build_pump_work();
+        let ctx = build_solver_context(&config).unwrap();
+        let mut state = create_initial_state(&ctx, &config).unwrap();
+        state.mdots.fill(-1.3);
+        let probe = run_probe(&ctx, &state, 0.01);
+        let energy_in = ctx.n_int + ctx.n_branch + ctx.internal_index("nIn").unwrap();
+        let p_out = ctx.internal_index("nOut").unwrap();
+        assert!(probe.hybrid[energy_in][p_out] != 0.0);
+        expect_jacobians_agree("water pump work, reverse flow", &ctx, &probe);
+    }
+
     #[test]
     fn fd_patch_cavitating_venturi_momentum_row_patched_entries_are_identical_to_pure_fd() {
         let config = build_cv_patch();

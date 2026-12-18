@@ -1899,52 +1899,48 @@ $$\Delta P_\text{pump} = -\text{interp}(Q)$$
 The curve must be monotonically decreasing in rise so that a unique operating
 point exists.
 
-**Work.** At forward flow the pump takes the shaft power
+**Work.** With the hydraulic power $H = Q\,\Delta P_\text{rise}$, sign
+included, and $Q = \dot m/\rho_\text{up}$ at the node the flow leaves, the
+pump absorbs the shaft power
 
-$$\dot W = \frac{Q\,\Delta P_\text{rise}}{\eta}, \qquad Q = \frac{\dot m}{\rho_\text{in}},$$
+$$\dot W = \begin{cases} H/\eta, & H \ge 0 \\ \eta H, & H < 0 \end{cases}$$
 
-with `efficiency` $\eta$ (default 1) and $\rho_\text{in}$ the inlet node's
-density, the same as in the momentum row. On a shaft $\dot W = \tau\omega$
-(below), and inside the locked-rotor blend the rise is its hydraulic part
-$w\,\Delta P_\text{rise}$. Reversed flow does no work. What
-reaches the energy row of the outlet node depends on the fluid model's
-enthalpy. The real-fluid, `incompCoolant`, ideal-gas and thermally perfect
-models use the thermodynamic $h = u + P/\rho$, which carries the flow work,
-so the outlet takes all of $\dot W$: $\dot m\,\Delta h = \dot W$. An ideal
-pump then raises $h$ by $\Delta P/\rho_\text{in}$, the reversible
+with `efficiency` $\eta$ (default 1). $H < 0$ when the flow drives the
+impeller: reverse flow against the rise, or forward flow beyond free
+delivery, where the curve's rise is negative. The shaft then receives
+$\eta|H|$. Either way $\dot W - H = |H|(1-\eta) \ge 0$ is dissipated, so the
+pump never returns more work than the fluid gives up. The law is continuous
+at $H = 0$ with a kink in slope for $\eta < 1$; the Jacobian there takes the
+$H \ge 0$ branch. The density is the same as in the momentum row. On a shaft
+$\dot W = \tau\omega$ (below), and inside the locked-rotor blend the rise is
+its hydraulic part $w\,\Delta P_\text{rise}$.
+
+$\dot W$ enters the energy row of the node the flow discharges into: the
+outlet for forward flow, the inlet for reverse flow. How much of it depends
+on the fluid model's enthalpy. The real-fluid, `incompCoolant`, ideal-gas and
+thermally perfect models use the thermodynamic $h = u + P/\rho$, which
+carries the flow work, so the fluid takes all of $\dot W$:
+$|\dot m|\,\Delta h = \dot W$, and shaft and fluid work close exactly. An
+ideal pump then raises $h$ by $\Delta P/\rho_\text{in}$, the reversible
 steady-flow work $\int v\,dP$ at the inlet volume (Çengel and Boles,
 _Thermodynamics: An Engineering Approach_, 9th ed., McGraw-Hill, 2019,
-ch. 7), and $\eta < 1$ adds the dissipation $\dot W(1-\eta)$. At
-$\eta = 1$ a 10 MPa rise warms water from 300 K by 0.21 K, liquid oxygen
-from 90 K by 2.0 K and liquid hydrogen from 20 K by 4.5 K
-($\Delta h$ = 10.0, 8.75 and 140 kJ/kg). An isenthalpic outlet would be
-colder than the inlet in all three. The analytic liquids
-(`incompressible`, `expandableLiquid`) use $h = c_p T$, which drops
-$P/\rho$ (section 4.1.3). Only the dissipated share $\dot W(1-\eta)$ heats
-them, $\Delta T = \Delta P\,(1/\eta - 1)/(\rho c_p)$; at $\eta = 1$ their
-outlet temperature equals the inlet's. The term has an analytic Jacobian
+ch. 7), and $\eta < 1$ adds the dissipation. At $\eta = 1$ a 10 MPa rise
+warms water from 300 K by 0.21 K, liquid oxygen from 90 K by 2.0 K and
+liquid hydrogen from 20 K by 4.5 K ($\Delta h$ = 10.0, 8.75 and
+140 kJ/kg). An isenthalpic outlet would be colder than the inlet in all
+three. The analytic liquids (`incompressible`, `expandableLiquid`) use
+$h = c_p T$, which drops $P/\rho$ (section 4.1.3). Only the dissipation
+$|H|(1-\eta)$ heats them, $\Delta T = |\Delta P|\,(1/\eta - 1)/(\rho c_p)$ for
+a pump doing work; at $\eta = 1$ their temperature does not change. The
+tests close shaft and fluid work for forward flow, reverse flow and
+negative rise, and check the term's analytic Jacobian
 (`crates/core/tests/pump_work.rs`, `crates/core/tests/analytic_jacobian.rs`).
-
-**Speed.** `ratedSpeed` $N_0$ marks the curve as the characteristic at that
-speed, and `speed` $N$ (default $N_0$, both in rpm) is the operating speed.
-The affinity laws for a fixed impeller scale flow with $N$ and head with
-$N^2$ (Karassik et al., _Pump Handbook_, 4th ed., McGraw-Hill, 2008), so at
-constant density
-
-$$\Delta P_\text{rise}(Q, N) = \left(\frac{N}{N_0}\right)^2 \text{interp}\!\left(Q\,\frac{N_0}{N}\right)$$
-
-and the rise is zero at $N = 0$. A pump without `ratedSpeed` evaluates the
-curve directly and gives bit-identical results to a pump model without the
-speed fields. Both fields are formula-bindable. In a transient, a register
-controller with output `pumpSpeed` sets the operating speed each step
-([`docs/usercode.md`](usercode.md)); that target needs `ratedSpeed`, and
-validation rejects it otherwise. The `electric-pump-feed-speed-ramp` example
-ramps a feed pump from 10 % to full speed.
 
 **On a shaft.** A pump that is a member of a shaft (section 3.15) takes its
 speed from the shaft and loads it with the torque
-$\tau = Q\,\Delta P_\text{rise}/(\eta\,\omega)$, where `efficiency` $\eta$
-(default 1, formula-bindable) is hydraulic over shaft power. By the affinity
+$\tau = \dot W/\omega$, where `efficiency` $\eta$ (default 1,
+formula-bindable) is hydraulic over shaft power while the pump does work.
+A negative $\tau$ drives the shaft. By the affinity
 laws $\tau$ scales with $N^2$ at a fixed flow coefficient, and it is
 finite at $\omega \to 0$. A shaft pump needs `ratedSpeed` and the
 locked-rotor fields below, and a `pumpSpeed` controller may not also drive

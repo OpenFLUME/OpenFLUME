@@ -115,7 +115,9 @@ pub fn build_solver_context_resolved(
                 .as_any()
                 .downcast_ref::<Pump>()
                 .is_some_and(|p| {
-                    p.heats_fluid(node_fluid[b.from_idx].enthalpy_includes_flow_work())
+                    [b.from_idx, b.to_idx]
+                        .iter()
+                        .any(|&i| p.heats_fluid(node_fluid[i].enthalpy_includes_flow_work()))
                 })
         })
         .map(|(j, _)| j)
