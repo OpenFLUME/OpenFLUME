@@ -8,10 +8,11 @@ use super::capillary::capillary_channel_param_errors;
 use super::issue::{ComponentProblem, EntityKind, ParamRule, ValidationIssue};
 use super::junctions::junction_inlet_branch_nodes;
 use super::times_non_decreasing;
+use crate::components::heat_exchanger::MAX_SEGMENTS;
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::schema::BranchId;
 use crate::schema::{
-    BranchComponent, ComponentKind, FluidModelKind, FluidNode, Param, ResistanceK,
+    BranchComponent, ComponentKind, FluidModelKind, FluidNode, NodeKind, Param, ResistanceK,
     ResolvedNetworkConfig,
 };
 use crate::topology::{TopologyModel, is_fluid_node};
@@ -71,6 +72,17 @@ pub fn validate_branches(
     for n in &config.nodes {
         first_node.entry(n.id.as_str()).or_insert(n);
     }
+
+    // Heat exchangers: the other-stream branch each one claims, and the first
+    // claimant of every claimed branch.
+    let branch_by_id: HashMap<&str, &crate::schema::Branch> = config
+        .branches
+        .iter()
+        .rev()
+        .map(|b| (b.id.as_str(), b))
+        .collect();
+    let mut hx_claims: HashMap<&str, &BranchId> = HashMap::new();
+    let has_species = config.species.as_ref().is_some_and(|s| !s.names.is_empty());
 
     let mut branch_ids: HashSet<BranchId> = HashSet::new();
     for branch in &config.branches {
@@ -292,7 +304,25 @@ pub fn validate_branches(
                     sink.problem(ComponentProblem::FullOpenNotAboveCrack);
                 }
             }
-            BranchComponent::Pump { curve } => {
+            BranchComponent::Pump {
+                curve,
+                rated_speed,
+                speed,
+            } => {
+                if rated_speed
+                    .as_ref()
+                    .is_some_and(|n| !(pos(n).is_finite() && pos(n) > 0.0))
+                {
+                    sink.problem(param("ratedSpeed", ParamRule::PositiveFinite));
+                }
+                if let Some(n) = speed {
+                    if !(pos(n).is_finite() && pos(n) >= 0.0) {
+                        sink.problem(param("speed", ParamRule::NonNegativeFinite));
+                    }
+                    if rated_speed.is_none() {
+                        sink.problem(ComponentProblem::PumpSpeedNeedsRatedSpeed);
+                    }
+                }
                 if curve.is_empty() {
                     sink.problem(ComponentProblem::PumpCurveEmpty);
                 } else {
@@ -455,6 +485,106 @@ pub fn validate_branches(
                         id: id.clone(),
                         model: branch_fluid_model,
                     });
+                }
+            }
+            BranchComponent::Injector { area, cd, .. } => {
+                if !(pos(area).is_finite() && pos(area) > 0.0) {
+                    sink.problem(param("area", ParamRule::PositiveFinite));
+                }
+                if !(pos(cd).is_finite() && pos(cd) > 0.0) {
+                    sink.problem(param("cd", ParamRule::PositiveFinite));
+                }
+                if branch_fluid_model != FluidModelKind::RealFluid {
+                    sink.problem(ComponentProblem::NeedsRealFluid);
+                }
+            }
+            BranchComponent::Nozzle {
+                throat_area,
+                area_ratio,
+                discharge_coefficient,
+                thrust_efficiency,
+            } => {
+                if !(pos(throat_area).is_finite() && pos(throat_area) > 0.0) {
+                    sink.problem(param("throatArea", ParamRule::PositiveFinite));
+                }
+                if !(pos(area_ratio).is_finite() && pos(area_ratio) >= 1.0) {
+                    sink.problem(param("areaRatio", ParamRule::AtLeastOne));
+                }
+                for (field, v) in [
+                    ("dischargeCoefficient", discharge_coefficient),
+                    ("thrustEfficiency", thrust_efficiency),
+                ] {
+                    if v.as_ref().is_some_and(|v| !(pos(v) > 0.0 && pos(v) <= 1.0)) {
+                        sink.problem(param(field, ParamRule::UnitHalfOpen));
+                    }
+                }
+                if !matches!(
+                    branch_fluid_model,
+                    FluidModelKind::IdealGas | FluidModelKind::RealFluid
+                ) {
+                    sink.problem(ComponentProblem::NeedsCompressibleFluid);
+                }
+            }
+            BranchComponent::HeatExchanger {
+                other_branch,
+                arrangement,
+                ua,
+                k,
+                area,
+                segments,
+            } => {
+                let ua = pos(ua);
+                if !(ua.is_finite() && ua >= 0.0) {
+                    sink.problem(param("ua", ParamRule::NonNegativeFinite));
+                }
+                let k = pos(k);
+                if !(k.is_finite() && k >= 0.0) {
+                    sink.problem(param("k", ParamRule::NonNegativeFinite));
+                }
+                if !(pos(area) > 0.0) {
+                    sink.problem(param("area", ParamRule::Positive));
+                }
+                if let Some(n) = segments {
+                    if *n < 1 || *n > MAX_SEGMENTS {
+                        sink.problem(ComponentProblem::HxSegmentsRange { max: MAX_SEGMENTS });
+                    }
+                    if !arrangement.supports_segments() {
+                        sink.problem(ComponentProblem::HxSegmentsArrangement);
+                    }
+                }
+                if has_species {
+                    sink.problem(ComponentProblem::HxSpecies);
+                }
+                let mut outlets = vec![(id.clone(), branch.to.clone())];
+                if other_branch == id {
+                    sink.problem(ComponentProblem::HxOtherBranchSelf);
+                } else if let Some(other) = branch_by_id.get(other_branch.as_str()) {
+                    if other.component.kind() == ComponentKind::HeatExchanger {
+                        sink.problem(ComponentProblem::HxOtherBranchIsExchanger {
+                            other: other_branch.clone(),
+                        });
+                    }
+                    if let Some(by) = hx_claims.get(other_branch.as_str()) {
+                        sink.problem(ComponentProblem::HxOtherBranchShared {
+                            other: other_branch.clone(),
+                            by: (*by).clone(),
+                        });
+                    } else {
+                        hx_claims.insert(other_branch.as_str(), id);
+                    }
+                    outlets.push((other.id.clone(), other.to.clone()));
+                } else {
+                    sink.problem(ComponentProblem::HxOtherBranchMissing {
+                        other: other_branch.clone(),
+                    });
+                }
+                for (stream, node) in outlets {
+                    if first_node
+                        .get(node.as_str())
+                        .is_some_and(|n| n.node_type == NodeKind::Boundary)
+                    {
+                        sink.problem(ComponentProblem::HxOutletBoundary { stream, node });
+                    }
                 }
             }
             BranchComponent::UserComponent {

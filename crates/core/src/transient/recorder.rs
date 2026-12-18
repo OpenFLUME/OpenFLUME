@@ -82,6 +82,11 @@ fn seed_branch(d: &BranchDerivedProperties) -> BranchFlowHistories {
         volumetric_flow: seed(d.volumetric_flow),
         mass_flux: seed(d.mass_flux),
         dynamic_pressure: seed(d.dynamic_pressure),
+        nozzle: d.nozzle.as_ref().map(|p| {
+            let mut h = crate::schema::NozzlePerformanceHistory::default();
+            h.push(p);
+            h
+        }),
     }
 }
 
@@ -93,6 +98,9 @@ fn append_branch(h: &mut BranchFlowHistories, d: &BranchDerivedProperties) {
     push(&mut h.volumetric_flow, d.volumetric_flow);
     push(&mut h.mass_flux, d.mass_flux);
     push(&mut h.dynamic_pressure, d.dynamic_pressure);
+    if let (Some(hist), Some(p)) = (&mut h.nozzle, &d.nozzle) {
+        hist.push(p);
+    }
 }
 
 fn seed_junction(s: &JunctionSummary) -> JunctionSummaryHistory {
@@ -611,6 +619,7 @@ pub fn build_partial(
                         volumetric_flow: sl_opt(&f.volumetric_flow, n),
                         mass_flux: sl_opt(&f.mass_flux, n),
                         dynamic_pressure: sl_opt(&f.dynamic_pressure, n),
+                        nozzle: f.nozzle.as_ref().map(|h| h.truncated(n)),
                     },
                     mdot: sl(&b.mdot, n),
                 },

@@ -115,7 +115,7 @@ impl Part {
 fn branch_group(type_name: &str) -> PartGroup {
     match type_name {
         "valve" | "orifice" | "checkValve" | "reliefValve" | "dynamicCheckValve" | "regulator"
-        | "cavitatingVenturi" => PartGroup::ValvesOrifices,
+        | "cavitatingVenturi" | "injector" => PartGroup::ValvesOrifices,
         "pump" | "flowSource" => PartGroup::PumpsTurbomachinery,
         _ => PartGroup::PipesFittings,
     }
@@ -128,6 +128,7 @@ fn branch_keywords(type_name: &str) -> &'static str {
         "heatedPipe" => "heat exchanger wall tube",
         "rectChannel" => "duct slot",
         "capillaryChannel" => "wick microchannel",
+        "heatExchanger" => "plate shell tube recuperator precooler chiller cdu ntu",
         "bend" => "elbow fitting",
         "areaChange" => "expansion contraction reducer fitting",
         "resistance" => "loss k factor",
@@ -139,6 +140,8 @@ fn branch_keywords(type_name: &str) -> &'static str {
         "reliefValve" => "safety pressure relief",
         "regulator" => "pressure regulator",
         "cavitatingVenturi" => "venturi choke",
+        "injector" => "rocket nitrous two-phase dyer flashing",
+        "nozzle" => "rocket thruster thrust isp de laval",
         "pump" => "compressor fan turbomachinery head",
         "flowSource" => "mass flow source fixed",
         _ => "",

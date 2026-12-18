@@ -138,6 +138,27 @@ pub fn validate_controllers(
                 }
                 Some(_) => {}
             },
+            ControllerOutputTarget::PumpSpeed { id } => match branch_by_id.get(id.as_str()) {
+                None => errors.push(ValidationIssue::ControllerOutputMissingBranch {
+                    id: cid.to_string(),
+                    target: id.clone(),
+                }),
+                Some(branch) => match &branch.component {
+                    BranchComponent::Pump {
+                        rated_speed: None, ..
+                    } => errors.push(ValidationIssue::ControllerPumpWithoutRatedSpeed {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                    }),
+                    BranchComponent::Pump { .. } => {}
+                    other => errors.push(ValidationIssue::ControllerOutputWrongBranch {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                        expected: ComponentKind::Pump,
+                        got: other.kind(),
+                    }),
+                },
+            },
             ControllerOutputTarget::BoundaryPressure { id }
             | ControllerOutputTarget::BoundaryTemperature { id } => {
                 if !node_ids.contains(id) {

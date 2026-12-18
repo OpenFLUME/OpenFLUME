@@ -5,14 +5,70 @@ use crate::schema::Pair;
 
 /// Pump: pressure rise vs volumetric flow.  Negative pressure drop (i.e., a
 /// rise) in the from→to direction.
+///
+/// With a rated speed N₀ the curve is the rated-speed characteristic and the
+/// operating speed N scales it by the affinity laws for a fixed impeller
+/// (flow ∝ N, head ∝ N², so pressure rise ∝ N² at constant density; Karassik
+/// et al., *Pump Handbook*, 4th ed., McGraw-Hill 2008):
+///
+/// `ΔP_rise(Q, N) = (N/N₀)² · ΔP₀(Q · N₀/N)`.
+///
+/// At N = 0 the rise is 0, the limit of the scaled curve.  A pump without a
+/// rated speed evaluates the curve directly, with no scaling arithmetic.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pump {
     pub curve: Vec<Pair>,
+    /// `(N₀, N)`: rated and operating speed \[rpm\], when the pump has a rated
+    /// speed.
+    pub speed: Option<PumpSpeed>,
+    /// Operating speed written by a controller or a driving shaft \[rpm\];
+    /// wins over `speed.operating` once set.
+    pub speed_override: Option<f64>,
+}
+
+/// Rated and operating shaft speed of a [`Pump`] \[rpm\].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PumpSpeed {
+    pub rated: f64,
+    pub operating: f64,
 }
 
 impl Pump {
     pub fn new(curve: Vec<Pair>) -> Self {
-        Self { curve }
+        Self {
+            curve,
+            speed: None,
+            speed_override: None,
+        }
+    }
+
+    /// The curve at rated speed `rated`, run at `operating` \[rpm\].
+    pub fn with_speed(mut self, rated: f64, operating: f64) -> Self {
+        self.speed = Some(PumpSpeed { rated, operating });
+        self
+    }
+
+    /// Set the operating speed \[rpm\] from outside the component (a
+    /// controller output or a shaft that drives the pump).  Takes effect on
+    /// the next solve.  Needs a rated speed; without one the pump ignores it.
+    pub fn set_speed(&mut self, n: f64) {
+        self.speed_override = Some(n);
+    }
+
+    /// Current speed ratio N/N₀, or `None` for a pump without a rated speed.
+    pub fn speed_ratio(&self) -> Option<f64> {
+        let s = self.speed?;
+        Some(self.speed_override.unwrap_or(s.operating) / s.rated)
+    }
+
+    /// Pressure rise \[Pa\] at volumetric flow `q` \[m³/s\] and the current
+    /// speed (affinity-scaled curve).
+    pub fn rise(&self, q: f64) -> f64 {
+        match self.speed_ratio() {
+            None => self.interpolate(q),
+            Some(r) if r > 0.0 => r * r * self.interpolate(q / r),
+            Some(_) => 0.0,
+        }
     }
 
     /// Pressure rise at volumetric flow `q`: piecewise linear, extrapolated
@@ -70,7 +126,7 @@ impl BranchComponent for Pump {
         _ctx: &DropContext<'_>,
     ) -> ComponentResult<f64> {
         let q = mdot / rho;
-        Ok(-self.interpolate(q))
+        Ok(-self.rise(q))
     }
 
     fn area(&self) -> Option<f64> {

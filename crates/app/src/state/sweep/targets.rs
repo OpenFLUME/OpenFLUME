@@ -144,6 +144,13 @@ const CAV_VENTURI: &Table = &[
     ("cd", DIMLESS.positive()),
     ("recoveryFactor", DIMLESS),
 ];
+const INJECTOR: &Table = &[("area", AREA.positive()), ("cd", DIMLESS.positive())];
+const NOZZLE: &Table = &[
+    ("throatArea", AREA.positive()),
+    ("areaRatio", DIMLESS.positive()),
+    ("dischargeCoefficient", DIMLESS.positive()),
+    ("thrustEfficiency", DIMLESS.positive()),
+];
 const RESISTANCE: &Table = &[("k", DIMLESS.nonneg()), ("area", AREA.positive())];
 const VALVE: &Table = &[
     ("area", AREA.positive()),
@@ -170,8 +177,11 @@ const RELIEF_VALVE: &Table = &[
     ("area", AREA.positive()),
     ("cd", DIMLESS.positive()),
 ];
-/// A pump curve is tabular: nothing scalar to sweep.
-const PUMP: &Table = &[];
+/// The curve is tabular; the speeds are scalar.
+const PUMP: &Table = &[
+    ("ratedSpeed", DIMLESS.raw("rpm").positive()),
+    ("speed", DIMLESS.raw("rpm").nonneg()),
+];
 const BEND: &Table = &[
     ("diameter", LEN.positive()),
     // The schema stores bend angle in degrees (0 < angle ≤ 180); the unit system
@@ -228,6 +238,12 @@ const CAPILLARY_CHANNEL: &Table = &[
     ("initialFill", DIMLESS.range(0.0, 1.0)),
 ];
 
+const HEAT_EXCHANGER: &Table = &[
+    ("ua", DIMLESS.raw("W/K").nonneg()),
+    ("k", DIMLESS.nonneg()),
+    ("area", AREA.positive()),
+];
+
 /// Sweepable scalar fields per branch component type.  `None` is an unknown
 /// type (a registry test keeps this in step with `BRANCH_COMPONENTS`).
 fn component_fields(type_name: &str) -> Option<&'static Table> {
@@ -235,6 +251,8 @@ fn component_fields(type_name: &str) -> Option<&'static Table> {
         "pipe" => PIPE,
         "orifice" => ORIFICE,
         "cavitatingVenturi" => CAV_VENTURI,
+        "injector" => INJECTOR,
+        "nozzle" => NOZZLE,
         "resistance" => RESISTANCE,
         "valve" => VALVE,
         "checkValve" => CHECK_VALVE,
@@ -251,6 +269,7 @@ fn component_fields(type_name: &str) -> Option<&'static Table> {
         "userComponent" => USER_COMPONENT,
         "rectChannel" => RECT_CHANNEL,
         "capillaryChannel" => CAPILLARY_CHANNEL,
+        "heatExchanger" => HEAT_EXCHANGER,
         _ => return None,
     })
 }

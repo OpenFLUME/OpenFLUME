@@ -1,0 +1,11 @@
+// Fluid Network config v2
+network "Student N2O self-pressurizing feed" {
+settings: {"mode":"transient","dt":0.1,"endTime":4,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"realFluid","params":{"fluidName":"NitrousOxide"}}
+node "runTank" internal @ (4, 4) data: {"pressure":4800000,"quality":0.02,"volume":0.005,"label":"Run tank (5 L, saturated N2O)","position":{"x":0,"y":0,"z":0}}
+node "manifold" internal @ (284, 4) data: {"pressure":4500000,"quality":0.02,"volume":0.00002,"label":"Injector manifold","position":{"x":1,"y":0,"z":0}}
+node "chamber" boundary @ (564, 4) data: {"pressure":2000000,"temperature":290,"label":"Chamber (20 bar)","position":{"x":1.1,"y":0,"z":0}}
+branch "feedLine": "runTank" -> "manifold" pipe data: {"label":"Feed line (1 m, 10.9 mm)","initialMdot":0.4,"length":1,"diameter":0.0109,"roughness":0.0000015,"frictionFactor":0.02}
+branch "injector": "manifold" -> "chamber" injector data: {"label":"Injector (Dyer)","initialMdot":0.4,"area":0.000012,"cd":0.66,"model":"dyer"}
+note "overview" @ (-15, 75) data: {"text":"A 5 L run tank of saturated nitrous oxide at 48 bar drains through a 1 m feed line and a Dyer two-phase injector into a chamber held at 20 bar.\nThe tank is a lumped two-phase node: liquid and vapor share one pressure, and liquid flashes to vapor as the tank drains, so the pressure falls with the flow.\nThe lumped node delivers the mixture enthalpy, not saturated liquid from the bottom of the tank. Treat the injector inlet as a well-mixed tank.\nThe injector area is 12 mm² with Cd 0.66, about twelve 1.1 mm holes.\nClick Run and plot the injector mass flow against the run-tank pressure.","width":330}
+}

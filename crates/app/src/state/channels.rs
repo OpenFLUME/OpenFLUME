@@ -118,6 +118,8 @@ pub enum ChannelField {
     Reynolds,
     Mach,
     CapillaryFill,
+    Thrust,
+    SpecificImpulse,
     // conductors
     HeatRate,
     HeatFlux,
@@ -164,6 +166,8 @@ impl ChannelField {
             Reynolds => "reynolds",
             Mach => "mach",
             CapillaryFill => "capillaryFill",
+            Thrust => "thrust",
+            SpecificImpulse => "specificImpulse",
             HeatRate => "heatRate",
             HeatFlux => "heatFlux",
             HeatTransferCoeff => "heatTransferCoeff",
@@ -186,7 +190,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 35] = [
+const ALL_FIELDS: [ChannelField; 37] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -210,6 +214,8 @@ const ALL_FIELDS: [ChannelField; 35] = [
     F::Reynolds,
     F::Mach,
     F::CapillaryFill,
+    F::Thrust,
+    F::SpecificImpulse,
     F::HeatRate,
     F::HeatFlux,
     F::HeatTransferCoeff,
@@ -303,7 +309,7 @@ const NODE_FIELDS: [(ChannelField, FieldMeta); 14] = [
     ),
 ];
 
-const BRANCH_FIELDS: [(ChannelField, FieldMeta); 9] = [
+const BRANCH_FIELDS: [(ChannelField, FieldMeta); 11] = [
     (F::Mdot, meta("Mass flow", Q::MassFlow, Both, true)),
     (F::DP, meta("Pressure drop", Q::Pressure, Both, true)),
     (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
@@ -321,6 +327,15 @@ const BRANCH_FIELDS: [(ChannelField, FieldMeta); 9] = [
     (
         F::CapillaryFill,
         meta("Liquid fill", Q::Dimensionless, Both, false),
+    ),
+    // No force quantity in the unit system: SI newtons and seconds.
+    (
+        F::Thrust,
+        meta("Nozzle thrust (N)", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::SpecificImpulse,
+        meta("Specific impulse (s)", Q::Dimensionless, Both, false),
     ),
 ];
 
@@ -614,6 +629,8 @@ fn steady_source(
                 F::MassFlux => b.mass_flux,
                 F::DynamicPressure => b.dynamic_pressure,
                 F::Mach => b.mach,
+                F::Thrust => b.nozzle?.thrust,
+                F::SpecificImpulse => b.nozzle?.specific_impulse,
                 _ => None,
             }
         }
@@ -732,6 +749,16 @@ fn transient_source<'a>(
                 F::MassFlux => some_slice(&b.flow.mass_flux),
                 F::DynamicPressure => some_slice(&b.flow.dynamic_pressure),
                 F::Mach => some_slice(&b.flow.mach),
+                F::Thrust => b
+                    .flow
+                    .nozzle
+                    .as_ref()
+                    .map(|n| Cow::Borrowed(n.thrust.as_slice())),
+                F::SpecificImpulse => b
+                    .flow
+                    .nozzle
+                    .as_ref()
+                    .map(|n| Cow::Borrowed(n.specific_impulse.as_slice())),
                 _ => None,
             }
         }

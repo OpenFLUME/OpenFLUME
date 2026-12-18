@@ -72,7 +72,7 @@ adaptive steps. Optional features include lumped fluid inertia, trapped-gas
 cushions, multi-species advection with stiff Arrhenius kinetics, declarative
 logic, PID control and parameter sweeps.
 
-Fifteen example problems ship with the program: hand-checkable sanity cases,
+Twenty example problems ship with the program: hand-checkable sanity cases,
 engineering applications and published benchmarks.
 
 ## Nomenclature
@@ -316,7 +316,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Equations of state      | Incompressible liquid, ideal gas, thermal-expansion liquid, real fluid (CoolProp HEOS data, 124-fluid catalog), incompressible coolant (CoolProp INCOMP) |
 | Two-phase               | Homogeneous-equilibrium model for real fluids                                                                           |
 | Compressible duct flow  | Opt-in quasi-1-D (`momentumFlux` + `kineticEnergy`, any fluid model): Fanno/Rayleigh choking, seeded supersonic nozzles |
-| Branch components       | 19 types (Appendix A)                                                                                                   |
+| Branch components       | 22 types (Appendix A)                                                                                                   |
 | Conjugate heat transfer | Solid and ambient nodes; conduction, convection, radiation conductors                                                   |
 | Convection models       | Specified $h$ or expression, Dittus–Boelter, Miropolskii, Darr–Hartwig, TT-WF                                           |
 | Solid properties        | Constant, sourced material catalog, table, equation, time table                                                         |
@@ -327,7 +327,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save and load, local autosave, 15 shipped examples                                                           |
+| Persistence             | `.fn` text save and load, local autosave, 20 shipped examples                                                           |
 
 ### 1.6 Program structure
 
@@ -358,9 +358,12 @@ and $T$ guess), and the second-law audit (`settings.transonicAdmissibility`)
 checks its root.
 
 There is no shock capture: no Rankine–Hugoniot jump condition and no way to
-locate a normal shock. Over-expanded and separated nozzle flow, shock position,
-and any flow that must pass from supersonic to subsonic cannot be modeled.
-Thrust is not computed. Point choking at restrictions is available separately
+locate a normal shock. Separated nozzle flow, shock position, and any flow that
+must pass from supersonic to subsonic inside a duct cannot be modeled. The
+lumped `nozzle` component (section 4.3.22) computes thrust and specific
+impulse of an ideal rocket nozzle, including over-expanded operation with the
+shock system outside the exit; with a normal shock inside it, it reports no
+thrust. Point choking at restrictions is available separately
 through `orifice` (expansibility $Y(r,\kappa)$, any gas-capable fluid) and
 `cavitatingVenturi` (choked liquid). With the flags off, which is the default,
 branch momentum is the algebraic relation $\Delta P(\dot m)$ with no Mach number
@@ -392,11 +395,11 @@ There are no compressor or turbine maps and no shaft work in the energy
 equation, so pump heating of the fluid is not captured.
 
 **No general junction mixing.** Unlike fluids cannot meet at a node. Couple them
-thermally through a solid wall. The one exception is a declared reacting
+thermally through a solid wall or a `heatExchanger` (section 4.3.20). The one exception is a declared reacting
 junction: oxidizer and fuel inlet branches end at a chamber node, which produces
 one named ideal-gas stream under the CEA closure. Different EOS classes can
 share a network, for example an ideal-gas hot side and a real-fluid coolant,
-because the wall is their only coupling.
+because the wall or the exchanger is their only coupling.
 
 **Two-phase flow is homogeneous-equilibrium.** HEM suits dispersed, well-mixed
 or low-quality flow. At high void fraction it under-predicts pressure drop
@@ -756,11 +759,11 @@ Every branch carries `id`, an optional `label`, `from`, `to` and a `component`
 object whose `type` selects the momentum relation. Both ends must be fluid
 nodes of the same named fluid, and they must differ.
 
-The nineteen component types are `pipe`, `orifice`, `cavitatingVenturi`,
+The twenty-two component types are `pipe`, `orifice`, `cavitatingVenturi`,
 `resistance`, `valve`, `checkValve`, `dynamicCheckValve`, `reliefValve`,
 `pump`, `bend`, `areaChange`, `flowSource`, `regulator`, `heatedPipe`,
-`dpTable`, `customResistance`, `rectChannel`, `capillaryChannel` and
-`userComponent`. Appendix A lists their parameters, constraints and editor
+`dpTable`, `customResistance`, `rectChannel`, `capillaryChannel`,
+`heatExchanger`, `userComponent`, `injector` and `nozzle`. Appendix A lists their parameters, constraints and editor
 labels; section 4.3 gives the equations.
 
 ### 3.4 Solid node properties
@@ -1256,7 +1259,8 @@ $$\frac{d}{dt}(m u) = \sum_\text{in} \dot mh_\text{upwind} - \sum_\text{out} \do
 
 with $m = \rho V$, $u$ the specific internal energy, and $h$ the specific
 enthalpy. $\dot Q_\text{in}$ collects the node `heatInput`, convective heat from
-attached conductors, and any branch heat delivered by a `heatedPipe`.
+attached conductors, any branch heat delivered by a `heatedPipe`, and the duty
+of a `heatExchanger` whose stream leaves into the node (section 4.3.20).
 
 Storing $u$ and fluxing $h$ is what accounts for flow work. For an ideal gas,
 $c_p - c_v = R$, which gives adiabatic blowdown cooling
@@ -1639,6 +1643,22 @@ $$\Delta P_\text{pump} = -\text{interp}(Q)$$
 The curve must be monotonically decreasing in rise so that a unique operating
 point exists. No shaft work enters the energy equation (section 1.7).
 
+**Speed.** `ratedSpeed` $N_0$ marks the curve as the characteristic at that
+speed, and `speed` $N$ (default $N_0$, both in rpm) is the operating speed.
+The affinity laws for a fixed impeller scale flow with $N$ and head with
+$N^2$ (Karassik et al., _Pump Handbook_, 4th ed., McGraw-Hill, 2008), so at
+constant density
+
+$$\Delta P_\text{rise}(Q, N) = \left(\frac{N}{N_0}\right)^2 \text{interp}\!\left(Q\,\frac{N_0}{N}\right)$$
+
+and the rise is zero at $N = 0$. A pump without `ratedSpeed` evaluates the
+curve directly and gives bit-identical results to a pump model without the
+speed fields. Both fields are formula-bindable. In a transient, a register
+controller with output `pumpSpeed` sets the operating speed each step
+([`docs/usercode.md`](usercode.md)); that target needs `ratedSpeed`, and
+validation rejects it otherwise. The `electric-pump-feed-speed-ramp` example
+ramps a feed pump from 10 % to full speed.
+
 #### 4.3.11 Bend
 
 An Idelchik/Crane-style loss coefficient plus arc friction:
@@ -1814,6 +1834,189 @@ Liquid wets one end of a channel at a time; isolated droplets, plugs, and
 bubbles carried through the network are not tracked. Liquid inertia is
 neglected.
 
+#### 4.3.20 Heat exchanger
+
+`heatExchanger` couples two streams through one element. The branch that holds
+it is **this** stream. `otherBranch` names the branch of the **other** stream,
+which keeps its own component (pipe, resistance, valve, …). The two streams
+can carry different fluids. This side's pressure drop is the `resistance`
+relation of section 4.3.4, $\Delta P = K\dot m|\dot m|/(2\rho A^2)$ with `k` and
+`area`.
+
+**Duty.** With $C = |\dot m|\,c_p$ at each stream's inlet state, $C_\min$,
+$C_\max$, $C_r = C_\min/C_\max$ and $\mathrm{NTU} = UA/C_\min$:
+
+$$\dot Q_\text{this} = \varepsilon(\mathrm{NTU}, C_r)\,C_\min\left(T_\text{other,in} - T_\text{this,in}\right), \qquad \dot Q_\text{other} = -\dot Q_\text{this}$$
+
+The inlet of each stream is its upstream node by the sign of $\dot m$. The duty
+enters the energy row of each stream's outlet node. Both rows sit in the same
+Newton system as the pressures, flows and enthalpies: a network with a heat
+exchanger always solves the coupled $[P, \dot m, h]$ system of section 4.1.4,
+with or without `kineticEnergy`. The coupling is therefore exact at every
+iterate, and the solve converges at any NTU. Species networks are not
+supported.
+
+**Arrangements** (`arrangement`), from Incropera et al. (2007), Table 11.3,
+with $g(y) = (1 - e^{-y})/y$:
+
+| `arrangement`         | Relation                                                                                        |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `counterflow`         | $\varepsilon = \dfrac{1 - e^{-a}}{1 - C_r e^{-a}}$, $a = \mathrm{NTU}(1 - C_r)$; $\dfrac{\mathrm{NTU}}{1 + \mathrm{NTU}}$ at $C_r = 1$ |
+| `parallelFlow`        | $\varepsilon = \dfrac{1 - e^{-\mathrm{NTU}(1 + C_r)}}{1 + C_r}$                                  |
+| `crossflowUnmixed`    | Mason (1955): $\varepsilon = \dfrac{1}{C_r\mathrm{NTU}}\sum_{n\ge 0}\Big[1 - e^{-\mathrm{NTU}}\sum_{m\le n}\dfrac{\mathrm{NTU}^m}{m!}\Big]\Big[1 - e^{-C_r\mathrm{NTU}}\sum_{m\le n}\dfrac{(C_r\mathrm{NTU})^m}{m!}\Big]$ |
+| `crossflowThisMixed`, `crossflowOtherMixed` | $C_\max$ mixed: $\varepsilon = \dfrac{1}{C_r}\left(1 - e^{-C_r(1 - e^{-\mathrm{NTU}})}\right)$; $C_\min$ mixed: $\varepsilon = 1 - e^{-(1 - e^{-C_r\mathrm{NTU}})/C_r}$ |
+
+For the one-mixed crossflow arrangements the solver picks the relation from
+which stream has $C_\min$. The code evaluates each relation through $g$, so the
+removable singularities at $C_r \to 0$, $C_r = 1$ and $\mathrm{NTU} \to 0$ cost
+no accuracy: the closed forms hold to rounding. Mason's series is summed to
+$\mathrm{NTU} = 10^4$; above that $\varepsilon$ holds its value there, within
+0.6 % of the limit 1 at $C_r = 1$. The arrangement refers to the drawn
+directions (from → to on both branches). When exactly one stream runs
+reversed, counterflow and parallel flow swap. A stream inside the two-phase
+dome has no finite $c_p$ and acts as $C = \infty$ ($C_r = 0$).
+
+**Segmented mode.** For counterflow and parallel flow, `segments` = $N$
+replaces the lumped relation by the sub-heat-exchanger discretization of
+Nellis and Klein (2009, sections 8.5.2 and 8.6.3). For a trial duty $\dot Q$
+each zone moves $\dot Q/N$; the zone-boundary temperatures follow from each
+stream's $(P_\text{in}, h)$ through its own fluid, and each zone needs
+$UA_k = (\dot Q/N)/\mathrm{LMTD}_k$. The duty is the root of
+$\sum_k UA_k(\dot Q) = UA$, found by a safeguarded Newton iteration bracketed
+by the duty that brings either stream to the other's inlet temperature. Use it
+where $c_p$ varies along the exchanger: cryogens, near-critical fluids, and a
+stream that boils or condenses. With constant $c_p$ every zone's LMTD is exact,
+so any $N$ reproduces the lumped result. The Jacobian of the implicitly defined
+duty comes from the implicit function theorem,
+$d\dot Q = -(\partial F/\partial\theta)\,d\theta\,/\,(\partial F/\partial \dot Q)$,
+with both partials by dual numbers.
+
+**Results.** `SteadyResult.heatExchangers`, keyed by the exchanger branch:
+`duty` (hot to cold, W), `thisHeatRate`, `effectiveness` ($\dot Q/\dot Q_\max$),
+`ntu` and `capacityRatio` (inlet $c_p$), inlet and outlet temperatures of both
+streams, `approachTemperature` (the smallest hot-minus-cold difference: the
+terminal approach in lumped mode, the zone pinch in segmented mode) and
+`temperatureCross`. A solve where the cold outlet leaves hotter than the hot
+outlet warns: a single counterflow pass delivers that, a multipass or
+shell-and-tube exchanger with the same UA does not.
+
+**Checks.** `crates/core/tests/heat_exchanger.rs` holds every relation to its
+printed closed form to 1e-13 relative (1e-12 for Mason's series), and the dual
+derivatives to central differences. GFSSP Example 5 (section 7.9) solved with
+one `heatExchanger` matches ε-NTU to 1e-10 and the published hot outlet to
+0.02 K. At NTU ≈ 120 per segment the hand-built wall model of section 7.9 does
+not converge, and the element does. The coupled Jacobian agrees with finite
+differences entry by entry.
+
+**Limitations.** `ua` is an input; no geometry-based UA. The exchanger holds no
+fluid and no wall heat capacity: in a transient its duty is quasi-steady, and
+the outlet nodes' volumes carry the storage. Segmented mode evaluates each
+stream's properties at its inlet pressure.
+
+#### 4.3.21 Injector
+
+A two-phase injector orifice for self-pressurizing propellants such as N₂O and
+CO₂. The flow law is the non-homogeneous non-equilibrium (NHNE) model of Dyer
+et al. (AIAA 2007-5702, doi:10.2514/6.2007-5702), in the form corrected by
+Solomon (MS report, Utah State University, 2011) and written by Waxman (PhD
+thesis, Stanford University, 2014, eq. 2.76):
+
+$$\dot m = C_d A \left[\frac{\kappa}{1+\kappa} G_\text{SPI} + \frac{1}{1+\kappa} G_\text{HEM}\right],\qquad \kappa = \sqrt{\frac{P_1 - P_2}{P_v - P_2}}$$
+
+$$G_\text{SPI} = \sqrt{2\rho_1 (P_1 - P_2)},\qquad G_\text{HEM} = \rho_2\sqrt{2(h_1 - h_2)}$$
+
+$P_1$, $h_1$, $\rho_1$ and $T_1$ are the upstream state, $P_2$ the downstream
+pressure and $P_v = P_\text{sat}(T_1)$. $\rho_2$ and $h_2$ are the state at
+$(P_2, s_1)$ on the HEOS isentrope through the inlet. $\kappa$ compares the
+bubble-growth time with the liquid residence time: large $\kappa$ gives the
+single-phase incompressible (SPI) flow, small $\kappa$ the homogeneous
+equilibrium (HEM) flow. For $P_2 \ge P_v$, or $T_1$ at or above the critical
+temperature, no vapor forms and the flow is SPI.
+
+The HEM and Dyer fluxes have a maximum below $P_v$. The injector takes the
+maximum of the flux over downstream pressures from $P_2$ to $\min(P_v, P_1)$
+(to $P_1$ for HEM), found by golden-section search on the isentrope. Below
+the critical pressure the flow is choked and does not depend on $P_2$.
+`model` selects `dyer` (default), `spi` or `hem`; `spi` has no critical
+flow. Reverse flow uses the same law from the higher-pressure end.
+
+The injector requires `realFluid`. The row has no analytic derivative, because
+the isentrope and the critical-flow search are value-only flashes, so the
+Jacobian patches it by finite differences (section 4.6.1). The inlet is the
+upstream node state: a lumped two-phase tank node delivers its mixture
+enthalpy and density, not saturated liquid drawn from the bottom of the tank.
+
+**Validation.** Waxman, Zimmerman, Cantwell and Zilliac (AIAA 2013-3636, NTRS
+20190001326) tabulate CO₂ flow through a 1.5 mm square-edged orifice (their
+Table 3). With $C_d = 0.686$ fitted to the all-liquid test 5 through the SPI
+law, the Dyer model predicts tests 1 to 4 within +0.5 % to +13.3 % of the
+measured flow. Their reported Dyer accuracy is ±15 %. For N₂O through a 1.5 mm
+rounded-inlet orifice at 4.85 MPa and 280 K they report $C_d \approx 0.77$ and
+an effective discharge coefficient of about 0.6 at $\Delta P = 2.28$ MPa; the
+model gives 0.611 (`crates/core/tests/injector.rs`).
+
+#### 4.3.22 Nozzle
+
+A converging–diverging rocket nozzle from a chamber (the upstream node) into
+the ambient (the downstream node). Parameters are the throat area $A_t$,
+the area ratio $\varepsilon = A_e/A_t \ge 1$, an optional discharge
+coefficient $\zeta_d$ on the mass flow and an optional thrust efficiency
+$\zeta_F$ on the thrust (both default 1, on (0, 1]). The relations are those
+of the ideal rocket (Sutton and Biblarz, _Rocket Propulsion Elements_, 9th
+ed., Wiley, 2017, ch. 3): one-dimensional, adiabatic, reversible flow of fixed
+composition. The chamber node state is the stagnation state $p_0$, $T_0$; with
+`kineticEnergy` on, nodes carry stagnation enthalpy, and with it off, the
+chamber velocity is taken as negligible.
+
+For an ideal gas (constant $\gamma$ and $R$, including the product gas of a
+reacting junction):
+
+$$\dot m^\ast = \zeta_d \frac{A_t p_0 \Gamma}{\sqrt{R T_0}},\qquad \Gamma = \sqrt{\gamma}\left(\frac{2}{\gamma+1}\right)^{(\gamma+1)/(2(\gamma-1))}$$
+
+$$\varepsilon = \frac{1}{M_e}\left[\frac{2}{\gamma+1}\left(1 + \frac{\gamma-1}{2}M_e^2\right)\right]^{(\gamma+1)/(2(\gamma-1))},\qquad \frac{p_e}{p_0} = \left(1 + \frac{\gamma-1}{2}M_e^2\right)^{-\gamma/(\gamma-1)}$$
+
+$$u_e = \sqrt{\frac{2\gamma}{\gamma-1} R T_0 \left[1 - \left(\frac{p_e}{p_0}\right)^{(\gamma-1)/\gamma}\right]}$$
+
+$$F = \zeta_F\left[\dot m u_e + (p_e - p_a) A_e\right],\qquad I_{sp} = \frac{F}{\dot m g_0},\qquad c^\ast = \frac{p_0 A_t}{\dot m},\qquad C_F = \frac{F}{p_0 A_t}$$
+
+with $g_0 = 9.80665$ m/s². For a real fluid the same balance runs along the
+HEOS isentrope through the chamber state (frozen isentropic expansion): the
+throat is the maximum of the mass flux $\rho\sqrt{2(h_0 - h)}$, and the exit
+pressure is the supersonic root of $A_e G(p_e) = A_t G^\ast$.
+
+The back pressure $p_a$ sets the regime (Anderson, _Modern Compressible
+Flow_, 3rd ed., McGraw-Hill, 2003, ch. 5). Above the first critical pressure
+$p_{c1}$, the subsonic isentropic solution with $M = 1$ at the throat, the
+nozzle is a subsonic venturi (`subsonic`) and $\dot m$ follows from
+$p_e = p_a$. Between $p_{c1}$ and $p_{c2}$, the pressure behind a normal
+shock at the exit plane, a normal shock stands inside the divergent section
+(`shockInNozzle`). The model has no shock capture: the mass flow is the
+choked value, the thrust and exit state are not reported, and a steady solve
+adds a warning. Below $p_{c2}$ the exit is supersonic, `overExpanded` for
+$p_a > p_e$ and `underExpanded` for $p_a < p_e$. Flow separation in an
+over-expanded nozzle is not modeled. For a real fluid, $p_{c2}$ uses the
+ideal normal-shock ratio with $\kappa = a^2\rho/p$ at the exit, and a
+two-phase exit has no Mach number or shock check.
+
+The nozzle needs a compressible fluid (`idealGas` or `realFluid`). The
+ideal-gas row has an analytic Jacobian; the real-fluid row is patched by
+finite differences. Results carry `nozzle` on each nozzle branch (steady) or a
+per-step `nozzle` history (transient) with `regime`, `thrust`,
+`specificImpulse`, `characteristicVelocity`, `thrustCoefficient`, `exitMach`,
+`exitPressure` and `exitVelocity`.
+
+**Verification.** For $\gamma = 1.4$ and $\varepsilon = 25$ the exit Mach
+number is exactly 5, and the closed form gives $I_{sp} = 75.589$ s for
+nitrogen at 300 K. The isentropic relations match NACA Report 1135 at $M = 3$.
+Against NASA CEA 3.3.2 (frozen at the chamber) for pure N₂ at 800 K and for
+LOX/RP-1 at O/F 2.3, both at 10 bar, the constant-$\gamma$ model run with
+CEA's chamber $\gamma_s$ and molar mass agrees within 0.3 % on $c^\ast$ and
+$u_e$ and within 1 % on vacuum $I_{sp}$. CEA's $\gamma$ rises along the
+expansion, so its exit pressure is 6 % to 7 % lower and its exit Mach number
+1 % to 2 % higher. Downstream of a CEA reacting junction, the emergent
+$c^\ast = p_0 A_t/\dot m$ equals the ideal-gas $c^\ast$ of the junction's
+product gas to 1e-6 (`crates/core/tests/nozzle.rs`).
+
 ### 4.4 Convection correlations
 
 The mass flux presented to a correlation follows the GFSSP convention in which
@@ -1982,8 +2185,8 @@ under constant inflow against the analytical polytropic law. From
    Jacobian build and chained through every column, so EOS calls scale with the
    number of nodes, not nodes × columns. Finite differences remain only where
    the residual is not differentiable: `pump`, `regulator`, `reliefValve`,
-   `orifice` when $Y$ is active, `cavitatingVenturi` and `heatedPipe` branch
-   heat get per-entry patches. The whole matrix falls back to finite
+   `orifice` when $Y$ is active, `cavitatingVenturi`, `injector`, a real-fluid
+   `nozzle` and `heatedPipe` branch heat get per-entry patches. The whole matrix falls back to finite
    differences for species transport and for real-fluid networks with a gas
    cushion. `jacobian: "fd"` forces finite differences everywhere.
 4. **Linear solve.** Dense Gaussian elimination.
@@ -2390,7 +2593,7 @@ buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
 any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
-or whose element references dangle. **Examples** lists the fifteen shipped
+or whose element references dangle. **Examples** lists the twenty shipped
 models in four groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
@@ -3138,7 +3341,7 @@ as the run's error with the solver's message.
 
 ## 7. Example problems
 
-Fifteen models ship with the program, under **Examples** in the toolbar. They are
+Twenty models ship with the program, under **Examples** in the toolbar. They are
 grouped by intent: _Verify-by-inspection_ cases whose answers you can check by
 hand, _Applications_ showing engineering use, _Benchmarks_ reproducing published
 results, and _Extensibility_ cases using logic, registers and controllers.
@@ -3360,6 +3563,11 @@ are compared with GFSSP's published values in the
 0.5 K and 3 %. It is the program's main conjugate heat-transfer benchmark
 against another code.
 
+The same exchanger as one `heatExchanger` element (section 4.3.20) gives a hot
+outlet of 295.66 K and a cold outlet of 291.21 K, the ε-NTU values to 1e-10.
+The published GFSSP hot outlet is 295.67 K. The 12-segment wall model reaches
+296.11 K and 291.14 K; its remaining difference is segmentation error.
+
 ![Axial temperature profiles of both streams and the wall in a segmented counterflow heat exchanger](validation/figures/thermal/fig07-hx-profiles.svg)
 
 _Figure 7-3. Axial temperature profiles from the counterflow heat-exchanger case
@@ -3507,7 +3715,97 @@ INCOMP library directly: one loop flow (0.540 kg/s) and a stagnant tank line;
 against Darcy–Weisbach with Swamee–Jain and the fitted viscosity to 1e-7; and
 the tank-to-suction hydrostatic head ρ̄·g·0.5 m to 1e-7.
 
-### 7.16 Additional configurations
+### 7.16 Coolant distribution unit (plate heat exchanger)
+
+_Applications · steady · `incompCoolant` (INCOMP::MPG[0.3]) and water_
+
+**Problem.** A coolant distribution unit for a lab rack or a data-center row.
+A pump circulates 30 % propylene glycol–water through the rack cold plates,
+which take 20 kW, and back through a brazed-plate heat exchanger to facility
+water at 18 °C.
+
+**Model.** An expansion-tank boundary (150 kPa) sets the loop pressure. A
+`pump` (150 kPa shut-off, 1.8 L/s free delivery), 32 mm supply and return lines
+and a `resistance` for the cold plates make the glycol loop; the rack return
+node carries the 20 kW `heatInput`. The `heatExchanger` on the glycol side
+(counterflow, UA = 4000 W/K) names the water-side `resistance` as its
+`otherBranch`. Facility water runs from a 300 kPa supply through a balancing
+valve to a 200 kPa return, as the named fluid `facility`.
+
+**Check.** About 1.43 kg/s of glycol and 1.42 kg/s of water. The exchanger duty
+equals the rack load to 1e-9, with ε = 0.43, NTU = 0.72 and a 4.9 K approach.
+The glycol leaves the rack at 26.5 °C and returns at 22.9 °C; the water leaves
+at 21.4 °C (`crates/core/tests/examples.rs`). The pump curve and K values are
+illustrative.
+
+### 7.17 LN₂-cooled gas precooler
+
+_Applications · steady · `realFluid` nitrogen_
+
+**Problem.** Warm nitrogen gas at 1 MPa and 0.05 kg/s is cooled for a
+cryogenic test article by liquid nitrogen at 250 kPa and 0.032 kg/s, which
+boils and leaves as superheated vapor.
+
+**Model.** Flow sources set both flows. The `heatExchanger` on the gas side
+(counterflow, UA = 150 W/K) runs in segmented mode with 40 zones, because the
+boiling stream has no finite $c_p$ (section 4.3.20).
+
+**Check.** A duty of about 10.76 kW: the gas leaves at 107 K, the boil-off at
+224 K, with a 23 K pinch at the cold end. The zone duty is converged in $N$
+(40 and 80 zones agree to 1e-4), and a single zone under-predicts it by 9 %
+(`crates/core/tests/heat_exchanger.rs`). The run warns of a temperature cross,
+which the single counterflow pass delivers.
+
+### 7.18 CubeSat cold-gas thruster
+
+_Applications · transient · ideal-gas nitrogen · nozzle_
+
+**Problem.** A 0.5 L nitrogen tank at 20 bar and 300 K feeds a cold-gas
+thruster through a 5 bar regulator and an open valve. The `nozzle` has a
+0.3 mm throat and an area ratio of 50 and exhausts to 10 Pa.
+
+**Model.** Tank, regulated-line and plenum internal nodes, a `regulator`, a
+`valve` and a `nozzle` to a 10 Pa boundary. Fixed step of 1 s to 150 s.
+
+**Check.** While the tank stays above the set pressure (about 80 s), the
+plenum holds 5 bar and the thrust holds 60.9 mN within 0.1 %. After that the
+thrust falls with the plenum pressure at a fixed vacuum thrust coefficient
+(`crates/core/tests/examples.rs`). The tank gas cools from 300 K to 116 K in
+the adiabatic blowdown, so the specific impulse falls from 74 s to 48 s.
+
+### 7.19 Student N₂O self-pressurizing feed
+
+_Applications · transient · real-fluid N₂O · injector_
+
+**Problem.** A 5 L run tank of saturated nitrous oxide at 48 bar (2 % vapor
+by mass) drains through a 1 m, 10.9 mm feed line and a Dyer `injector`
+(12 mm², $C_d$ 0.66) into a chamber held at 20 bar.
+
+**Model.** The run tank and the injector manifold are lumped two-phase
+internal nodes; the chamber is a boundary. Fixed step of 0.1 s to 4 s.
+
+**Check.** Run-tank pressure and injector flow fall together, from 0.33 kg/s
+at 47.4 bar to 0.25 kg/s at 39.8 bar, as liquid flashes in the tank. The
+lumped node delivers its mixture enthalpy, so the injector inlet is a
+well-mixed tank state rather than saturated liquid drawn from the bottom.
+
+### 7.20 Electric pump feed (speed ramp)
+
+_Applications · transient · incompressible water · pump speed_
+
+**Problem.** An electric pump feeds water from a 3 bar tank through a 2 m,
+12 mm line into an injector orifice, as in a cold-flow test. The pump curve is
+given at its rated speed of 30 000 rpm.
+
+**Model.** A logic rule sets the register `n` to
+`30000 * clamp(t / 1.0, 0.1, 1)` each step, and a register controller writes
+it to the pump through `pumpSpeed`. Fixed step of 0.02 s to 2 s.
+
+**Check.** The injector flow rises from 0.19 kg/s to 0.82 kg/s during the
+ramp, and after it the flow equals a steady solve at the rated speed to 1e-6
+(`crates/core/tests/examples.rs`).
+
+### 7.21 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
@@ -3558,6 +3856,7 @@ is not validated, the manual says so and reports no agreement figure.
 | Adaptive stepping                       | Runge–Kutta reference on blowdown                                                                                                                                                                                                                                                                                            | 2 %                                                                                                                                                                                                                                                                                                           |
 | Compressible duct flow, 5 cases         | GFSSP TFAWS-2007 paper (NTRS 20070036728): Runge–Kutta integration of the generalized 1-D ODE; Fanno/Rayleigh closed forms. Full report with the paper's sixteen figures: [`docs/validation/compressible-report.md`](validation/compressible-report.md)                                                                      | Mass flow within 1 % (`central` scheme) / 0.4–3.5 % (default `upwind`); P, T, Mach profiles within 2–6 % (the paper's own 5 % band)                                                                                                                                                                           |
 | Real-fluid transonic CD nozzle          | Analytic ideal-gas twin (same grid and scheme, N₂'s R and γ) plus the ideal choking relation; CoolProp nitrogen at 5 bar / 300 K (`crates/core/tests/real_fluid_transonic.rs`)                                                                                                                                           | Mass flow within 0.17 % of the twin; chokes within the upwind margin; same root from a flat cold start                                                                                                                                                                                                        |
+| Heat-exchanger effectiveness            | Incropera et al. (2007) Table 11.3 and Mason's (1955) crossflow series; GFSSP Example 5 (`crates/core/tests/heat_exchanger.rs`) | Closed forms to 1e-13 relative (series 1e-12); network duty to 1e-10 of ε-NTU |
 | Reacting-junction LOX/RP-1 thruster     | CEA identities; chamber and injector closed forms; quasi-1-D RK4 nozzle ODE; exact wall resistance network. Full report: [`docs/validation/combustion-report.md`](validation/combustion-report.md)                                                                                                                           | Chamber closure to machine precision; injector error ≤0.18 %; local nozzle profile error ≤4.87 %; wall temperatures to machine precision                                                                                                                                                                      |
 | Two-phase HEM path                      | Nitrogen boiling and condensation staircases across the dome, and saturated LN₂ blowdown against a Runge–Kutta reference (`crates/core/tests/two_phase_flow.rs`); the experimental leg is the NBS/GFSSP two-phase chilldown benchmark (section 8.4)                                                                      | $T$ tracks $T_\text{sat}(P(t))$ within 0.5 K; pressure within 3 %; mass conserved to 0.5 %; latent-heat and flow-boiling energy balances within 1 %                                                                                                                                                           |
 
@@ -3765,7 +4064,7 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `pipe`              | Pipe                | `length`, `diameter`, `roughness`, `elevationChange?`, `inertia?`, `frictionFactor?`, `diameterOut?` | §4.3.1   | `inertia` transient-only                                       |
 | `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`                                                        | §4.3.6   | `position` on [0,1]                                            |
 | `orifice`           | Orifice             | `area`, `cd`                                                                                         | §4.3.2   | $Y(r,\kappa)$ from the branch fluid; chokes when $r < r_*$     |
-| `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs                                                          | §4.3.10  | rise must decrease monotonically                               |
+| `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm)                           | §4.3.10  | rise must decrease monotonically                               |
 | `checkValve`        | Check valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
 | `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`  | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1] |
 | `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
@@ -3780,7 +4079,10 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `customResistance`  | Custom resistance   | `k` or `{kTable}`, `area`, `diameter?`                                                               | §4.3.5   | `kTable` requires `diameter`                                   |
 | `rectChannel`       | Rectangular channel | `width`, `height`, `length`, `roughness?`, `elevationChange?`                                        | §4.3.18  | dimensions positive                                            |
 | `capillaryChannel`  | Capillary channel   | rect fields, `contactAngle` (+ per-wall), `surfaceTension?`, `stopValve?`, `initialFill?`, …         | §4.3.19  | incompressible fluid; angles on [0,180]                        |
+| `heatExchanger`     | Heat exchanger      | `otherBranch`, `arrangement`, `ua`, `k`, `area`, `segments?`                                         | §4.3.20  | internal outlet nodes; `segments` counter/parallel only; no species |
 | `userComponent`     | Local component     | `component`, `params?`, `area?`                                                                      | §4.3.17  | must exist in the library                                      |
+| `injector`          | Injector (two-phase) | `area`, `cd`, `model?` (`dyer`, `spi`, `hem`)                                                       | §4.3.21  | requires `realFluid`                                           |
+| `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas` or `realFluid`; `areaRatio` ≥ 1; efficiencies on (0,1] |
 
 ## Appendix B. Conductor quick reference
 
@@ -3925,6 +4227,32 @@ the active one first. Runs are filed under the variant that produced them.
     Friction and Heat Transfer using the Generalized Fluid System Simulation
     Program (GFSSP)," TFAWS 2007, MSFC-464, NTRS 20070036728.
     [https://ntrs.nasa.gov/citations/20070036728](https://ntrs.nasa.gov/citations/20070036728)
+16. Incropera, F. P., DeWitt, D. P., Bergman, T. L., and Lavine, A. S.,
+    _Fundamentals of Heat and Mass Transfer_, 6th ed., Wiley, 2007, Table 11.3.
+17. Mason, J. L., "Heat Transfer in Cross Flow," _Proceedings of the Second
+    U.S. National Congress of Applied Mechanics_, ASME, 1955, pp. 801–803.
+18. Nellis, G., and Klein, S., _Heat Transfer_, Cambridge University Press,
+    2009, sections 8.5.2 and 8.6.3. ISBN 978-0-521-88107-4.
+19. Dyer, J., Zilliac, G., Sadhwani, A., Karabeyoglu, A., and Cantwell, B.,
+    "Modeling Feed System Flow Physics for Self-Pressurizing Propellants,"
+    AIAA 2007-5702, 2007. doi:10.2514/6.2007-5702.
+20. Solomon, B. J., _Engineering Model to Calculate Mass Flow Rate of a
+    Two-Phase Saturated Fluid Through an Injector Orifice_, MS report, Utah
+    State University, 2011.
+21. Waxman, B. S., _An Investigation of Injectors for Use with High Vapor
+    Pressure Propellants with Applications to Hybrid Rockets_, PhD thesis,
+    Stanford University, 2014.
+22. Waxman, B. S., Zimmerman, J. E., Cantwell, B. J., and Zilliac, G. G.,
+    "Mass Flow Rate and Isolation Characteristics of Injectors for Use with
+    Self-Pressurizing Oxidizers in Hybrid Rockets," AIAA 2013-3636, 2013.
+    NTRS 20190001326.
+23. Sutton, G. P., and Biblarz, O., _Rocket Propulsion Elements_, 9th ed.,
+    Wiley, 2017.
+24. Anderson, J. D., _Modern Compressible Flow_, 3rd ed., McGraw-Hill, 2003.
+25. Ames Research Staff, _Equations, Tables, and Charts for Compressible
+    Flow_, NACA Report 1135, 1953.
+26. Karassik, I. J., Messina, J. P., Cooper, P., and Heald, C. C., _Pump
+    Handbook_, 4th ed., McGraw-Hill, 2008.
 
 ## Companion documentation
 

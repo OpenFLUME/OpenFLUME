@@ -111,6 +111,13 @@ static CAV_VENTURI: [FieldDef; 3] = [
     f("cd", "Discharge coeff", DIMLESS, 0.01),
     opt(f("recoveryFactor", "Recovery factor", DIMLESS, 0.01)),
 ];
+static INJECTOR: [FieldDef; 2] = [f("area", "Area", AREA, 1e-6), f("cd", "Cd", DIMLESS, 0.01)];
+static NOZZLE: [FieldDef; 4] = [
+    f("throatArea", "Throat area", AREA, 1e-6),
+    f("areaRatio", "Area ratio", DIMLESS, 0.5),
+    opt(f("dischargeCoefficient", "Discharge coeff", DIMLESS, 0.01)),
+    opt(f("thrustEfficiency", "Thrust efficiency", DIMLESS, 0.01)),
+];
 static RESISTANCE: [FieldDef; 2] = [
     f("k", "K factor", DIMLESS, 0.1),
     f("area", "Area", AREA, 1e-4),
@@ -138,7 +145,10 @@ static RELIEF: [FieldDef; 4] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
 ];
-static PUMP: [FieldDef; 0] = [];
+static PUMP: [FieldDef; 2] = [
+    opt(note(f("ratedSpeed", "Rated speed", DIMLESS, 100.0), "rpm")),
+    opt(note(f("speed", "Speed", DIMLESS, 100.0), "rpm")),
+];
 static BEND: [FieldDef; 4] = [
     f("diameter", "Diameter", LEN, 0.001),
     num({
@@ -215,6 +225,11 @@ static CAPILLARY: [FieldDef; 11] = [
     )),
     opt(f("gasViscosity", "Gas viscosity", Q::Viscosity, 1e-6)),
 ];
+static HEAT_EXCHANGER: [FieldDef; 3] = [
+    note(f("ua", "UA", DIMLESS, 10.0), "W/K"),
+    f("k", "K factor, this side", DIMLESS, 0.1),
+    f("area", "Flow area, this side", AREA, 1e-4),
+];
 static USER_COMPONENT: [FieldDef; 1] = [opt(f("area", "Area", AREA, 1e-4))];
 
 /// The scalar fields of a branch component type, in display order.
@@ -224,6 +239,8 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
         "valve" => &VALVE,
         "orifice" => &ORIFICE,
         "cavitatingVenturi" => &CAV_VENTURI,
+        "injector" => &INJECTOR,
+        "nozzle" => &NOZZLE,
         "resistance" => &RESISTANCE,
         "checkValve" => &CHECK_VALVE,
         "dynamicCheckValve" => &DYNAMIC_CHECK,
@@ -238,6 +255,7 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
         "customResistance" => &CUSTOM_RESISTANCE,
         "rectChannel" => &RECT_CHANNEL,
         "capillaryChannel" => &CAPILLARY,
+        "heatExchanger" => &HEAT_EXCHANGER,
         "userComponent" => &USER_COMPONENT,
         _ => &[],
     }

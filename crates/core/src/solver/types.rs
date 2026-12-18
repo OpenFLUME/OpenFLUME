@@ -33,7 +33,8 @@ use crate::combustion::combustion_gas::CombustionError;
 use crate::combustion::model::CombustionModel;
 use crate::components::factory::FactoryError;
 use crate::components::{
-    BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Orifice, Regulator, SharedFluid,
+    BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Injector, Nozzle, Orifice,
+    Regulator, SharedFluid,
 };
 use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
@@ -196,6 +197,10 @@ pub enum MomentumClosure {
     CavitatingVenturi,
     /// `P_down − softmin(P_set, P_up − ΔP)` (Regulator).
     Regulator,
+    /// `ṁ − sgn(ΔP)·ṁ_injector(P_hi, h_hi, P_lo)` (Injector).
+    Injector,
+    /// `ṁ − sgn(ΔP)·ṁ_nozzle(P_hi, T_hi or h_hi, P_lo)` (Nozzle).
+    Nozzle,
     /// `P_from − P_to − ΔP − accel − inertia`.
     PressureDrop,
 }
@@ -217,6 +222,10 @@ impl MomentumClosure {
             MomentumClosure::CavitatingVenturi
         } else if any.is::<Regulator>() {
             MomentumClosure::Regulator
+        } else if any.is::<Injector>() {
+            MomentumClosure::Injector
+        } else if any.is::<Nozzle>() {
+            MomentumClosure::Nozzle
         } else {
             MomentumClosure::PressureDrop
         }
@@ -278,6 +287,16 @@ impl SolverBranch {
     /// The component of a [`MomentumClosure::Regulator`] branch.
     pub fn regulator(&self) -> SolverResult<&Regulator> {
         self.typed_component(MomentumClosure::Regulator)
+    }
+
+    /// The component of a [`MomentumClosure::Injector`] branch.
+    pub fn injector(&self) -> SolverResult<&Injector> {
+        self.typed_component(MomentumClosure::Injector)
+    }
+
+    /// The component of a [`MomentumClosure::Nozzle`] branch.
+    pub fn nozzle(&self) -> SolverResult<&Nozzle> {
+        self.typed_component(MomentumClosure::Nozzle)
     }
 }
 
@@ -539,6 +558,8 @@ pub struct SolverContext {
     pub heat_input_override: HashMap<NodeId, f64>,
     /// Reacting junctions resolved to solver indices.
     pub junctions: Vec<SolverJunctionEntry>,
+    /// Heat exchangers resolved to branch indices, in branch order.
+    pub heat_exchangers: Vec<SolverHeatExchanger>,
     /// True when the network declares named fluids (the live named-model map
     /// backing `fluid_assignment`).
     pub has_named_fluids: bool,
@@ -555,7 +576,33 @@ impl std::fmt::Debug for SolverContext {
     }
 }
 
+/// A heat exchanger: its own branch and the branch of the other stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SolverHeatExchanger {
+    /// The `heatExchanger` branch ("this" stream).
+    pub branch: usize,
+    /// The `otherBranch` ("other" stream).
+    pub other: usize,
+}
+
 impl SolverContext {
+    /// Whether node energies are unknowns of the Newton system in the modes
+    /// that otherwise update them segregatedly: settings.kineticEnergy, or a
+    /// heat exchanger, whose duty couples two streams' energy rows and
+    /// converges only when both are solved together.
+    pub fn coupled_energy(&self) -> bool {
+        self.kinetic_energy || !self.heat_exchangers.is_empty()
+    }
+
+    /// The component of heat exchanger `k`.
+    pub fn heat_exchanger(&self, k: usize) -> &crate::components::HeatExchanger {
+        self.branches[self.heat_exchangers[k].branch]
+            .component
+            .as_any()
+            .downcast_ref()
+            .expect("heat_exchangers lists heatExchanger branches only")
+    }
+
     /// Node index of a fluid node id.  The lookups take a [`NodeId`] or its
     /// text; a [`BranchId`] or [`ConductorId`] does not compile.
     pub fn node_idx<Q>(&self, id: &Q) -> Option<usize>

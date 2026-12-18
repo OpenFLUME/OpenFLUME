@@ -11,13 +11,14 @@ use indexmap::IndexMap;
 
 use super::types::{
     ConductorEntry, ConductorKind, MomentumClosure, SolverBranch, SolverContext, SolverError,
-    SolverJunctionEntry, SolverNode, SolverResult, SolverSolidNode, StepState, TempRef,
+    SolverHeatExchanger, SolverJunctionEntry, SolverNode, SolverResult, SolverSolidNode, StepState,
+    TempRef,
 };
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
 use crate::combustion::model::create_combustion_model;
-use crate::components::SharedFluid;
 use crate::components::factory::build_branch_components;
+use crate::components::{HeatExchanger, SharedFluid};
 use crate::correlations::{
     CorrelationBranch, CorrelationConductor, CorrelationCtx, CorrelationNodeKind,
     CustomExpressionCache, DarrHartwigSharedState, TtWfSharedState, TtWfWall,
@@ -94,6 +95,7 @@ pub fn build_solver_context_resolved(
     } = build_fluid_assignment(config, &fluid, &nodes, &branches)?;
 
     let junctions = build_junctions(config, &branch_index, &node_index)?;
+    let heat_exchangers = build_heat_exchangers(&branches, &branch_index)?;
 
     let SolidTables {
         solid_nodes,
@@ -199,6 +201,7 @@ pub fn build_solver_context_resolved(
         boundary_temperature_override: HashMap::new(),
         heat_input_override: HashMap::new(),
         junctions,
+        heat_exchangers,
         has_named_fluids,
     };
     if config
@@ -946,13 +949,35 @@ fn build_correlation_ctx(
     corr
 }
 
+/// Heat exchangers by branch index.  The validator guarantees that each
+/// `otherBranch` exists; an unresolvable one here is an invariant violation
+/// of an unvalidated config and is reported rather than ignored.
+fn build_heat_exchangers(
+    branches: &[SolverBranch],
+    branch_index: &HashMap<BranchId, usize>,
+) -> SolverResult<Vec<SolverHeatExchanger>> {
+    let mut out = Vec::new();
+    for (j, b) in branches.iter().enumerate() {
+        let Some(hx) = b.component.as_any().downcast_ref::<HeatExchanger>() else {
+            continue;
+        };
+        let other = *branch_index
+            .get(&hx.spec.other_branch)
+            .ok_or(SolverError::Invariant(
+                "heat exchanger otherBranch does not resolve to a branch",
+            ))?;
+        out.push(SolverHeatExchanger { branch: j, other });
+    }
+    Ok(out)
+}
+
 /// Initial state from the config (`createInitialState`).
 pub fn create_initial_state(
     ctx: &SolverContext,
     config: &NetworkConfig,
 ) -> SolverResult<StepState> {
     let n = config.nodes.len();
-    let use_h = ctx.is_real_fluid || ctx.kinetic_energy;
+    let use_h = ctx.is_real_fluid || ctx.coupled_energy();
     let mut node_p = vec![0.0; n];
     let mut node_t = vec![0.0; n];
     let mut node_rho = vec![0.0; n];

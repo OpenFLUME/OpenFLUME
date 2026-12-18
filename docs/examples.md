@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 15 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 20 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with fifteen example models, in the toolbar's **Examples**
+OpenFLUME ships with twenty example models, in the toolbar's **Examples**
 menu under the four groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -159,6 +159,46 @@ boundary nodes, and node volumes on a discretized nozzle.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=lox-rp-1-thruster-transient-startup)
 
+### CubeSat cold-gas thruster
+
+_Transient · ideal-gas nitrogen · nozzle_
+
+A 0.5 L nitrogen tank at 20 bar feeds a 0.3 mm-throat nozzle through a 5 bar
+regulator and a valve. The thrust holds at 61 mN while the regulator controls,
+then decays with the tank pressure after about 80 s. Plot **Nozzle thrust**
+and **Specific impulse** on the nozzle branch.
+
+Shows: the `nozzle` component, thrust and specific impulse, and a
+regulated blowdown.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=cubesat-cold-gas-thruster)
+
+### Student N2O self-pressurizing feed
+
+_Transient · real-fluid N₂O · two-phase injector_
+
+A 5 L run tank of saturated nitrous oxide drains through a feed line and a
+Dyer two-phase injector into a chamber at 20 bar. The injector flow falls from
+0.33 kg/s to 0.25 kg/s as the run-tank pressure drops from 47 bar to 40 bar.
+
+Shows: the `injector` component, a lumped two-phase run tank, and mass
+flow against tank pressure.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=student-n2o-self-pressurizing-feed)
+
+### Electric pump feed (speed ramp)
+
+_Transient · incompressible water · pump speed_
+
+A logic rule ramps an electric feed pump from 3000 rpm to 30 000 rpm over one
+second, and a register controller writes the speed to the pump. The affinity
+laws scale the curve, and the injector flow rises from 0.19 kg/s to 0.82 kg/s.
+
+Shows: pump `ratedSpeed` and `speed`, and the `pumpSpeed` controller
+output.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=electric-pump-feed-speed-ramp)
+
 ### Capillary circuit (stop + trigger valve)
 
 _Transient · incompressible water · capillary channels_
@@ -192,6 +232,39 @@ checking it by hand: Q = ṁ·cp·ΔT, the radiator's ε-NTU duty, and
 Darcy–Weisbach ΔP with the fitted viscosity.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=glycol-coolant-loop)
+
+### Coolant distribution unit (plate heat exchanger)
+
+_Steady · 30 % propylene glycol–water and facility water_
+
+A coolant distribution unit for a lab rack or a data-center row. A pump
+circulates glycol–water through rack cold plates carrying 20 kW and back
+through a brazed-plate heat exchanger, where facility water at 18 °C takes the
+heat away. The exchanger is one `heatExchanger` element: the glycol branch
+holds UA and the arrangement, and names the water-side branch as its other
+stream. The glycol leaves the rack at 26.5 °C and returns at 22.9 °C; the
+exchanger runs at ε = 0.43 with a 4.9 K approach.
+
+Shows: a two-loop thermal system with two fluids coupled through a heat
+exchanger, a pump curve and a balancing valve.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=coolant-distribution-unit-plate-heat-exchanger)
+
+### LN2-cooled gas precooler
+
+_Steady · real-fluid nitrogen · boiling stream_
+
+Warm nitrogen gas at 1 MPa is cooled to about 107 K by liquid nitrogen boiling
+at 250 kPa in a counterflow precooler. The boiling stream has no finite
+specific heat, so the exchanger runs in segmented mode: 40 equal-duty zones,
+each with its own real-fluid temperatures. The duty is about 10.8 kW and the
+boil-off leaves superheated at about 224 K. One zone under-predicts the duty by
+9 %.
+
+Shows: the segmented heat-exchanger mode for a phase-changing cryogen and the
+temperature-cross warning.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=ln2-cooled-gas-precooler)
 
 ## Benchmarks
 

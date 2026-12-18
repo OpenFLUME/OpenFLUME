@@ -40,6 +40,7 @@
 //! there).
 
 use super::conductor_h::{HMap, effective_h};
+use super::heat_exchanger::{exchanger_heat_into, exchangers_at_state};
 use super::props::safe_state_ph;
 use super::types::{ConductorKind, SolverContext, SolverResult, StepState, TempRef};
 use crate::components::{BranchEnd, kinetic_end_area};
@@ -308,6 +309,7 @@ pub fn steady_energy_closure(
         use_coupled_h,
     };
 
+    let exchangers = exchangers_at_state(ctx, state)?;
     let mut out = EnergyClosure::default();
     let mut scale = 0.0;
     let mut worst_abs = -1.0;
@@ -328,6 +330,11 @@ pub fn steady_energy_closure(
         let q = ctx.heat_input_of_node(node);
         bal += q;
         throughput += q.abs();
+        if !exchangers.is_empty() {
+            let q_hx = exchanger_heat_into(&exchangers, node);
+            bal += q_hx;
+            throughput += q_hx.abs();
+        }
 
         out.nodes_checked += 1;
         out.global_w += bal;

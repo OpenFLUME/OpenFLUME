@@ -20,7 +20,7 @@ fn close(a: f64, e: f64, digits: i32) -> bool {
     (a - e).abs() < 10f64.dpowi(-digits) / 2.0
 }
 
-const ALL: [&str; 18] = [
+const ALL: [&str; 20] = [
     "sanity-orifice-hand-calc",
     "three-pipe-junction",
     "tank-blowdown",
@@ -36,6 +36,8 @@ const ALL: [&str; 18] = [
     "extension-cryo-tank-vent-control-transient",
     "lh2-tank-no-vent-fill",
     "water-water-counterflow-heat-exchanger",
+    "coolant-distribution-unit-plate-heat-exchanger",
+    "ln2-cooled-gas-precooler",
     "heat-pipe-cold-plate",
     "thermoelectric-detector-cooler",
     "phase-change-battery-buffer",
@@ -159,6 +161,32 @@ fn lox_rp_1_thruster_combustor_steady_converges() {
 #[test]
 fn water_water_counterflow_heat_exchanger_steady_converges() {
     steady_converges("water-water-counterflow-heat-exchanger");
+}
+
+/// The CDU's plate exchanger carries the 20 kW rack load (energy balance of
+/// the closed glycol loop, 1e-9 relative) at the headline numbers of the
+/// example note (ε 0.43, glycol 1.43 kg/s; 0.5 % bands).
+#[test]
+fn coolant_distribution_unit_moves_the_rack_load_through_the_exchanger() {
+    let res = steady_converges("coolant-distribution-unit-plate-heat-exchanger");
+    let hx = &res.heat_exchangers.as_ref().unwrap()["plateHx"];
+    assert!((hx.duty - 20_000.0).abs() / 20_000.0 < 1e-9, "{}", hx.duty);
+    assert!((hx.effectiveness - 0.43).abs() / 0.43 < 0.02);
+    assert!((res.branches["pump"].mdot - 1.43).abs() / 1.43 < 5e-3);
+    assert!(!hx.temperature_cross);
+}
+
+/// The LN₂ precooler's zone analysis converges to the note's numbers (duty
+/// 10.7 kW, gas out 107 K, boil-off 224 K; 1 % bands), and the boil-off
+/// leaves superheated.
+#[test]
+fn ln2_precooler_cools_the_gas_and_boils_off_the_liquid() {
+    let res = steady_converges("ln2-cooled-gas-precooler");
+    let hx = &res.heat_exchangers.as_ref().unwrap()["precooler"];
+    assert!((hx.duty - 10_757.0).abs() / 10_757.0 < 0.01, "{}", hx.duty);
+    assert!((hx.this_outlet_temperature - 107.0).abs() < 1.0);
+    assert!((hx.other_outlet_temperature - 224.3).abs() < 2.0);
+    assert!(res.nodes["ln2b"].quality.is_none());
 }
 
 #[test]
@@ -478,6 +506,72 @@ fn lox_rp_1_thruster_transient_startup_converges_and_invariants_hold() {
             .as_f64()
             .unwrap()
             > 0.0
+    );
+}
+
+#[test]
+fn cubesat_cold_gas_thruster_holds_thrust_while_regulated_then_decays() {
+    let res = transient_converges("cubesat-cold-gas-thruster");
+    let f = &res.branches["nozzle"]
+        .flow
+        .nozzle
+        .as_ref()
+        .expect("nozzle")
+        .thrust;
+    let pc = &res.nodes["chamber"].pressure;
+    let t = &res.times;
+    // Regulated phase (5–70 s): plenum at the 5 bar set point, thrust
+    // within 0.1 % of its value at 5 s (C_F p_c A_t with C_F fixed by γ and
+    // the area ratio).
+    let k5 = t.iter().position(|x| *x >= 5.0).unwrap();
+    let k70 = t.iter().position(|x| *x >= 70.0).unwrap();
+    for k in k5..=k70 {
+        assert!((f[k] / f[k5] - 1.0).abs() < 1e-3, "t {} F {}", t[k], f[k]);
+    }
+    // Blowdown phase: thrust falls with the plenum pressure.  The vacuum
+    // thrust coefficient (F + p_a A_e)/(p_c A_t) stays fixed (γ and the area
+    // ratio set it); p_a = 10 Pa, A_e = 50 A_t.
+    let last = f.len() - 1;
+    assert!(f[last] < 0.2 * f[k5]);
+    let ae = 50.0 * 7.0686e-8;
+    let cf = |k: usize| (f[k] + 10.0 * ae) / pc[k];
+    assert!((cf(last) / cf(k5) - 1.0).abs() < 1e-3);
+}
+
+#[test]
+fn student_n2o_feed_flow_falls_with_run_tank_pressure() {
+    let res = transient_converges("student-n2o-self-pressurizing-feed");
+    let p = &res.nodes["runTank"].pressure;
+    let m = &res.branches["injector"].mdot;
+    for k in 2..m.len() {
+        assert!(p[k] < p[k - 1] && m[k] < m[k - 1], "sample {k}");
+    }
+    assert!(m[1] > 0.3 && *m.last().unwrap() < 0.27);
+}
+
+#[test]
+fn electric_pump_feed_flow_follows_the_speed_ramp() {
+    let res = transient_converges("electric-pump-feed-speed-ramp");
+    let m = &res.branches["injector"].mdot;
+    let t = &res.times;
+    // The ramp register holds 3000 rpm until t = 0.1 s, then rises.
+    let k0 = t.iter().position(|x| *x >= 0.12).unwrap();
+    let k1 = t.iter().position(|x| *x >= 1.0).unwrap();
+    for k in k0..=k1 {
+        assert!(m[k] > m[k - 1], "sample {k}");
+    }
+    // After the ramp the flow equals the steady solve at the rated speed.
+    let mut cfg = example("electric-pump-feed-speed-ramp");
+    cfg.settings.mode = openflume_core::schema::SolveMode::Steady;
+    cfg.controllers = None;
+    cfg.logic = None;
+    let mut v = serde_json::to_value(&cfg).unwrap();
+    v["branches"][0]["component"]["speed"] = serde_json::json!(30000.0);
+    let s = steady(&serde_json::from_value(v).unwrap());
+    let m_end = *m.last().unwrap();
+    assert!(
+        (m_end / s.branches["injector"].mdot - 1.0).abs() < 1e-6,
+        "{m_end}"
     );
 }
 

@@ -119,6 +119,15 @@ fn branch_parameter_rows(
             push(r, "Throat area", c.get("throatArea"), Q::Area, prefs);
             push_plain(r, "Cd", c.get("cd"), "");
         }
+        "injector" => {
+            push(r, "Area", c.get("area"), Q::Area, prefs);
+            push_plain(r, "Cd", c.get("cd"), "");
+            push_plain(r, "Model", c.get("model"), "");
+        }
+        "nozzle" => {
+            push(r, "Throat area", c.get("throatArea"), Q::Area, prefs);
+            push_plain(r, "Area ratio", c.get("areaRatio"), "");
+        }
         "valve" => {
             push(r, "Area", c.get("area"), Q::Area, prefs);
             push_plain(r, "Cd", c.get("cd"), "");
@@ -150,6 +159,8 @@ fn branch_parameter_rows(
                     value: format!("{} points", curve.len()),
                 });
             }
+            push_plain(r, "Rated speed", c.get("ratedSpeed"), " rpm");
+            push_plain(r, "Speed", c.get("speed"), " rpm");
         }
         "bend" => {
             push(r, "Diameter", c.get("diameter"), Q::Length, prefs);
@@ -174,6 +185,12 @@ fn branch_parameter_rows(
             }
         }
         "userComponent" => push_plain(r, "Component", c.get("component"), ""),
+        "heatExchanger" => {
+            push_plain(r, "Other stream", c.get("otherBranch"), "");
+            push_plain(r, "Arrangement", c.get("arrangement"), "");
+            push_plain(r, "UA", c.get("ua"), " W/K");
+            push_plain(r, "Zones", c.get("segments"), "");
+        }
         "rectChannel" | "capillaryChannel" => {
             push(r, "Width", c.get("width"), Q::Length, prefs);
             push(r, "Height", c.get("height"), Q::Length, prefs);

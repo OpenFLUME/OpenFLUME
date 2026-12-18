@@ -76,7 +76,7 @@ current features, licensing, and pricing.
   characteristics.
 - **Compressor or turbine systems.** Turbomachinery is a pump curve only,
   with no shaft-work heating.
-- **Shocks**, over-expanded nozzles, or supersonic-to-subsonic transitions.
+- **Shocks**, separated nozzles, or supersonic-to-subsonic transitions.
 - **High-void-fraction two-phase pressure drop.** OpenFLUME uses HEM only,
   which under-predicts it.
 - **Cavitation risk on pumps and valves.** Cavitation is modeled only at the
@@ -85,7 +85,7 @@ current features, licensing, and pricing.
 - **Results of record** for design reviews, certification, or safety cases,
   where your organization requires a qualified, supported tool.
 - **Large libraries of vendor-specific components** (valves, fittings, HVAC,
-  automotive, process plant). OpenFLUME has 19 branch types, plus user
+  automotive, process plant). OpenFLUME has 22 branch types, plus user
   Rhai components you would have to write and validate yourself.
 
 The full list of structural limits is

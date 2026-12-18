@@ -229,7 +229,10 @@ impl MassRowWeights {
             for j in 0..ctx.n_branch {
                 if matches!(
                     ctx.branches[j].closure,
-                    MomentumClosure::FlowSource | MomentumClosure::CavitatingVenturi
+                    MomentumClosure::FlowSource
+                        | MomentumClosure::CavitatingVenturi
+                        | MomentumClosure::Injector
+                        | MomentumClosure::Nozzle
                 ) {
                     w[dof.mdot_col(j)] = weight;
                 }

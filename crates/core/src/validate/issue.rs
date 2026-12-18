@@ -102,6 +102,8 @@ pub enum ParamRule {
     UnitHalfOpen,
     /// `(0,180]`
     AngleDegrees,
+    /// `[1,∞)`
+    AtLeastOne,
     /// `(0,1)`
     UnitOpen,
     /// `[-90,90]`
@@ -121,6 +123,7 @@ impl fmt::Display for ParamRule {
             ParamRule::UnitClosed => "must be in [0,1]",
             ParamRule::UnitHalfOpen => "must be in (0,1]",
             ParamRule::AngleDegrees => "must be in (0,180]",
+            ParamRule::AtLeastOne => "must be a finite number of at least 1",
             ParamRule::UnitOpen => "must be in (0,1)",
             ParamRule::ElevationDegrees => "must be in [-90,90]",
         })
@@ -150,6 +153,10 @@ pub enum ComponentProblem {
     PumpCurveRiseIncreases,
     #[error("curve flow points must be strictly increasing")]
     PumpCurveFlowNotIncreasing,
+    #[error("speed requires ratedSpeed (the speed the curve was measured at)")]
+    PumpSpeedNeedsRatedSpeed,
+    #[error("requires an idealGas or realFluid fluid model (a compressible expansion)")]
+    NeedsCompressibleFluid,
     #[error("points must be an array of at least 2 [mdot, dP] points")]
     DpTableTooShort,
     #[error("points must be finite numbers")]
@@ -168,6 +175,24 @@ pub enum ComponentProblem {
     LibraryNameEmpty,
     #[error("param \"{key}\" must be a finite number")]
     NonFiniteParam { key: String },
+    #[error("otherBranch {other} is not a branch of the network")]
+    HxOtherBranchMissing { other: BranchId },
+    #[error("otherBranch must name a different branch")]
+    HxOtherBranchSelf,
+    #[error("otherBranch {other} is itself a heat exchanger")]
+    HxOtherBranchIsExchanger { other: BranchId },
+    #[error("otherBranch {other} is already the other stream of heat exchanger {by}")]
+    HxOtherBranchShared { other: BranchId, by: BranchId },
+    #[error("segments must be an integer in [1, {max}]")]
+    HxSegmentsRange { max: u32 },
+    #[error("segments requires the counterflow or parallelFlow arrangement")]
+    HxSegmentsArrangement,
+    #[error(
+        "outlet node {node} of branch {stream} is a boundary node; the duty needs an internal outlet node"
+    )]
+    HxOutletBoundary { stream: BranchId, node: NodeId },
+    #[error("does not support networks with species transport")]
+    HxSpecies,
 }
 
 /// One semantic validation problem.  `Display` is the user-facing message.
@@ -380,6 +405,8 @@ pub enum ValidationIssue {
     ControllerBoundaryLimits { id: String, kind: &'static str },
     #[error("Controller {id} initialOutput must be a finite number")]
     ControllerInitialOutputNotFinite { id: String },
+    #[error("Controller {id} output pump \"{target}\" needs a ratedSpeed to take a speed")]
+    ControllerPumpWithoutRatedSpeed { id: String, target: BranchId },
 
     // ---- everything else ----
     /// A message attributed to the singleton field `field` rather than to an
@@ -455,7 +482,8 @@ impl ValidationIssue {
             | ValidationIssue::ControllerLimitsOrder { .. }
             | ValidationIssue::ControllerValveLimits { .. }
             | ValidationIssue::ControllerBoundaryLimits { .. }
-            | ValidationIssue::ControllerInitialOutputNotFinite { .. } => {
+            | ValidationIssue::ControllerInitialOutputNotFinite { .. }
+            | ValidationIssue::ControllerPumpWithoutRatedSpeed { .. } => {
                 Some(IssueField::Controllers)
             }
             ValidationIssue::Field { field, .. } => Some(*field),
@@ -487,6 +515,9 @@ impl ComponentKind {
             ComponentKind::CustomResistance => "Custom resistance",
             ComponentKind::RectChannel => "Rect channel",
             ComponentKind::CapillaryChannel => "Capillary channel",
+            ComponentKind::Injector => "Injector",
+            ComponentKind::Nozzle => "Nozzle",
+            ComponentKind::HeatExchanger => "Heat exchanger",
             ComponentKind::UserComponent => "User component",
         }
     }

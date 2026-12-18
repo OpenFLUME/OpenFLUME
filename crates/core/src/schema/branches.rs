@@ -27,6 +27,90 @@ pub enum ChannelEnd {
     To,
 }
 
+/// Mass-flow model of an `injector`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InjectorModel {
+    /// Dyer non-homogeneous non-equilibrium model (default).
+    Dyer,
+    /// Single-phase incompressible: C_d A √(2 ρ₁ ΔP).
+    Spi,
+    /// Homogeneous equilibrium model, critical flow included.
+    Hem,
+}
+
+impl InjectorModel {
+    pub const ALL: [InjectorModel; 3] =
+        [InjectorModel::Dyer, InjectorModel::Spi, InjectorModel::Hem];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InjectorModel::Dyer => "dyer",
+            InjectorModel::Spi => "spi",
+            InjectorModel::Hem => "hem",
+        }
+    }
+}
+
+/// Flow arrangement of a [`BranchComponent::HeatExchanger`].  "This" stream
+/// is the exchanger branch, "other" the branch named by `otherBranch`.  The
+/// arrangement refers to the design flow directions (from → to on both
+/// branches); when exactly one stream runs reversed, counterflow and
+/// parallel flow swap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatExchangerArrangement {
+    Counterflow,
+    ParallelFlow,
+    /// Single-pass crossflow, both streams unmixed.
+    CrossflowUnmixed,
+    /// Single-pass crossflow, this stream mixed, the other unmixed.
+    CrossflowThisMixed,
+    /// Single-pass crossflow, the other stream mixed, this one unmixed.
+    CrossflowOtherMixed,
+}
+
+impl HeatExchangerArrangement {
+    pub const ALL: [HeatExchangerArrangement; 5] = [
+        HeatExchangerArrangement::Counterflow,
+        HeatExchangerArrangement::ParallelFlow,
+        HeatExchangerArrangement::CrossflowUnmixed,
+        HeatExchangerArrangement::CrossflowThisMixed,
+        HeatExchangerArrangement::CrossflowOtherMixed,
+    ];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HeatExchangerArrangement::Counterflow => "counterflow",
+            HeatExchangerArrangement::ParallelFlow => "parallelFlow",
+            HeatExchangerArrangement::CrossflowUnmixed => "crossflowUnmixed",
+            HeatExchangerArrangement::CrossflowThisMixed => "crossflowThisMixed",
+            HeatExchangerArrangement::CrossflowOtherMixed => "crossflowOtherMixed",
+        }
+    }
+
+    /// The user-facing label.
+    pub fn label(self) -> &'static str {
+        match self {
+            HeatExchangerArrangement::Counterflow => "Counterflow",
+            HeatExchangerArrangement::ParallelFlow => "Parallel flow",
+            HeatExchangerArrangement::CrossflowUnmixed => "Crossflow, both unmixed",
+            HeatExchangerArrangement::CrossflowThisMixed => "Crossflow, this stream mixed",
+            HeatExchangerArrangement::CrossflowOtherMixed => "Crossflow, other stream mixed",
+        }
+    }
+
+    /// True for the arrangements the segmented (real-fluid) mode supports.
+    pub fn supports_segments(self) -> bool {
+        matches!(
+            self,
+            HeatExchangerArrangement::Counterflow | HeatExchangerArrangement::ParallelFlow
+        )
+    }
+}
+
 /// `customResistance.k`: a constant K or a Reynolds-dependent `{ kTable }`
 /// (diameter required for the table form).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,8 +247,17 @@ pub enum BranchComponent {
         area: Param,
         cd: Param,
     },
+    /// Pressure rise vs volumetric flow at the rated speed.  With
+    /// `ratedSpeed` the curve scales by the pump affinity laws to the
+    /// operating `speed` (default: the rated speed); see `Pump`.
     Pump {
         curve: Vec<Pair>,
+        /// Shaft speed the curve was measured at \[rpm\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rated_speed: Option<Param>,
+        /// Operating shaft speed \[rpm\]. Requires `ratedSpeed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<Param>,
     },
     Bend {
         diameter: Param,
@@ -268,6 +361,53 @@ pub enum BranchComponent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_valve: Option<StopValve>,
     },
+    /// Two-phase injector orifice for self-pressurizing propellants: Dyer
+    /// non-homogeneous non-equilibrium mass flow (SPI and HEM as options) on
+    /// the real-fluid isentrope.  Requires `realFluid`.  See `Injector`.
+    Injector {
+        /// Orifice area \[m²\] (all holes).
+        area: Param,
+        cd: Param,
+        /// Default `dyer`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<InjectorModel>,
+    },
+    /// Converging–diverging nozzle from a chamber (upstream node) into the
+    /// ambient (downstream node): choked mass flow, thrust and specific
+    /// impulse of the ideal rocket.  Ideal-gas or real-fluid expansion.
+    /// See `Nozzle`.
+    Nozzle {
+        /// Throat area A_t \[m²\].
+        throat_area: Param,
+        /// Exit-to-throat area ratio A_e/A_t (≥ 1).
+        area_ratio: Param,
+        /// Discharge coefficient on the mass flow. Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        discharge_coefficient: Option<Param>,
+        /// Thrust efficiency on the ideal thrust (C_F/C_F,ideal). Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thrust_efficiency: Option<Param>,
+    },
+    /// Two-stream heat exchanger.  This branch is one stream; `otherBranch`
+    /// names the branch that carries the other stream.  The duty
+    /// `Q = ε·C_min·(T_other,in − T_this,in)` enters the energy rows of both
+    /// streams' outlet nodes in one Newton system.  This side's pressure drop
+    /// is the K-factor resistance `K·ṁ|ṁ|/(2ρA²)`; the other side keeps its
+    /// own component.  `segments` (counterflow and parallel flow only)
+    /// replaces the lumped ε-NTU relation by an equal-duty zone analysis with
+    /// local real-fluid properties.  See `HeatExchanger`.
+    HeatExchanger {
+        other_branch: BranchId,
+        arrangement: HeatExchangerArrangement,
+        /// Overall conductance UA \[W/K\].
+        ua: Param,
+        /// Loss coefficient of this side.
+        k: Param,
+        /// Flow area of this side \[m²\].
+        area: Param,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        segments: Option<u32>,
+    },
     /// User-code component referencing `componentLibrary[component]`.
     UserComponent {
         component: String,
@@ -306,12 +446,15 @@ pub enum ComponentKind {
     CustomResistance,
     RectChannel,
     CapillaryChannel,
+    Injector,
+    Nozzle,
+    HeatExchanger,
     UserComponent,
 }
 
 impl ComponentKind {
     /// Every component kind, in schema order.
-    pub const ALL: [ComponentKind; 19] = [
+    pub const ALL: [ComponentKind; 22] = [
         ComponentKind::Pipe,
         ComponentKind::Orifice,
         ComponentKind::CavitatingVenturi,
@@ -330,6 +473,9 @@ impl ComponentKind {
         ComponentKind::CustomResistance,
         ComponentKind::RectChannel,
         ComponentKind::CapillaryChannel,
+        ComponentKind::Injector,
+        ComponentKind::Nozzle,
+        ComponentKind::HeatExchanger,
         ComponentKind::UserComponent,
     ];
 
@@ -354,6 +500,9 @@ impl ComponentKind {
             ComponentKind::CustomResistance => "customResistance",
             ComponentKind::RectChannel => "rectChannel",
             ComponentKind::CapillaryChannel => "capillaryChannel",
+            ComponentKind::Injector => "injector",
+            ComponentKind::Nozzle => "nozzle",
+            ComponentKind::HeatExchanger => "heatExchanger",
             ComponentKind::UserComponent => "userComponent",
         }
     }
@@ -397,13 +546,21 @@ impl ComponentKind {
                 "initialPosition",
             ],
             ComponentKind::ReliefValve => &["crackPressure", "fullOpenPressure", "area", "cd"],
-            ComponentKind::Pump => &[],
+            ComponentKind::Pump => &["ratedSpeed", "speed"],
             ComponentKind::AreaChange => &["areaIn", "areaOut"],
             ComponentKind::FlowSource => &["massFlow"],
             ComponentKind::Regulator => &["setPressure", "maxCdA"],
             ComponentKind::DpTable => &[],
             ComponentKind::CustomResistance => &["area", "diameter"],
             ComponentKind::UserComponent => &["area"],
+            ComponentKind::Injector => &["area", "cd"],
+            ComponentKind::Nozzle => &[
+                "throatArea",
+                "areaRatio",
+                "dischargeCoefficient",
+                "thrustEfficiency",
+            ],
+            ComponentKind::HeatExchanger => &["ua", "k", "area"],
             ComponentKind::RectChannel => {
                 &["width", "height", "length", "roughness", "elevationChange"]
             }
@@ -447,6 +604,9 @@ impl BranchComponent {
             BranchComponent::CustomResistance { .. } => ComponentKind::CustomResistance,
             BranchComponent::RectChannel { .. } => ComponentKind::RectChannel,
             BranchComponent::CapillaryChannel { .. } => ComponentKind::CapillaryChannel,
+            BranchComponent::Injector { .. } => ComponentKind::Injector,
+            BranchComponent::Nozzle { .. } => ComponentKind::Nozzle,
+            BranchComponent::HeatExchanger { .. } => ComponentKind::HeatExchanger,
             BranchComponent::UserComponent { .. } => ComponentKind::UserComponent,
         }
     }
@@ -609,8 +769,12 @@ impl BranchComponent {
                 put!("area", param(area));
                 put!("cd", param(cd));
             }
-            BranchComponent::Pump { .. } => {
+            BranchComponent::Pump {
+                rated_speed, speed, ..
+            } => {
                 put!("curve", V::Other);
+                put_param!("ratedSpeed", rated_speed);
+                put_param!("speed", speed);
             }
             BranchComponent::Bend {
                 diameter,
@@ -715,6 +879,36 @@ impl BranchComponent {
                 put_other!("initialFillFrom", initial_fill_from);
                 put_other!("stopValve", stop_valve);
             }
+            BranchComponent::Injector { area, cd, model } => {
+                put!("area", param(area));
+                put!("cd", param(cd));
+                put_other!("model", model);
+            }
+            BranchComponent::Nozzle {
+                throat_area,
+                area_ratio,
+                discharge_coefficient,
+                thrust_efficiency,
+            } => {
+                put!("throatArea", param(throat_area));
+                put!("areaRatio", param(area_ratio));
+                put_param!("dischargeCoefficient", discharge_coefficient);
+                put_param!("thrustEfficiency", thrust_efficiency);
+            }
+            BranchComponent::HeatExchanger {
+                ua,
+                k,
+                area,
+                segments,
+                ..
+            } => {
+                put!("otherBranch", V::Other);
+                put!("arrangement", V::Other);
+                put!("ua", param(ua));
+                put!("k", param(k));
+                put!("area", param(area));
+                put_plain!("segments", segments.map(f64::from).as_ref());
+            }
             BranchComponent::UserComponent { params, area, .. } => {
                 put!("component", V::Other);
                 put_other!("params", params);
@@ -771,7 +965,11 @@ mod tests {
 
     #[test]
     fn branch_component_kind_matches_its_type_tag() {
-        let pump = BranchComponent::Pump { curve: vec![] };
+        let pump = BranchComponent::Pump {
+            curve: vec![],
+            rated_speed: None,
+            speed: None,
+        };
         assert_eq!(pump.kind(), ComponentKind::Pump);
         let json = serde_json::to_value(&pump).unwrap();
         assert_eq!(json["type"], "pump");
@@ -795,7 +993,7 @@ mod tests {
                 "discArea": 2e-4, "initialPosition": 0.1}),
             json!({"type": "reliefValve", "crackPressure": 1e5, "fullOpenPressure": 2e5,
                 "area": 1e-4, "cd": 0.6}),
-            json!({"type": "pump", "curve": [[0, 100], [1, 50]]}),
+            json!({"type": "pump", "curve": [[0, 100], [1, 50]], "ratedSpeed": 3000.0, "speed": 2400.0}),
             json!({"type": "bend", "diameter": 0.05, "angle": 90.0, "rOverD": 1.5, "roughness": 1e-5}),
             json!({"type": "areaChange", "areaIn": 1e-3, "areaOut": 2e-3}),
             json!({"type": "flowSource", "massFlow": 0.1, "massFlowSchedule": [[0, 0.1], [1, 0.2]]}),
@@ -815,6 +1013,11 @@ mod tests {
                 "capillaryPressure": 100.0, "gasViscosity": 1.8e-5, "initialFill": 0.5,
                 "initialFillFrom": "to",
                 "stopValve": {"end": "to", "expansionAngle": 90.0, "burstPressure": 500.0}}),
+            json!({"type": "injector", "area": 1e-5, "cd": 0.7, "model": "dyer"}),
+            json!({"type": "nozzle", "throatArea": 1e-4, "areaRatio": 10.0,
+                "dischargeCoefficient": 0.98, "thrustEfficiency": 0.95}),
+            json!({"type": "heatExchanger", "otherBranch": "b2", "arrangement": "counterflow",
+                "ua": 500.0, "k": 2.0, "area": 1e-3, "segments": 10}),
             json!({"type": "userComponent", "component": "lib", "params": {"a": 1.0}, "area": 1e-4}),
         ]
     }

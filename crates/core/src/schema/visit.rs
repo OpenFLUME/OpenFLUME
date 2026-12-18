@@ -228,7 +228,13 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             req!("area", area);
             req!("cd", cd);
         }
-        BranchComponent::Pump { .. } | BranchComponent::DpTable { .. } => {}
+        BranchComponent::Pump {
+            rated_speed, speed, ..
+        } => {
+            optional!("ratedSpeed", rated_speed);
+            optional!("speed", speed);
+        }
+        BranchComponent::DpTable { .. } => {}
         BranchComponent::Bend {
             diameter,
             r_over_d,
@@ -311,6 +317,26 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             optional!("capillaryPressure", capillary_pressure);
             optional!("gasViscosity", gas_viscosity);
             optional!("initialFill", initial_fill);
+        }
+        BranchComponent::Injector { area, cd, .. } => {
+            req!("area", area);
+            req!("cd", cd);
+        }
+        BranchComponent::Nozzle {
+            throat_area,
+            area_ratio,
+            discharge_coefficient,
+            thrust_efficiency,
+        } => {
+            req!("throatArea", throat_area);
+            req!("areaRatio", area_ratio);
+            optional!("dischargeCoefficient", discharge_coefficient);
+            optional!("thrustEfficiency", thrust_efficiency);
+        }
+        BranchComponent::HeatExchanger { ua, k, area, .. } => {
+            req!("ua", ua);
+            req!("k", k);
+            req!("area", area);
         }
         BranchComponent::UserComponent { area, .. } => optional!("area", area),
     }

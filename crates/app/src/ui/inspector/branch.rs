@@ -2,7 +2,8 @@
 
 use egui::{Id, RichText, Ui};
 use openflume_core::schema::{
-    BoilingModel, BranchComponent, ChannelEnd, Extrapolate, Param, ResistanceK, StopValve,
+    BoilingModel, BranchComponent, ChannelEnd, Extrapolate, HeatExchangerArrangement,
+    InjectorModel, Param, ResistanceK, StopValve,
 };
 use serde_json::{Value, json};
 
@@ -232,6 +233,23 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 set_json(store, id, "boilingModel", m.map(|_| json!("miropolskii")));
             }
         }
+        BranchComponent::Injector { model, .. } => {
+            let opts = [
+                (None, "Dyer NHNE (default)"),
+                (Some(InjectorModel::Dyer), "Dyer NHNE"),
+                (Some(InjectorModel::Spi), "Single-phase incompressible"),
+                (Some(InjectorModel::Hem), "Homogeneous equilibrium"),
+            ];
+            if let Some(m) = select(
+                ui,
+                Id::unique((&salt, "injector-model")),
+                "Flow model",
+                model,
+                &opts,
+            ) {
+                set_json(store, id, "model", m.map(|m| json!(m.as_str())));
+            }
+        }
         BranchComponent::Valve {
             position_schedule, ..
         } => {
@@ -280,7 +298,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 );
             }
         }
-        BranchComponent::Pump { curve } => {
+        BranchComponent::Pump { curve, .. } => {
             ui.label(RichText::new("Pump curve").small().color(theme::TEXT_2));
             if let Some(rows) = widgets::schedule_editor(
                 ui,
@@ -358,12 +376,100 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 initial_fill.as_ref(),
             );
         }
+        BranchComponent::HeatExchanger {
+            other_branch,
+            arrangement,
+            segments,
+            ..
+        } => heat_exchanger_extras(
+            ui,
+            store,
+            ctx,
+            id,
+            &salt,
+            other_branch.as_str(),
+            *arrangement,
+            *segments,
+        ),
         BranchComponent::UserComponent {
             component, params, ..
         } => user_component(ui, store, ctx, id, &salt, component, params.as_ref()),
         _ => {}
     }
     let _ = ParamChange::Clear;
+}
+
+/// Heat exchanger: the other stream's branch, the flow arrangement and the
+/// zone count of the segmented mode.
+#[allow(clippy::too_many_arguments)]
+fn heat_exchanger_extras(
+    ui: &mut Ui,
+    store: &mut Store,
+    ctx: &FieldCtx,
+    id: &str,
+    salt: &str,
+    other_branch: &str,
+    arrangement: HeatExchangerArrangement,
+    segments: Option<u32>,
+) {
+    let mut options: Vec<(String, String)> = vec![(String::new(), "Select a branch".into())];
+    options.extend(ctx.config.branches.iter().filter(|b| b.id != id).map(|b| {
+        let name = b
+            .label
+            .as_deref()
+            .filter(|l| !l.is_empty() && *l != b.id)
+            .map(|l| format!("{} — {l}", b.id))
+            .unwrap_or_else(|| b.id.to_string());
+        (b.id.to_string(), name)
+    }));
+    let refs: Vec<(String, &str)> = options
+        .iter()
+        .map(|(v, l)| (v.clone(), l.as_str()))
+        .collect();
+    if let Some(other) = select(
+        ui,
+        Id::unique((salt, "hx-other")),
+        "Other stream",
+        &other_branch.to_string(),
+        &refs,
+    ) && !other.is_empty()
+    {
+        set_json(store, id, "otherBranch", Some(json!(other)));
+    }
+    let arrangements: Vec<(HeatExchangerArrangement, &str)> = HeatExchangerArrangement::ALL
+        .iter()
+        .map(|a| (*a, a.label()))
+        .collect();
+    if let Some(a) = select(
+        ui,
+        Id::unique((salt, "hx-arr")),
+        "Arrangement",
+        &arrangement,
+        &arrangements,
+    ) {
+        set_json(store, id, "arrangement", Some(json!(a.as_str())));
+        if !a.supports_segments() {
+            set_json(store, id, "segments", None);
+        }
+    }
+    if arrangement.supports_segments()
+        && let Some(change) = plain_number(
+            ui,
+            Id::unique((salt, "hx-seg")),
+            "Zones",
+            segments.map(f64::from),
+            "Lumped ε-NTU",
+        )
+    {
+        let value = change
+            .filter(|v| v.fract() == 0.0 && *v >= 1.0 && *v <= f64::from(u32::MAX))
+            .map(|v| json!(v as u32));
+        set_json(store, id, "segments", value);
+    }
+    widgets::hint(
+        ui,
+        "Zones splits the exchanger into equal-duty zones with local fluid properties. Use it for cryogens, near-critical fluids and boiling streams.",
+    );
 }
 
 /// The "Local component" editor: pick from the library, see drift against the
