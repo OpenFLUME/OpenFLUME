@@ -882,8 +882,8 @@ pub struct SteadyResult {
     /// Newton iterations (Jacobian evaluations) of the whole solve: every
     /// outer iteration and, with shafts, every network solve of the speed
     /// search.
-    #[serde(default)]
-    pub newton_iterations: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newton_iterations: Option<u32>,
     #[serde(deserialize_with = "nan::scalar")]
     pub residual: f64,
     /// Per-junction coupling summary, keyed by `JunctionConfig.id` — present

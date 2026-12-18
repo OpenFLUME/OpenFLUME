@@ -297,7 +297,12 @@ pub fn compare(golden_result: &Value, rust: &Value) -> Report {
 /// backends) and asserts it instead: a converged steady result closes its
 /// energy balance, globally and at every node, within the bound it reports.
 /// Prints the closure; a no-op on results without the field (transient).
+/// The Rust-only `newtonIterations` count goes too: the goldens never
+/// carried it, and it is solver work, not a result.
 pub fn take_energy_closure(id: &str, r: &mut Value) {
+    if let Some(o) = r.as_object_mut() {
+        o.remove("newtonIterations");
+    }
     let Some(c) = r.as_object_mut().and_then(|o| o.remove("energyClosure")) else {
         return;
     };

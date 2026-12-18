@@ -458,7 +458,7 @@ fn pack_steady_result(
     Ok(SteadyResult {
         converged: res.converged(),
         iterations: res.iterations as u32,
-        newton_iterations: res.newton_iterations as u32,
+        newton_iterations: Some(res.newton_iterations as u32),
         residual: res.residual,
         junctions,
         nodes,

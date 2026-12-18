@@ -228,7 +228,7 @@ pub fn to_summary(solution: &Solution) -> String {
                 } else {
                     "NOT converged"
                 },
-                r.newton_iterations,
+                r.newton_iterations.unwrap_or(0),
                 r.residual
             );
             if let Some(c) = &r.energy_closure {
