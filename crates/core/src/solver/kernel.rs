@@ -56,7 +56,9 @@ use super::types::{
     ConductorKind, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
     area_or_nan,
 };
-use crate::components::{BranchEnd, DropContext, kinetic_end_area, orifice_kappa};
+use crate::components::{
+    BranchEnd, DropContext, IdealChamber, InjectorInlet, kinetic_end_area, orifice_kappa,
+};
 use crate::dual::Dual;
 use crate::fluids::{FluidModel, FluidModelExt, MixtureFluidModel, PHDerivatives, PHState};
 use crate::js_compat::{js_max, js_min};
@@ -1106,6 +1108,10 @@ impl NewtonKernel {
                 self.regulator_row(io, mode, j, up, p_from, p_to, x, r, sc)?;
                 return Ok(true);
             }
+            MomentumClosure::Injector | MomentumClosure::Nozzle => {
+                self.mass_flow_law_row(io, mode, j, p_from, p_to, x, r, sc)?;
+                return Ok(true);
+            }
             _ => {}
         }
 
@@ -1258,6 +1264,84 @@ impl NewtonKernel {
             let expected = cv.mass_flow(up_p.value(), down_p.value(), up_t, &**bf)?;
             r[row] = mdot - expected;
         }
+        Ok(())
+    }
+
+    /// Momentum row of a branch whose component imposes a mass-flow law
+    /// ṁ(P_hi, state_hi, P_lo) evaluated from the PRESSURE-upstream node
+    /// (injector, nozzle): `ṁ − sgn(P_from − P_to)·ṁ_law`.  The ideal-gas
+    /// nozzle law is closed form and differentiated exactly; the real-fluid
+    /// laws flash along the isentrope (value-only) and leave the row to the
+    /// finite-difference patch.
+    #[allow(clippy::too_many_arguments)]
+    fn mass_flow_law_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let state = io.state;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let mdot = x[row];
+        let from_is_high = p_from.value() >= p_to.value();
+        let (hi, p_hi, p_lo) = if from_is_high {
+            (b.from_idx, p_from, p_to)
+        } else {
+            (b.to_idx, p_to, p_from)
+        };
+        let sign = if from_is_high { 1.0 } else { -1.0 };
+        let fluid = &ctx.node_fluid[hi];
+        if b.closure == MomentumClosure::Nozzle
+            && let (Some(gas_r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma())
+        {
+            let c = IdealChamber {
+                t0: state.node_t[hi],
+                gamma,
+                r: gas_r,
+            };
+            r[row] = mdot - b.nozzle()?.ideal_mass_flow(&c, p_hi, p_lo) * sign;
+            return Ok(());
+        }
+        if S::HAS_DERIVATIVE {
+            sc.cols.clear();
+            sc.cols.push(row);
+            self.dof
+                .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
+            self.dof
+                .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
+            mode.mark_fd(row, &sc.cols);
+            r[row] = S::constant(0.0);
+            return Ok(());
+        }
+        let p1 = p_hi.value();
+        let (h1, rho1, t1) = if self.use_ph[hi] {
+            let h = self.node_h_from_x(io, hi, x)?.value();
+            let st = safe_state_ph(&**fluid, p1, h)?;
+            (h, st.rho, st.t)
+        } else {
+            let t = state.node_t[hi];
+            let st = fluid.state_pt(p1, t)?;
+            (st.h, st.rho, t)
+        };
+        let law = if b.closure == MomentumClosure::Injector {
+            let inlet = InjectorInlet {
+                p: p1,
+                h: h1,
+                rho: rho1,
+                t: t1,
+            };
+            b.injector()?.mass_flow(&inlet, p_lo.value(), &**fluid)?
+        } else {
+            b.nozzle()?.real_mass_flow(&**fluid, p1, h1, p_lo.value())?
+        };
+        r[row] = mdot - S::constant(law * sign);
         Ok(())
     }
 

@@ -293,6 +293,21 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             optional!("gasViscosity", gas_viscosity);
             optional!("initialFill", initial_fill);
         }
+        BranchComponent::Injector { area, cd, .. } => {
+            req!("area", area);
+            req!("cd", cd);
+        }
+        BranchComponent::Nozzle {
+            throat_area,
+            area_ratio,
+            discharge_coefficient,
+            thrust_efficiency,
+        } => {
+            req!("throatArea", throat_area);
+            req!("areaRatio", area_ratio);
+            optional!("dischargeCoefficient", discharge_coefficient);
+            optional!("thrustEfficiency", thrust_efficiency);
+        }
         BranchComponent::UserComponent { area, .. } => optional!("area", area),
     }
 }

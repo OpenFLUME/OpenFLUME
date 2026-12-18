@@ -475,6 +475,44 @@ pub fn validate_branches(
                     });
                 }
             }
+            BranchComponent::Injector { area, cd, .. } => {
+                if !(pos(area).is_finite() && pos(area) > 0.0) {
+                    sink.problem(param("area", ParamRule::PositiveFinite));
+                }
+                if !(pos(cd).is_finite() && pos(cd) > 0.0) {
+                    sink.problem(param("cd", ParamRule::PositiveFinite));
+                }
+                if branch_fluid_model != FluidModelKind::RealFluid {
+                    sink.problem(ComponentProblem::NeedsRealFluid);
+                }
+            }
+            BranchComponent::Nozzle {
+                throat_area,
+                area_ratio,
+                discharge_coefficient,
+                thrust_efficiency,
+            } => {
+                if !(pos(throat_area).is_finite() && pos(throat_area) > 0.0) {
+                    sink.problem(param("throatArea", ParamRule::PositiveFinite));
+                }
+                if !(pos(area_ratio).is_finite() && pos(area_ratio) >= 1.0) {
+                    sink.problem(param("areaRatio", ParamRule::AtLeastOne));
+                }
+                for (field, v) in [
+                    ("dischargeCoefficient", discharge_coefficient),
+                    ("thrustEfficiency", thrust_efficiency),
+                ] {
+                    if v.as_ref().is_some_and(|v| !(pos(v) > 0.0 && pos(v) <= 1.0)) {
+                        sink.problem(param(field, ParamRule::UnitHalfOpen));
+                    }
+                }
+                if !matches!(
+                    branch_fluid_model,
+                    FluidModelKind::IdealGas | FluidModelKind::RealFluid
+                ) {
+                    sink.problem(ComponentProblem::NeedsCompressibleFluid);
+                }
+            }
             BranchComponent::UserComponent {
                 component,
                 params,

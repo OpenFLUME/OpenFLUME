@@ -69,9 +69,10 @@ pub use eos_state::{EosError, EosSource, EosState};
 use super::clamp::{FluidLimits, PhClamper};
 use super::{
     CURATED_REAL_FLUIDS, FLUID_CATALOGUE_COUNT, FluidCapabilities, FluidError, FluidMetadata,
-    FluidModel, FluidPhase, FluidResult, PHDerivatives, PHState, PTState, REAL_FLUID_CAPABILITIES,
-    ReportingPropertiesPH, ReportingProperty, SatProperty, SatProps, TransportProps,
-    canonicalize_fluid_name, fluid_has_conductivity_model, fluid_has_viscosity_model,
+    FluidModel, FluidPhase, FluidResult, PHDerivatives, PHState, PSState, PTState,
+    REAL_FLUID_CAPABILITIES, ReportingPropertiesPH, ReportingProperty, SatProperty, SatProps,
+    TransportProps, canonicalize_fluid_name, fluid_has_conductivity_model,
+    fluid_has_viscosity_model,
 };
 use crate::js_compat::{js_max, js_number_to_string};
 use crate::perf::{
@@ -1488,6 +1489,34 @@ impl<S: EosState> FluidModel for EosFluid<S> {
             k,
             cp: Some(fresh.cpmass().map_err(raw)?),
             phase,
+        })
+    }
+
+    /// `PSmass` flash.  The tabular backend has no (P, s) tables and answers
+    /// from HEOS.
+    fn state_ps(&self, p: f64, s: f64) -> FluidResult<PSState> {
+        let mut st = self.pool.take();
+        st.update(InputPair::PSmass, p, s).map_err(|e| {
+            FluidError::Property(format!(
+                "Failed (P, s) flash for {} at P={} Pa, s={} J/(kg·K): {e}",
+                self.name,
+                to_exponential(p, 3),
+                to_fixed(s, 3)
+            ))
+        })?;
+        let q = st.q();
+        let in_dome = q.is_finite() && (0.0..=1.0).contains(&q);
+        let h = st.hmass().map_err(raw)?;
+        Ok(PSState {
+            t: st.t(),
+            rho: st.rhomass(),
+            h,
+            quality: in_dome.then_some(q),
+            speed_of_sound: if in_dome {
+                None
+            } else {
+                safe_read(st.speed_sound())
+            },
         })
     }
 

@@ -27,7 +27,8 @@ use crate::logic_runtime::{
 };
 use crate::schema::{
     ConductorSteadyResult, EnergyClosureResult, HookEvent, MomentumFluxScheme, NetworkConfig,
-    PtcDeltaTau, SolidSteadyResult, SteadyBranchResult, SteadyNodeResult, SteadyResult,
+    NozzleRegime, PtcDeltaTau, SolidSteadyResult, SteadyBranchResult, SteadyNodeResult,
+    SteadyResult,
 };
 
 /// Cap on re-seeded re-solves after an inadmissible root.  Each retry must
@@ -305,6 +306,7 @@ fn pack_steady_result(
                 volumetric_flow: d.volumetric_flow,
                 mass_flux: d.mass_flux,
                 dynamic_pressure: d.dynamic_pressure,
+                nozzle: d.nozzle,
             },
         );
     }
@@ -355,6 +357,15 @@ fn pack_steady_result(
     // coupled h-system normally close far below the bound): say so when it
     // does not, rather than certify a state that silently loses energy.
     let mut warnings = warnings;
+    for (id, b) in &branches {
+        if let Some(n) = &b.nozzle
+            && n.regime == NozzleRegime::ShockInNozzle
+        {
+            warnings.get_or_insert_with(Vec::new).push(format!(
+                "nozzle {id}: a normal shock stands inside the divergent section at this back pressure; thrust and exit state are not reported (the nozzle model has no shock capture)"
+            ));
+        }
+    }
     if res.converged()
         && let Some(c) = &res.energy_closure
         && !c.within(ENERGY_CLOSURE_REL_BOUND)

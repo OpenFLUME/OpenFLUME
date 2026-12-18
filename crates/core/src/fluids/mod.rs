@@ -427,6 +427,22 @@ pub struct PHDerivatives {
     pub phase: FluidPhase,
 }
 
+/// Equilibrium state at `(P, s)` ([`FluidModel::state_ps`]): the end state
+/// of an isentropic expansion or compression.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PSState {
+    /// Temperature \[K\].
+    pub t: f64,
+    /// Density [kg/m³].
+    pub rho: f64,
+    /// Specific enthalpy \[J/kg\].
+    pub h: f64,
+    /// Vapour quality in the dome; `None` outside it.
+    pub quality: Option<f64>,
+    /// Speed of sound \[m/s\]; `None` in the dome.
+    pub speed_of_sound: Option<f64>,
+}
+
 /// Saturation properties at one pressure (`getSatProps`): saturated liquid
 /// (`f`) and vapour (`g`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -692,6 +708,16 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
     fn enthalpy_pq(&self, _p: f64, _quality: f64) -> FluidResult<f64> {
         Err(FluidError::unsupported(
             "this fluid model does not support quality-based enthalpy",
+        ))
+    }
+
+    /// Equilibrium state at pressure `p` \[Pa\] and specific entropy `s`
+    /// [J/(kg·K)], valid in the dome.  Used by the isentropic closures
+    /// (two-phase injector, real-fluid nozzle).  The analytic models do not
+    /// define it.
+    fn state_ps(&self, _p: f64, _s: f64) -> FluidResult<PSState> {
+        Err(FluidError::unsupported(
+            "this fluid model has no (P, s) state",
         ))
     }
 

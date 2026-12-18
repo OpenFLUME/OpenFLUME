@@ -431,6 +431,97 @@ pub struct SteadyNodeResult {
     pub mass_fractions: Option<IndexMap<String, f64>>,
 }
 
+/// Flow regime of a `nozzle` at its back pressure (`components::nozzle`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NozzleRegime {
+    /// Back pressure above the first critical pressure: subsonic throughout.
+    Subsonic,
+    /// A normal shock stands inside the divergent section.  No performance
+    /// is reported.
+    ShockInNozzle,
+    /// Supersonic exit, exit pressure below the back pressure.
+    OverExpanded,
+    /// Supersonic exit, exit pressure at or above the back pressure.
+    UnderExpanded,
+}
+
+impl NozzleRegime {
+    pub const ALL: [NozzleRegime; 4] = [
+        NozzleRegime::Subsonic,
+        NozzleRegime::ShockInNozzle,
+        NozzleRegime::OverExpanded,
+        NozzleRegime::UnderExpanded,
+    ];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NozzleRegime::Subsonic => "subsonic",
+            NozzleRegime::ShockInNozzle => "shockInNozzle",
+            NozzleRegime::OverExpanded => "overExpanded",
+            NozzleRegime::UnderExpanded => "underExpanded",
+        }
+    }
+}
+
+/// Performance of a `nozzle` branch at one state.  Every number is absent
+/// when a normal shock stands inside the nozzle (`regime: shockInNozzle`)
+/// or the flow runs backwards.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NozzlePerformance {
+    pub regime: NozzleRegime,
+    /// Thrust \[N\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub thrust: Option<f64>,
+    /// Specific impulse F/(ṁ g₀) \[s\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub specific_impulse: Option<f64>,
+    /// Characteristic velocity c* = p₀ A_t/ṁ \[m/s\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub characteristic_velocity: Option<f64>,
+    /// Thrust coefficient C_F = F/(p₀ A_t).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub thrust_coefficient: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub exit_mach: Option<f64>,
+    /// Exit-plane static pressure \[Pa\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub exit_pressure: Option<f64>,
+    /// Exit velocity \[m/s\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub exit_velocity: Option<f64>,
+}
+
 /// Steady state of one branch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -473,6 +564,9 @@ pub struct SteadyBranchResult {
         deserialize_with = "nan::opt_scalar"
     )]
     pub dynamic_pressure: Option<f64>,
+    /// Thrust and exit state — `nozzle` branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nozzle: Option<NozzlePerformance>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -707,6 +801,62 @@ pub struct BranchFlowHistories {
         deserialize_with = "nan::opt_vec"
     )]
     pub dynamic_pressure: Option<Vec<f64>>,
+    /// Nozzle performance per sample — `nozzle` branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nozzle: Option<NozzlePerformanceHistory>,
+}
+
+/// [`NozzlePerformance`] per recorded sample; a number absent at a sample
+/// is NaN (`null` in JSON).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NozzlePerformanceHistory {
+    pub regime: Vec<NozzleRegime>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub thrust: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub specific_impulse: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub characteristic_velocity: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub thrust_coefficient: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub exit_mach: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub exit_pressure: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub exit_velocity: Vec<f64>,
+}
+
+impl NozzlePerformanceHistory {
+    /// Append one sample.
+    pub fn push(&mut self, p: &NozzlePerformance) {
+        let nan = |v: Option<f64>| v.unwrap_or(f64::NAN);
+        self.regime.push(p.regime);
+        self.thrust.push(nan(p.thrust));
+        self.specific_impulse.push(nan(p.specific_impulse));
+        self.characteristic_velocity
+            .push(nan(p.characteristic_velocity));
+        self.thrust_coefficient.push(nan(p.thrust_coefficient));
+        self.exit_mach.push(nan(p.exit_mach));
+        self.exit_pressure.push(nan(p.exit_pressure));
+        self.exit_velocity.push(nan(p.exit_velocity));
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        Self {
+            regime: self.regime[..n.min(self.regime.len())].to_vec(),
+            thrust: cut(&self.thrust),
+            specific_impulse: cut(&self.specific_impulse),
+            characteristic_velocity: cut(&self.characteristic_velocity),
+            thrust_coefficient: cut(&self.thrust_coefficient),
+            exit_mach: cut(&self.exit_mach),
+            exit_pressure: cut(&self.exit_pressure),
+            exit_velocity: cut(&self.exit_velocity),
+        }
+    }
 }
 
 /// Trajectories of one fluid node.

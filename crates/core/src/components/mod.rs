@@ -26,6 +26,9 @@
 //! | [`dp_table`]           | tabulated ΔP(ṁ)                                              |
 //! | [`rect_channel`]       | rectangular microchannel, exact laminar duct resistance      |
 //! | [`capillary_channel`]  | partly filled rectangular channel (state owned by `capillary`) |
+//! | [`injector`]           | two-phase injector: Dyer NHNE, SPI or HEM mass flow          |
+//! | [`nozzle`]             | converging–diverging nozzle: choked flow, thrust, I_sp       |
+//! | [`isentrope`]          | real-fluid isentropic expansion shared by injector and nozzle |
 //! | [`user_defined`]       | sandboxed user-code (Rhai) component                         |
 //! | [`registry`]           | one exhaustive `match` on the schema's component enum        |
 //! | [`factory`]            | per-branch instantiation incl. user-component compilation    |
@@ -78,6 +81,9 @@ pub mod flow_resistance;
 pub mod flow_source;
 pub mod friction_factor;
 pub mod heated_pipe;
+pub mod injector;
+pub mod isentrope;
+pub mod nozzle;
 pub mod orifice;
 pub mod pipe;
 pub mod pump;
@@ -102,9 +108,11 @@ pub use flow_resistance::FlowResistance;
 pub use flow_source::FlowSource;
 pub use friction_factor::{RE_LAMINAR, RE_TURBULENT, darcy_friction_factor, smoothstep};
 pub use heated_pipe::HeatedPipe;
+pub use injector::{Injector, InjectorInlet};
+pub use nozzle::{IdealChamber, Nozzle, NozzleOperatingPoint};
 pub use orifice::{Orifice, critical_pressure_ratio, expansibility_y, orifice_kappa};
 pub use pipe::Pipe;
-pub use pump::Pump;
+pub use pump::{Pump, PumpSpeed};
 pub use rect_channel::{
     RectChannel, rect_hydraulic_diameter, rect_laminar_resistance, rect_poiseuille_number,
     rect_shape_factor,

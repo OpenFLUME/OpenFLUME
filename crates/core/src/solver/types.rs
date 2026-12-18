@@ -33,7 +33,8 @@ use crate::combustion::combustion_gas::CombustionError;
 use crate::combustion::model::CombustionModel;
 use crate::components::factory::FactoryError;
 use crate::components::{
-    BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Orifice, Regulator, SharedFluid,
+    BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Injector, Nozzle, Orifice,
+    Regulator, SharedFluid,
 };
 use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
@@ -183,6 +184,10 @@ pub enum MomentumClosure {
     CavitatingVenturi,
     /// `P_down − softmin(P_set, P_up − ΔP)` (Regulator).
     Regulator,
+    /// `ṁ − sgn(ΔP)·ṁ_injector(P_hi, h_hi, P_lo)` (Injector).
+    Injector,
+    /// `ṁ − sgn(ΔP)·ṁ_nozzle(P_hi, T_hi or h_hi, P_lo)` (Nozzle).
+    Nozzle,
     /// `P_from − P_to − ΔP − accel − inertia`.
     PressureDrop,
 }
@@ -204,6 +209,10 @@ impl MomentumClosure {
             MomentumClosure::CavitatingVenturi
         } else if any.is::<Regulator>() {
             MomentumClosure::Regulator
+        } else if any.is::<Injector>() {
+            MomentumClosure::Injector
+        } else if any.is::<Nozzle>() {
+            MomentumClosure::Nozzle
         } else {
             MomentumClosure::PressureDrop
         }
@@ -265,6 +274,16 @@ impl SolverBranch {
     /// The component of a [`MomentumClosure::Regulator`] branch.
     pub fn regulator(&self) -> SolverResult<&Regulator> {
         self.typed_component(MomentumClosure::Regulator)
+    }
+
+    /// The component of a [`MomentumClosure::Injector`] branch.
+    pub fn injector(&self) -> SolverResult<&Injector> {
+        self.typed_component(MomentumClosure::Injector)
+    }
+
+    /// The component of a [`MomentumClosure::Nozzle`] branch.
+    pub fn nozzle(&self) -> SolverResult<&Nozzle> {
+        self.typed_component(MomentumClosure::Nozzle)
     }
 }
 

@@ -12,11 +12,11 @@ use super::capillary_channel::CapillaryChannelOptions;
 use super::heated_pipe::MiropolskiiPipeH;
 use super::{
     AreaChange, Bend, BranchComponent, CapillaryChannel, CavitatingVenturi, CheckValve,
-    CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatedPipe, Orifice,
-    Pipe, Pump, RectChannel, Regulator, ReliefValve, UserDefinedComponent, Valve,
+    CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatedPipe, Injector,
+    Nozzle, Orifice, Pipe, Pump, RectChannel, Regulator, ReliefValve, UserDefinedComponent, Valve,
 };
 use crate::closure_params::ResolvedClosureParams;
-use crate::schema::{self, Extrapolate, OptParamExt};
+use crate::schema::{self, Extrapolate, InjectorModel, OptParamExt};
 use crate::usercode::sandbox::{UserCodeError, UserComponentDefinition};
 
 /// What a constructor may need beyond its own config.
@@ -250,6 +250,22 @@ pub fn construct_branch_component(
             stop_valve: stop_valve.clone(),
             friction_params: Some(sj),
         })),
+        C::Injector { area, cd, model } => Box::new(Injector::new(
+            area.resolved(),
+            cd.resolved(),
+            model.unwrap_or(InjectorModel::Dyer),
+        )),
+        C::Nozzle {
+            throat_area,
+            area_ratio,
+            discharge_coefficient,
+            thrust_efficiency,
+        } => Box::new(Nozzle::new(
+            throat_area.resolved(),
+            area_ratio.resolved(),
+            discharge_coefficient.resolved().unwrap_or(1.0),
+            thrust_efficiency.resolved().unwrap_or(1.0),
+        )),
         C::UserComponent {
             component,
             params,

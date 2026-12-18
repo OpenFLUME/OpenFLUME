@@ -102,6 +102,8 @@ pub enum ParamRule {
     UnitHalfOpen,
     /// `(0,180]`
     AngleDegrees,
+    /// `[1,∞)`
+    AtLeastOne,
 }
 
 impl fmt::Display for ParamRule {
@@ -117,6 +119,7 @@ impl fmt::Display for ParamRule {
             ParamRule::UnitClosed => "must be in [0,1]",
             ParamRule::UnitHalfOpen => "must be in (0,1]",
             ParamRule::AngleDegrees => "must be in (0,180]",
+            ParamRule::AtLeastOne => "must be a finite number of at least 1",
         })
     }
 }
@@ -146,6 +149,8 @@ pub enum ComponentProblem {
     PumpCurveFlowNotIncreasing,
     #[error("speed requires ratedSpeed (the speed the curve was measured at)")]
     PumpSpeedNeedsRatedSpeed,
+    #[error("requires an idealGas or realFluid fluid model (a compressible expansion)")]
+    NeedsCompressibleFluid,
     #[error("points must be an array of at least 2 [mdot, dP] points")]
     DpTableTooShort,
     #[error("points must be finite numbers")]
@@ -452,6 +457,8 @@ impl ComponentKind {
             ComponentKind::CustomResistance => "Custom resistance",
             ComponentKind::RectChannel => "Rect channel",
             ComponentKind::CapillaryChannel => "Capillary channel",
+            ComponentKind::Injector => "Injector",
+            ComponentKind::Nozzle => "Nozzle",
             ComponentKind::UserComponent => "User component",
         }
     }

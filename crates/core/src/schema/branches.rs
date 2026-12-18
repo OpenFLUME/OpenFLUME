@@ -27,6 +27,32 @@ pub enum ChannelEnd {
     To,
 }
 
+/// Mass-flow model of an `injector`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InjectorModel {
+    /// Dyer non-homogeneous non-equilibrium model (default).
+    Dyer,
+    /// Single-phase incompressible: C_d A √(2 ρ₁ ΔP).
+    Spi,
+    /// Homogeneous equilibrium model, critical flow included.
+    Hem,
+}
+
+impl InjectorModel {
+    pub const ALL: [InjectorModel; 3] =
+        [InjectorModel::Dyer, InjectorModel::Spi, InjectorModel::Hem];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InjectorModel::Dyer => "dyer",
+            InjectorModel::Spi => "spi",
+            InjectorModel::Hem => "hem",
+        }
+    }
+}
+
 /// `customResistance.k`: a constant K or a Reynolds-dependent `{ kTable }`
 /// (diameter required for the table form).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -277,6 +303,33 @@ pub enum BranchComponent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_valve: Option<StopValve>,
     },
+    /// Two-phase injector orifice for self-pressurizing propellants: Dyer
+    /// non-homogeneous non-equilibrium mass flow (SPI and HEM as options) on
+    /// the real-fluid isentrope.  Requires `realFluid`.  See `Injector`.
+    Injector {
+        /// Orifice area \[m²\] (all holes).
+        area: Param,
+        cd: Param,
+        /// Default `dyer`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<InjectorModel>,
+    },
+    /// Converging–diverging nozzle from a chamber (upstream node) into the
+    /// ambient (downstream node): choked mass flow, thrust and specific
+    /// impulse of the ideal rocket.  Ideal-gas or real-fluid expansion.
+    /// See `Nozzle`.
+    Nozzle {
+        /// Throat area A_t \[m²\].
+        throat_area: Param,
+        /// Exit-to-throat area ratio A_e/A_t (≥ 1).
+        area_ratio: Param,
+        /// Discharge coefficient on the mass flow. Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        discharge_coefficient: Option<Param>,
+        /// Thrust efficiency on the ideal thrust (C_F/C_F,ideal). Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thrust_efficiency: Option<Param>,
+    },
     /// User-code component referencing `componentLibrary[component]`.
     UserComponent {
         component: String,
@@ -315,12 +368,14 @@ pub enum ComponentKind {
     CustomResistance,
     RectChannel,
     CapillaryChannel,
+    Injector,
+    Nozzle,
     UserComponent,
 }
 
 impl ComponentKind {
     /// Every component kind, in schema order.
-    pub const ALL: [ComponentKind; 19] = [
+    pub const ALL: [ComponentKind; 21] = [
         ComponentKind::Pipe,
         ComponentKind::Orifice,
         ComponentKind::CavitatingVenturi,
@@ -339,6 +394,8 @@ impl ComponentKind {
         ComponentKind::CustomResistance,
         ComponentKind::RectChannel,
         ComponentKind::CapillaryChannel,
+        ComponentKind::Injector,
+        ComponentKind::Nozzle,
         ComponentKind::UserComponent,
     ];
 
@@ -363,6 +420,8 @@ impl ComponentKind {
             ComponentKind::CustomResistance => "customResistance",
             ComponentKind::RectChannel => "rectChannel",
             ComponentKind::CapillaryChannel => "capillaryChannel",
+            ComponentKind::Injector => "injector",
+            ComponentKind::Nozzle => "nozzle",
             ComponentKind::UserComponent => "userComponent",
         }
     }
@@ -413,6 +472,13 @@ impl ComponentKind {
             ComponentKind::DpTable => &[],
             ComponentKind::CustomResistance => &["area", "diameter"],
             ComponentKind::UserComponent => &["area"],
+            ComponentKind::Injector => &["area", "cd"],
+            ComponentKind::Nozzle => &[
+                "throatArea",
+                "areaRatio",
+                "dischargeCoefficient",
+                "thrustEfficiency",
+            ],
             ComponentKind::RectChannel => {
                 &["width", "height", "length", "roughness", "elevationChange"]
             }
@@ -456,6 +522,8 @@ impl BranchComponent {
             BranchComponent::CustomResistance { .. } => ComponentKind::CustomResistance,
             BranchComponent::RectChannel { .. } => ComponentKind::RectChannel,
             BranchComponent::CapillaryChannel { .. } => ComponentKind::CapillaryChannel,
+            BranchComponent::Injector { .. } => ComponentKind::Injector,
+            BranchComponent::Nozzle { .. } => ComponentKind::Nozzle,
             BranchComponent::UserComponent { .. } => ComponentKind::UserComponent,
         }
     }
@@ -728,6 +796,22 @@ impl BranchComponent {
                 put_other!("initialFillFrom", initial_fill_from);
                 put_other!("stopValve", stop_valve);
             }
+            BranchComponent::Injector { area, cd, model } => {
+                put!("area", param(area));
+                put!("cd", param(cd));
+                put_other!("model", model);
+            }
+            BranchComponent::Nozzle {
+                throat_area,
+                area_ratio,
+                discharge_coefficient,
+                thrust_efficiency,
+            } => {
+                put!("throatArea", param(throat_area));
+                put!("areaRatio", param(area_ratio));
+                put_param!("dischargeCoefficient", discharge_coefficient);
+                put_param!("thrustEfficiency", thrust_efficiency);
+            }
             BranchComponent::UserComponent { params, area, .. } => {
                 put!("component", V::Other);
                 put_other!("params", params);
@@ -832,6 +916,9 @@ mod tests {
                 "capillaryPressure": 100.0, "gasViscosity": 1.8e-5, "initialFill": 0.5,
                 "initialFillFrom": "to",
                 "stopValve": {"end": "to", "expansionAngle": 90.0, "burstPressure": 500.0}}),
+            json!({"type": "injector", "area": 1e-5, "cd": 0.7, "model": "dyer"}),
+            json!({"type": "nozzle", "throatArea": 1e-4, "areaRatio": 10.0,
+                "dischargeCoefficient": 0.98, "thrustEfficiency": 0.95}),
             json!({"type": "userComponent", "component": "lib", "params": {"a": 1.0}, "area": 1e-4}),
         ]
     }
