@@ -163,8 +163,7 @@ From [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries):
 - **Two-phase is HEM only.** No Lockhart–Martinelli yet.
 - **Cavitation only at the cavitating-venturi closure.**
 - **Turbomachinery is lumped.** Map or single-characteristic turbines and
-  compressors on a shaft; no stage stacking, no surge cycle, and pumps add
-  no shaft work to the fluid.
+  compressors on a shaft; no stage stacking and no surge cycle.
 - **No general junction mixing** of unlike fluids outside CEA reacting
   junctions.
 - **Smaller, younger component library** (24 branch types plus user

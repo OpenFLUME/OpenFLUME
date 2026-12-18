@@ -37,6 +37,10 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 - The **Single-spool gas turbine (NASA T-MATS maps)** example runs on the thermally perfect gas with a `fuelAir` burner at the T-MATS fuel flow of 3.0 lbm/s, and every station agrees with the NPSS turbojet of NASA/TM-2014-218410 within 0.9 %.
 - Phase-change solid nodes: `phaseChange` (melting temperature, latent heat, melting range) solves a solid node in enthalpy form and reports its melt fraction. The corners of the melt-fraction ramp are blended over 1 % of the melting range; the latent heat is exact. Solids without it give the same results as before. Example: **Phase-change battery buffer**.
 
+### Fixed
+
+- Pump work enters the fluid energy balance. A pump adds its shaft power Q·ΔP/η to the outlet node, so a turbopump's turbine work reaches the pumped liquid. In 0.5.1 and earlier, real-fluid and `incompCoolant` pump outlets were isenthalpic: water pumped by 10 MPa from 300 K left 2.2 K colder than it entered instead of 0.21 K warmer, and liquid hydrogen pumped from 20 K was held at its triple point instead of leaving 4.5 K warmer. The analytic liquids (`incompressible`, `expandableLiquid`, h = cp·T) take only the dissipated share Q·ΔP·(1/η − 1), so they are unchanged at the default efficiency of 1. In the shipped examples the glycol loops run 0.02–0.04 K warmer and the cold-gas turbopump discharge 0.93 K warmer (#83).
+
 ## [0.5.1] - 2026-12-17
 
 ### Added

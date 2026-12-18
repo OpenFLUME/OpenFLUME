@@ -75,8 +75,7 @@ The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundarie
 - **Cavitation only at the cavitating-venturi closure**; no general inception
   check.
 - **Turbomachinery is lumped.** Turbines and compressors are map machines on
-  a shaft, with no stage stacking or surge cycle, and pumps add no shaft work
-  to the fluid.
+  a shaft, with no stage stacking or surge cycle.
 - **No general junction mixing** of unlike fluids, except at CEA reacting
   junctions.
 - **Smaller component library**: 24 branch types, plus user code.

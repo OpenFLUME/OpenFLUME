@@ -113,8 +113,9 @@ them against your model before rebuilding.
   Lockhart–Martinelli multiplier, and pressure drop at high void fraction is
   under-predicted.
 - Cavitation is checked only at `cavitatingVenturi`.
-- Turbomachinery is a pump curve. There are no compressor or turbine maps and no
-  shaft-work term in the energy equation.
+- Turbomachinery is lumped. Pumps are curves, turbines and compressors are
+  map or single-characteristic machines on a shaft, with no stage stacking or
+  surge cycle. Their shaft work enters the energy equation.
 - Unlike fluids mix only in a declared CEA reacting junction. Species transport exists only for transient ideal-gas networks
   (§3.9).
 - Transient runs have no zero-volume nodes, fluid or solid; see the junction
