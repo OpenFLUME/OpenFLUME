@@ -1579,8 +1579,9 @@ A fluid spec is `{ model, preset?, params? }`. `preset` is a quick-select for
 the analytic models (`water`, `air` or `waterExpandable`) and is not used by
 `realFluid`. `params` supplies the constants of the chosen model. Every key is
 optional except the names and concentration of `realFluid` and
-`incompCoolant`. Unrecognized keys are ignored, except by `incompCoolant`, which
-rejects them, and a matching `preset` overrides `params` entirely.
+`incompCoolant`. Unrecognized keys are ignored, except by `incompCoolant` and
+`thermallyPerfectGas`, which reject them, and a matching `preset` overrides
+`params` entirely.
 
 | Model              | `params` keys                    | Meaning                                                                                                                            |
 | ------------------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

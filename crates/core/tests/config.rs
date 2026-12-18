@@ -508,6 +508,24 @@ fn rejects_unknown_fields_with_the_path_of_the_unknown_key() {
 }
 
 #[test]
+fn rejects_a_misspelt_junction_model_field() {
+    let mut input = valid_config();
+    input["fluids"] = json!({ "products": { "model": "thermallyPerfectGas" } });
+    input["junctions"] = json!([{
+        "id": "burner", "node": "b", "productFluid": "products",
+        "inlets": [{ "branch": "p1", "role": "air" }],
+        "model": { "type": "fuelAir", "fuelFlow": 1, "lowerHeatingValue": 4.28e7, "efficency": 0.98 },
+    }]);
+    expect_decode_error(&input, InvalidType, "junctions[0].model.efficency");
+    let e = decode_network_config(&input).unwrap_err();
+    assert!(e.message.contains("unknown field \"efficency\""), "{e}");
+
+    input["junctions"][0]["model"] =
+        json!({ "type": "ceaTable", "propellants": "lox-rp1", "efficency": 0.98 });
+    expect_decode_error(&input, InvalidType, "junctions[0].model.efficency");
+}
+
+#[test]
 fn rejects_json_null_in_optional_fields() {
     let mut input = valid_config();
     input["nodes"][0]["label"] = json!(null);
