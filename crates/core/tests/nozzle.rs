@@ -230,9 +230,9 @@ fn blowdown_thrust_decays_with_tank_pressure() {
     assert!((cf(1) - cf(f.len() - 1)).abs() < 1e-3 * cf(1));
 }
 
-#[test]
-fn nozzle_jacobian_is_analytic_and_matches_finite_differences() {
+fn plenum_network(kinetic_energy: bool) -> Value {
     let mut v = cold_gas("transient", 1.0);
+    v["settings"]["kineticEnergy"] = json!(kinetic_energy);
     v["nodes"] = json!([
         { "id": "tank", "type": "boundary", "pressure": 2.0e6, "temperature": T0 },
         { "id": "plenum", "type": "internal", "pressure": 1.0e6, "temperature": T0, "volume": 1.0e-4 },
@@ -244,6 +244,10 @@ fn nozzle_jacobian_is_analytic_and_matches_finite_differences() {
         { "id": "n", "from": "plenum", "to": "space", "initialMdot": 2e-3,
           "component": { "type": "nozzle", "throatArea": AT, "areaRatio": 25.0 } }
     ]);
+    v
+}
+
+fn probe_nozzle_row(v: Value) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, usize) {
     let config = cfg(v);
     let ctx = build_solver_context(&config).unwrap();
     let state = create_initial_state(&ctx, &config).unwrap();
@@ -258,9 +262,12 @@ fn nozzle_jacobian_is_analytic_and_matches_finite_differences() {
         None,
     )
     .unwrap();
-    let hybrid = p.hybrid.to_rows();
-    let fd = p.fd.to_rows();
-    let row = ctx.n_int + 1;
+    (p.hybrid.to_rows(), p.fd.to_rows(), ctx.n_int + 1)
+}
+
+#[test]
+fn nozzle_jacobian_is_analytic_and_matches_finite_differences() {
+    let (hybrid, fd, row) = probe_nozzle_row(plenum_network(false));
     // ∂/∂P_plenum and ∂/∂ṁ of the nozzle row: analytic vs forward FD, 1e-5
     // relative (FD truncation at the production step).
     for k in 0..hybrid[row].len() {
@@ -271,6 +278,28 @@ fn nozzle_jacobian_is_analytic_and_matches_finite_differences() {
     // d ṁ*/d p₀ = ṁ*/p₀ (choked): the analytic entry is −ṁ*/p₀ exactly.
     let mdot_per_p = Nozzle::new(AT, 25.0, 1.0, 1.0).ideal_mass_flow(&chamber(), 1.0, 1e-6);
     assert!((hybrid[row][0] + mdot_per_p).abs() < 1e-12 * mdot_per_p.abs().max(1e-30) + 1e-20);
+}
+
+#[test]
+fn nozzle_jacobian_on_the_coupled_enthalpy_path() {
+    // `kineticEnergy` solves [P, ṁ, h]: the chamber T₀ = h/c_p follows the
+    // iterate, and ṁ* ∝ 1/√T₀ gives the nozzle row ∂r/∂h = ṁ*/(2 T₀ c_p)
+    // (r = ṁ − ṁ*), checked to 1e-9 relative.  The P and ṁ columns match
+    // forward FD to 1e-5.  The production FD step on h is 1 % of h, and the
+    // curvature of T₀^(−1/2) puts a 0.75 % truncation error on the FD h
+    // column, held to 1 %.
+    let (hybrid, fd, row) = probe_nozzle_row(plenum_network(true));
+    let n = hybrid[row].len();
+    for k in 0..n - 1 {
+        let (a, b) = (hybrid[row][k], fd[row][k]);
+        let tol = 1e-5 * a.abs().max(b.abs()).max(1e-12);
+        assert!((a - b).abs() <= tol, "col {k}: analytic {a} vs fd {b}");
+    }
+    let mdot = Nozzle::new(AT, 25.0, 1.0, 1.0).ideal_mass_flow(&chamber(), 1.0e6, 1.0);
+    let dh = mdot / (2.0 * T0 * 1038.8);
+    let a = hybrid[row][n - 1];
+    assert!((a / dh - 1.0).abs() < 1e-9, "∂r/∂h {a} vs {dh}");
+    assert!((fd[row][n - 1] / a - 1.0).abs() < 1e-2);
 }
 
 #[test]

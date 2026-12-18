@@ -1301,12 +1301,23 @@ impl NewtonKernel {
         if b.closure == MomentumClosure::Nozzle
             && let (Some(gas_r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma())
         {
+            let t_ref = state.node_t[hi];
             let c = IdealChamber {
-                t0: state.node_t[hi],
+                t0: t_ref,
                 gamma,
                 r: gas_r,
             };
-            r[row] = mdot - b.nozzle()?.ideal_mass_flow(&c, p_hi, p_lo) * sign;
+            let law = b.nozzle()?.ideal_mass_flow(&c, p_hi, p_lo);
+            // On the coupled [P, ṁ, h] path the chamber temperature follows
+            // the iterate's enthalpy: ṁ ∝ 1/√T₀ at fixed p₀.
+            let law = if self.use_ph[hi] {
+                let h = self.node_h_from_x(io, hi, x)?;
+                let t0 = mode.ph(io, hi, p_hi, h)?.t;
+                law * (t0.rdiv(t_ref)).sqrt()
+            } else {
+                law
+            };
+            r[row] = mdot - law * sign;
             return Ok(());
         }
         if S::HAS_DERIVATIVE {
