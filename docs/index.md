@@ -6,7 +6,7 @@ description: Open-source thermo-fluid network solver in the class of NASA GFSSP 
 
 hero:
   name: OpenFLUME
-  tagline: Thermo-fluid network solver for feed lines, cooling loops and cryogenic transfer lines. Free and open source.
+  tagline: Thermo-fluid network solver in the class of GFSSP and SINDA/FLUINT, for propulsion, thermal control and cryogenic systems. Free and open source.
   # After the download button (site/.vitepress/theme/HeroActions.vue).
   links:
     - text: Open in browser
@@ -17,7 +17,9 @@ features:
   - title: Real fluids and two-phase flow
     details: 124 fluids on CoolProp's equations of state, incompressible coolants, and compressible flow with choking.
   - title: Steady and transient
-    details: Tanks, valves, pumps, heated pipes, radiators and combustion chambers, with schedules and control.
+    details: Pumps, turbines and compressors on shafts, nozzles, injectors, heat exchangers, heat pipes and combustion chambers, with schedules and control.
+  - title: Desktop, browser, CLI and Python
+    details: One Rust solver with bit-identical results on Mac, Windows, Linux and the web.
   - title: Verified
     details: Thirteen validation reports against analytic solutions, other codes and experiments, regenerated in CI.
 ---
