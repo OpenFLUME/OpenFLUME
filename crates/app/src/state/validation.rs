@@ -5,7 +5,7 @@
 //! untouched model (no nodes / branches / conductors yet) is NOT validated: "No
 //! branches defined" on an empty Untitled canvas is noise, not feedback.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use openflume_core::model_advisor::assess_model_readiness;
 use openflume_core::schema::NetworkConfig;
@@ -215,28 +215,38 @@ fn find_word(haystack: &str, needle: &str) -> Option<usize> {
     None
 }
 
-/// Element ids flagged by a validation error (red) or a readiness target
-/// (amber).  Errors win over warnings on the same element.
-pub fn flagged_elements(
-    config: &NetworkConfig,
-    issues: &[String],
-) -> (HashSet<String>, HashSet<String>) {
-    let mut errors = HashSet::new();
+/// Element id → the messages that flag it.
+pub type Flags = HashMap<String, Vec<String>>;
+
+/// Elements flagged by a validation error (red) or a readiness target
+/// (amber), each with the messages that flag it: the validation errors that
+/// name it, or "Check label: detail" for each readiness check that targets it.
+/// Errors win over warnings on the same element.
+pub fn flagged_elements(config: &NetworkConfig, issues: &[String]) -> (Flags, Flags) {
+    let mut errors = Flags::new();
     for issue in issues {
         if let Some(sel) = match_selection_from_error(issue, config)
             && let Some(id) = sel.id()
         {
-            errors.insert(id.to_string());
+            errors
+                .entry(id.to_string())
+                .or_default()
+                .push(issue.clone());
         }
     }
-    let mut warns = HashSet::new();
+    let mut warns = Flags::new();
     for check in assess_model_readiness(config) {
         if check.status == openflume_core::model_advisor::ReadinessStatus::Ok {
             continue;
         }
+        let line = format!("{}: {}", check.label, check.detail);
         for t in check.targets.iter().flatten() {
-            if !errors.contains(&t.id) {
-                warns.insert(t.id.clone());
+            if errors.contains_key(&t.id) {
+                continue;
+            }
+            let lines = warns.entry(t.id.clone()).or_default();
+            if !lines.contains(&line) {
+                lines.push(line.clone());
             }
         }
     }
@@ -253,18 +263,13 @@ pub enum RowStatus {
     Error,
 }
 
-pub fn element_status(
-    id: &str,
-    errors: &HashSet<String>,
-    warns: &HashSet<String>,
-) -> (RowStatus, Option<&'static str>) {
-    if errors.contains(id) {
-        (
-            RowStatus::Error,
-            Some("A validation error names this element"),
-        )
-    } else if warns.contains(id) {
-        (RowStatus::Warn, Some("Flagged by a readiness check"))
+/// The row status of element `id` and its tooltip: the messages that flag it,
+/// one per line.
+pub fn element_status(id: &str, errors: &Flags, warns: &Flags) -> (RowStatus, Option<String>) {
+    if let Some(lines) = errors.get(id) {
+        (RowStatus::Error, Some(lines.join("\n")))
+    } else if let Some(lines) = warns.get(id) {
+        (RowStatus::Warn, Some(lines.join("\n")))
     } else {
         (RowStatus::None, None)
     }

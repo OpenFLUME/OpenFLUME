@@ -90,13 +90,57 @@ fn ids_match_on_word_boundaries_only() {
 fn errors_win_over_warnings_on_the_same_element() {
     let c = cfg("x");
     let (errors, warns) = flagged_elements(&c, &["Branch b1 has no length".to_string()]);
-    assert!(errors.contains("b1"));
-    assert!(!warns.contains("b1"));
-    assert_eq!(element_status("b1", &errors, &warns).0, RowStatus::Error);
+    assert!(errors.contains_key("b1"));
+    assert!(!warns.contains_key("b1"));
+    assert_eq!(
+        element_status("b1", &errors, &warns),
+        (
+            RowStatus::Error,
+            Some("Branch b1 has no length".to_string())
+        )
+    );
     assert_eq!(
         element_status("zzz", &errors, &warns),
         (RowStatus::None, None)
     );
+}
+
+#[test]
+fn a_flagged_row_tooltip_names_the_readiness_check_and_its_detail() {
+    let mut c = cfg("x");
+    c.fluid = serde_json::from_value(
+        json!({ "model": "realFluid", "params": { "fluidName": "NitrousOxide" } }),
+    )
+    .unwrap();
+    c.nodes.push(
+        serde_json::from_value(json!(
+            { "id": "C", "type": "internal", "x": 200, "y": 300, "pressure": 1e5, "temperature": 300 }
+        ))
+        .unwrap(),
+    );
+    let (errors, warns) = flagged_elements(&c, &[]);
+    let (status, tip) = element_status("b1", &errors, &warns);
+    assert_eq!(status, RowStatus::Warn);
+    let tip = tip.unwrap();
+    assert!(
+        tip.starts_with(
+            "Check fluid transport properties: Real fluid \"NitrousOxide\" has no viscosity model"
+        ),
+        "{tip}"
+    );
+    assert!(tip.contains("(b1)"), "{tip}");
+    assert_eq!(
+        element_status("C", &errors, &warns),
+        (
+            RowStatus::Warn,
+            Some(
+                "Connect every node: 1 node not attached to any branch, conductor or interface."
+                    .to_string()
+            )
+        )
+    );
+    // The boundary nodes carry no μ-reading closure of their own.
+    assert_eq!(element_status("A", &errors, &warns).0, RowStatus::None);
 }
 
 // ── health pill ────────────────────────────────────────────────────────

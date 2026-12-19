@@ -46,6 +46,7 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 - Pump work enters the fluid energy balance. A pump adds its shaft power Q·ΔP/η to the outlet node, so a turbopump's turbine work reaches the pumped liquid. In 0.5.1 and earlier, real-fluid and `incompCoolant` pump outlets were isenthalpic: water pumped by 10 MPa from 300 K left 2.2 K colder than it entered instead of 0.21 K warmer, and liquid hydrogen pumped from 20 K was held at its triple point instead of leaving 4.5 K warmer. The analytic liquids (`incompressible`, `expandableLiquid`, h = cp·T) take only the dissipation: Q·ΔP·(1/η − 1) while the pump does work, so none at the default efficiency of 1, and the hydraulic power the flow gives up where it runs against the curve's rise. In the shipped examples the glycol loops run 0.02–0.04 K warmer, the cold-gas turbopump discharge 0.93 K warmer and the electric pump feed's steady solve at 3000 rpm 5 mK warmer (#83).
 - Steady solves with a solid heat input into fluid nodes that start at the solid's temperature converged without the solid heat (energy closure 1.0). The outer iteration settles only once the wall solve stops moving the solids.
+- Readiness warnings in the outline are accurate and explained. A node attached only through a piston, bellows or diaphragm interface is connected. The missing-viscosity warning flags only elements that read μ, so the student N₂O feed (fixed-f pipe, Dyer injector) is clean. The row tooltip names the check and its detail.
 
 ## [0.5.1] - 2026-12-17
 

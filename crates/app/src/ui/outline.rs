@@ -254,7 +254,7 @@ pub fn show(
                     ..ListRow::new(label)
                 }
                 .show(ui, item_id, |ui| {
-                    status_icon(ui, status, tip);
+                    status_icon(ui, status, tip.as_deref());
                     if overrides.ids.contains(id) {
                         override_mark(ui);
                     }
@@ -266,7 +266,9 @@ pub fn show(
                 if drag.clicked() {
                     store.jump_to(Selection::of(kind, id));
                 }
-                let drag = drag.on_hover_ui(|ui| hover_card(ui, store, &cfg, kind, id));
+                let drag = drag.on_hover_ui(|ui| {
+                    hover_card(ui, store, &cfg, kind, id, (status, tip.as_deref()))
+                });
                 if let (Some(r), false) = (reorder, filtering) {
                     if drag.drag_started() {
                         ui.data_mut(|d| {
@@ -729,6 +731,7 @@ fn hover_card(
     cfg: &openflume_core::schema::NetworkConfig,
     kind: EntityKind,
     id: &str,
+    flag: (RowStatus, Option<&str>),
 ) {
     ui.set_max_width(HOVER_CARD_WIDTH);
     let Some(summary) = summarize_entity(cfg, kind, id, Some(&store.prefs.units)) else {
@@ -758,6 +761,13 @@ fn hover_card(
                 ui.end_row();
             }
         });
+    if let (status, Some(why)) = flag {
+        ui.separator();
+        ui.horizontal_top(|ui| {
+            status_icon(ui, status, None);
+            ui.add(egui::Label::new(theme::text(&font::LABEL, why, color::TEXT_PRIMARY)).wrap());
+        });
+    }
     if let Some(v) = store.active_variant()
         && let Some(spec) = store.variant(v)
         && override_ids(store).ids.contains(id)

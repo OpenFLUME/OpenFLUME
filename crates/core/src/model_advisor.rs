@@ -32,8 +32,9 @@ use crate::fluids::{
 use crate::js_compat::{js_max, js_number_to_string};
 use crate::schema::NodeId;
 use crate::schema::{
-    AdaptiveSettings, BranchComponent, ConductorType, FluidModelKind, FluidPreset, FluidSpec,
-    NetworkConfig, NodeKind, Pair, Settings, SolveMode, TimeStepping,
+    AdaptiveSettings, BranchComponent, ConductorType, CorrelationModel, FluidModelKind,
+    FluidPreset, FluidSpec, NetworkConfig, NodeKind, Pair, ResistanceK, Settings, SolveMode,
+    TimeStepping,
 };
 
 /// `Partial<Settings>`: the fields a suggestion can change. `None` = leave
@@ -542,6 +543,11 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
             touched.insert(&c.from);
             touched.insert(&c.to);
         }
+        // A piston, bellows or diaphragm couples its two chambers mechanically.
+        for i in config.interfaces.iter().flatten() {
+            touched.insert(&i.from);
+            touched.insert(&i.to);
+        }
         let orphan_nodes: Vec<_> = nodes.iter().filter(|n| !touched.contains(&n.id)).collect();
         let orphan_solids: Vec<_> = solids.iter().filter(|n| !touched.contains(&n.id)).collect();
         let orphans = orphan_nodes.len() + orphan_solids.len();
@@ -555,7 +561,7 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
             },
             if orphans > 0 {
                 format!(
-                    "{orphans} node{} not attached to any branch or conductor.",
+                    "{orphans} node{} not attached to any branch, conductor or interface.",
                     plural(orphans, "", "s")
                 )
             } else {
@@ -771,7 +777,7 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransportWarning {
     pub message: String,
-    /// The fluid nodes, branches and conductors that are affected.
+    /// The branches and conductors that are affected.
     pub targets: Vec<ReadinessTarget>,
 }
 
@@ -786,7 +792,8 @@ pub struct TransportWarning {
 /// "external"`; this reports the cases it lets through:
 ///
 /// * a curated fluid without viscosity (NitrousOxide in the current build),
-///   whenever a fluid node uses it;
+///   when a branch or conductor that reads μ ([`branch_reads_viscosity`],
+///   [`conductor_reads_viscosity`]) touches one of its nodes;
 /// * a fluid without thermal conductivity, when a convection conductor that
 ///   evaluates a correlation touches one of its nodes (fixed-`h` convection
 ///   and conduction/radiation never read k).
@@ -820,34 +827,46 @@ pub fn transport_model_warnings(config: &NetworkConfig) -> Vec<TransportWarning>
             None => format!("Real fluid \"{canonical}\""),
             Some(n) => format!("Named fluid \"{n}\" (real fluid \"{canonical}\")"),
         };
+        let touches = |from: &NodeId, to: &NodeId| {
+            node_ids.contains(&from.as_str()) || node_ids.contains(&to.as_str())
+        };
         if !has_mu {
-            let mut targets: Vec<ReadinessTarget> = node_ids
+            // Either end can be upstream, and the upstream state supplies μ.
+            let mut targets: Vec<ReadinessTarget> = config
+                .branches
                 .iter()
-                .map(|id| ReadinessTarget {
-                    kind: ReadinessTargetKind::Node,
-                    id: (*id).to_string(),
+                .filter(|b| touches(&b.from, &b.to) && branch_reads_viscosity(&b.component))
+                .map(|b| ReadinessTarget {
+                    kind: ReadinessTargetKind::Branch,
+                    id: b.id.to_string(),
                 })
                 .collect();
             targets.extend(
-                config
-                    .branches
+                conductors
                     .iter()
-                    .filter(|b| node_ids.contains(&b.from.as_str()))
-                    .map(|b| ReadinessTarget {
-                        kind: ReadinessTargetKind::Branch,
-                        id: b.id.to_string(),
+                    .filter(|c| touches(&c.from, &c.to) && conductor_reads_viscosity(&c.spec))
+                    .map(|c| ReadinessTarget {
+                        kind: ReadinessTargetKind::Conductor,
+                        id: c.id.to_string(),
                     }),
             );
-            let n = node_ids.len();
-            out.push(TransportWarning {
-                message: format!(
-                    "{used_by} has no viscosity model in the shipped HEOS build, so the solver \
-                     uses μ = 0 (the inviscid limit) at {n} node{}: viscous friction and \
-                     Reynolds-number correlations are not physical there.",
-                    plural(n, "", "s")
-                ),
-                targets,
-            });
+            if !targets.is_empty() {
+                let n = targets.len();
+                let ids: Vec<&str> = targets.iter().map(|t| t.id.as_str()).collect();
+                out.push(TransportWarning {
+                    message: format!(
+                        "{used_by} has no viscosity model in the shipped HEOS build, so {n} \
+                         element{} that read{} viscosity ({}) run{} with μ = 0 (the inviscid \
+                         limit): viscous friction and Reynolds-number correlations are not \
+                         physical there.",
+                        plural(n, "", "s"),
+                        plural(n, "s", ""),
+                        ids.join(", "),
+                        plural(n, "s", ""),
+                    ),
+                    targets,
+                });
+            }
         }
         if !fluid_has_conductivity_model(canonical) {
             let convective: Vec<&str> = conductors
@@ -886,6 +905,73 @@ pub fn transport_model_warnings(config: &NetworkConfig) -> Vec<TransportWarning>
         }
     }
     out
+}
+
+/// True when the branch closure reads the fluid viscosity μ.
+///
+/// μ enters through Re in the Darcy friction factor (pipe without a fixed
+/// `frictionFactor`, heated pipe, bend, rectangular and capillary channels),
+/// through the laminar resistance 12μL/(a³bF) (channels), through K(Re) of a
+/// tabulated custom resistance, and through the Miropolskii boiling
+/// correlation of a heated pipe.  A user component receives μ in its
+/// arguments.  The other components are functions of density, pressure and
+/// flow only (orifice and valve laws, pump and turbomachinery maps, injector
+/// and nozzle models, the fixed-UA heat exchanger).
+pub fn branch_reads_viscosity(component: &BranchComponent) -> bool {
+    match component {
+        BranchComponent::Pipe {
+            friction_factor, ..
+        } => friction_factor.is_none(),
+        BranchComponent::CustomResistance { k, .. } => matches!(k, ResistanceK::Table { .. }),
+        BranchComponent::HeatedPipe { .. }
+        | BranchComponent::Bend { .. }
+        | BranchComponent::RectChannel { .. }
+        | BranchComponent::CapillaryChannel { .. }
+        | BranchComponent::UserComponent { .. } => true,
+        BranchComponent::Orifice { .. }
+        | BranchComponent::CavitatingVenturi { .. }
+        | BranchComponent::Resistance { .. }
+        | BranchComponent::Valve { .. }
+        | BranchComponent::CheckValve { .. }
+        | BranchComponent::DynamicCheckValve { .. }
+        | BranchComponent::ReliefValve { .. }
+        | BranchComponent::Pump { .. }
+        | BranchComponent::AreaChange { .. }
+        | BranchComponent::FlowSource { .. }
+        | BranchComponent::Regulator { .. }
+        | BranchComponent::DpTable { .. }
+        | BranchComponent::Injector { .. }
+        | BranchComponent::Nozzle { .. }
+        | BranchComponent::HeatExchanger { .. }
+        | BranchComponent::Turbine { .. }
+        | BranchComponent::Compressor { .. } => false,
+    }
+}
+
+/// True when the conductor reads the viscosity of its fluid node: a convection
+/// correlation (Dittus–Boelter, Miropolskii, Darr–Hartwig and TT-WF all use
+/// Re or Pr), or a `custom` expression that reads `mu`, `Pr` or `Re`.  Fixed-h
+/// convection, conduction, radiation, heat pipes and thermoelectric modules
+/// never read the node viscosity.
+pub fn conductor_reads_viscosity(spec: &ConductorType) -> bool {
+    let ConductorType::Convection {
+        correlation: Some(corr),
+        ..
+    } = spec
+    else {
+        return false;
+    };
+    match corr.model {
+        CorrelationModel::Custom => !crate::validate::external_transport::expression_reads(
+            corr.expression.as_deref().unwrap_or(""),
+            &["mu", "Pr", "Re"],
+        )
+        .is_empty(),
+        CorrelationModel::DittusBoelter
+        | CorrelationModel::Miropolskii
+        | CorrelationModel::DarrHartwig
+        | CorrelationModel::TtWf => true,
+    }
 }
 
 /// The canonical HEOS name of a real-fluid spec whose transport the solver
