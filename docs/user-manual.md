@@ -3151,7 +3151,12 @@ threads can share one fluid. Section 4.2 describes the two property backends,
 Not every catalog fluid has transport models. A real fluid without a viscosity
 model runs frictionless (μ = 0). Without a conductivity model its convection
 correlations use k = 0, so h is not physical. The command line and the
-readiness checklist warn about such a fluid (NitrousOxide, for example). A
+readiness checklist warn about such a fluid (NitrousOxide, for example) and
+name the elements that read μ: pipes without a fixed `frictionFactor`, heated
+pipes, bends, rectangular and capillary channels, custom resistances with a
+K(Re) table, user components, and convection correlations that use Re or Pr.
+Orifices, valves, pumps, injectors, nozzles and the other flow laws do not
+read μ, so a network built from them draws no viscosity warning. A
 network can declare `fluid.params.transport = "external"` and supply its own
 transport through a custom convection expression. It then needs imposed flows,
 because components that read viscosity are rejected. The Shuttle radiator case
@@ -4116,7 +4121,9 @@ solved values.
 
 A row that needs attention carries an icon at its right edge: an amber triangle
 when a readiness check flags it, a red circle when a validation error names it.
-Healthy rows carry nothing, so problems stand out. A collapsed section shows the
+The icon's tooltip and the row's summary card give the check and its detail
+("Connect every node: …") or the error text. Healthy rows carry nothing, so
+problems stand out. A collapsed section shows the
 worst icon among its rows.
 
 Drag elements to reorder them within their section. Order is presentation: it

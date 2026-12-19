@@ -240,8 +240,20 @@ mod assess_model_readiness_tests {
         }));
         assert_eq!(
             conn.detail,
-            "1 node not attached to any branch or conductor."
+            "1 node not attached to any branch, conductor or interface."
         );
+    }
+
+    #[test]
+    fn a_node_attached_only_through_an_interface_is_not_an_orphan() {
+        let mut raw = base_json();
+        raw["nodes"].as_array_mut().unwrap().push(json!(
+            { "id": "gas", "type": "internal", "x": 50, "y": 50, "pressure": 1e5, "temperature": 300, "volume": 1e-3 }));
+        raw["interfaces"] = json!([{ "id": "acc", "type": "diaphragm", "from": "b", "to": "gas", "area": 0.01, "minPosition": -0.03, "maxPosition": 0.06 }]);
+        let conn = find(&assess_model_readiness(&cfg(&raw)), "connectivity").clone();
+        assert_eq!(conn.status, ReadinessStatus::Ok, "{conn:?}");
+        assert_eq!(conn.detail, "No orphan nodes.");
+        assert_eq!(conn.targets, None);
     }
 
     #[test]
@@ -433,6 +445,170 @@ mod transport_model_warnings_tests {
             .find(|c| c.id == "transport")
             .expect("a transport readiness check");
         assert_eq!(check.status, ReadinessStatus::Warning);
+    }
+
+    fn branch_targets(ids: &[&str]) -> Vec<ReadinessTarget> {
+        ids.iter()
+            .map(|id| ReadinessTarget {
+                kind: ReadinessTargetKind::Branch,
+                id: (*id).into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_viscosity_warning_targets_only_elements_that_read_mu() {
+        let mut raw = real("NitrousOxide");
+        push_branch(
+            &mut raw,
+            "inj",
+            json!({ "type": "injector", "area": 1e-5, "cd": 0.66, "model": "dyer" }),
+        );
+        push_branch(
+            &mut raw,
+            "fixed",
+            json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-6, "frictionFactor": 0.02 }),
+        );
+        let w = transport_model_warnings(&cfg(&raw));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert_eq!(w[0].targets, branch_targets(&["p1"]));
+        assert!(
+            w[0].message
+                .contains("1 element that reads viscosity (p1) runs with μ = 0"),
+            "{}",
+            w[0].message
+        );
+    }
+
+    #[test]
+    fn no_viscosity_warning_when_no_element_reads_mu() {
+        // The student N2O feed: a fixed-f pipe and a Dyer injector.
+        let mut raw = real("NitrousOxide");
+        raw["branches"] = json!([]);
+        push_branch(
+            &mut raw,
+            "feed",
+            json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-6, "frictionFactor": 0.02 }),
+        );
+        push_branch(
+            &mut raw,
+            "inj",
+            json!({ "type": "injector", "area": 1e-5, "cd": 0.66, "model": "dyer" }),
+        );
+        push_branch(
+            &mut raw,
+            "ori",
+            json!({ "type": "orifice", "area": 1e-5, "cd": 0.6 }),
+        );
+        let config = cfg(&raw);
+        assert!(transport_model_warnings(&config).is_empty());
+        assert!(
+            assess_model_readiness(&config)
+                .iter()
+                .all(|c| c.id != "transport")
+        );
+    }
+
+    #[test]
+    fn branch_viscosity_use_follows_the_closure() {
+        use openflume_core::model_advisor::branch_reads_viscosity;
+        let reads = |component: Value| {
+            let mut raw = base_json();
+            raw["branches"][0]["component"] = component;
+            branch_reads_viscosity(&cfg(&raw).branches[0].component)
+        };
+        assert!(reads(
+            json!({ "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 })
+        ));
+        assert!(!reads(
+            json!({ "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5, "frictionFactor": 0 })
+        ));
+        assert!(reads(
+            json!({ "type": "bend", "diameter": 0.02, "angle": 90, "rOverD": 1.5 })
+        ));
+        assert!(reads(
+            json!({ "type": "customResistance", "k": { "kTable": [[1e3, 2.0], [1e5, 1.0]] }, "area": 1e-4, "diameter": 0.01 })
+        ));
+        assert!(!reads(
+            json!({ "type": "customResistance", "k": 1.5, "area": 1e-4 })
+        ));
+        assert!(!reads(
+            json!({ "type": "orifice", "area": 1e-5, "cd": 0.6 })
+        ));
+        assert!(!reads(
+            json!({ "type": "resistance", "k": 2.0, "area": 1e-4 })
+        ));
+    }
+
+    #[test]
+    fn convection_viscosity_use_follows_the_correlation() {
+        use openflume_core::model_advisor::conductor_reads_viscosity;
+        let reads = |convection: Value| {
+            let mut raw = with_correlation_conductor(base_json());
+            raw["conductors"][0]["type"] = convection;
+            conductor_reads_viscosity(&cfg(&raw).conductors.unwrap()[0].spec)
+        };
+        let corr = |c: Value| json!({ "kind": "convection", "area": 0.01, "correlation": c });
+        assert!(reads(corr(
+            json!({ "model": "dittusBoelter", "diameter": 0.02, "flowArea": 3e-4 })
+        )));
+        assert!(reads(corr(
+            json!({ "model": "custom", "expression": "0.023 * Re^0.8 * k / D" })
+        )));
+        assert!(reads(corr(
+            json!({ "model": "custom", "expression": "10 * Pr" })
+        )));
+        assert!(!reads(corr(
+            json!({ "model": "custom", "expression": "100 + 2 * k" })
+        )));
+        assert!(!reads(
+            json!({ "kind": "convection", "area": 0.01, "h": 50 })
+        ));
+
+        // On a fluid without viscosity, a correlation conductor is a target.
+        let w = transport_model_warnings(&cfg(&with_correlation_conductor(real("NitrousOxide"))));
+        let mu = w
+            .iter()
+            .find(|w| w.message.contains("no viscosity model"))
+            .expect("a viscosity warning");
+        assert!(mu.targets.contains(&ReadinessTarget {
+            kind: ReadinessTargetKind::Conductor,
+            id: "conv".into()
+        }));
+    }
+
+    /// Every shipped example is ready: no readiness check warns.  A genuine
+    /// warning goes in `ALLOWED` with its reason.
+    #[test]
+    fn no_shipped_example_has_a_readiness_warning() {
+        const ALLOWED: [(&str, &str, &str); 0] = [];
+        let dir = format!("{}/../../examples", env!("CARGO_MANIFEST_DIR"));
+        let index: Value =
+            serde_json::from_str(&std::fs::read_to_string(format!("{dir}/index.json")).unwrap())
+                .unwrap();
+        let examples = index["examples"].as_array().unwrap();
+        assert!(examples.len() >= 27, "{}", examples.len());
+        for e in examples {
+            let file = e["file"].as_str().unwrap();
+            let slug = e["slug"].as_str().unwrap();
+            let text = std::fs::read_to_string(format!("{dir}/{file}")).unwrap();
+            let config = openflume_core::text::parse_text(&text)
+                .document
+                .unwrap_or_else(|| panic!("{file} did not parse"));
+            for check in assess_model_readiness(&config) {
+                if check.status == ReadinessStatus::Ok
+                    || ALLOWED
+                        .iter()
+                        .any(|(s, id, _reason)| *s == slug && *id == check.id)
+                {
+                    continue;
+                }
+                panic!(
+                    "{slug}: readiness check {} is {:?}: {}",
+                    check.id, check.status, check.detail
+                );
+            }
+        }
     }
 
     #[test]

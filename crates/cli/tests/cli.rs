@@ -255,13 +255,31 @@ fn solve_refuses_an_invalid_model_with_exit_2() {
 }
 
 /// A real fluid without a viscosity model runs on the μ = 0 fallback; the
-/// model is valid, but `validate` and `solve` say so.
+/// model is valid, but `validate` and `solve` say so when an element reads μ.
 #[test]
 fn a_fluid_without_a_viscosity_model_is_valid_with_a_warning() {
-    let model = concat!(
+    let venturi = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../core/tests/golden/builders/nitrous-oxide-cavitating-venturi-steady.fn"
     );
+    // The venturi law does not read μ: no warning.
+    let quiet_venturi = run(&["validate", venturi]);
+    assert_eq!(quiet_venturi.code, 0, "stderr: {}", quiet_venturi.stderr);
+    assert!(
+        !quiet_venturi.stderr.contains("no viscosity model"),
+        "stderr: {}",
+        quiet_venturi.stderr
+    );
+    // A Colebrook pipe in its place reads μ.
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("n2o-pipe.fn");
+    let text = std::fs::read_to_string(venturi).unwrap().replace(
+        r#"cavitatingVenturi data: {"label":"Cavitating venturi","throatArea":0.0000049087,"cd":0.84,"recoveryFactor":0.55}"#,
+        r#"pipe data: {"label":"Line","length":1,"diameter":0.002,"roughness":0.0000015}"#,
+    );
+    assert!(text.contains("pipe data"));
+    std::fs::write(&path, text).unwrap();
+    let model = path.to_str().unwrap();
     let out = run(&["validate", model]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     assert!(
