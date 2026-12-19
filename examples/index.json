@@ -8,67 +8,172 @@
       "file": "sanity-orifice-hand-calc.fn"
     },
     {
-      "slug": "three-pipe-junction",
-      "name": "Three-pipe junction",
-      "group": "Applications",
-      "mode": "steady",
-      "file": "three-pipe-junction.fn"
-    },
-    {
-      "slug": "tank-blowdown",
-      "name": "Tank blowdown",
-      "group": "Applications",
+      "slug": "cubesat-cold-gas-thruster",
+      "name": "CubeSat cold-gas thruster",
+      "group": "Propulsion",
       "mode": "transient",
-      "file": "tank-blowdown.fn"
+      "file": "cubesat-cold-gas-thruster.fn"
     },
     {
-      "slug": "water-distribution-network",
-      "name": "Water distribution network",
-      "group": "Applications",
-      "mode": "steady",
-      "file": "water-distribution-network.fn"
+      "slug": "n2o-self-pressurizing-feed",
+      "name": "N2O self-pressurizing feed",
+      "group": "Propulsion",
+      "mode": "transient",
+      "file": "n2o-self-pressurizing-feed.fn"
     },
     {
-      "slug": "heated-pipe-with-radiating-wall-conjugate-ht",
-      "name": "Heated pipe with radiating wall (conjugate HT)",
-      "group": "Applications",
-      "mode": "steady",
-      "file": "heated-pipe-with-radiating-wall-conjugate-ht.fn"
+      "slug": "electric-pump-feed-speed-ramp",
+      "name": "Electric pump feed (speed ramp)",
+      "group": "Propulsion",
+      "mode": "transient",
+      "file": "electric-pump-feed-speed-ramp.fn"
     },
     {
-      "slug": "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
-      "name": "Spacecraft radiator panel (ammonia loop heat pipe)",
-      "group": "Applications",
+      "slug": "piston-tank-blowdown",
+      "name": "Piston tank blowdown",
+      "group": "Propulsion",
+      "mode": "transient",
+      "file": "piston-tank-blowdown.fn"
+    },
+    {
+      "slug": "cold-gas-turbopump-startup",
+      "name": "Cold-gas turbopump startup",
+      "group": "Propulsion",
+      "mode": "transient",
+      "file": "cold-gas-turbopump-startup.fn"
+    },
+    {
+      "slug": "single-spool-gas-turbine-nasa-t-mats-maps",
+      "name": "Single-spool gas turbine (NASA T-MATS maps)",
+      "group": "Propulsion",
       "mode": "steady",
-      "file": "spacecraft-radiator-panel-ammonia-loop-heat-pipe.fn"
+      "file": "single-spool-gas-turbine-nasa-t-mats-maps.fn"
     },
     {
       "slug": "lox-rp-1-thruster-combustor",
       "name": "LOX/RP-1 thruster (combustor)",
-      "group": "Applications",
+      "group": "Propulsion",
       "mode": "steady",
       "file": "lox-rp-1-thruster-combustor.fn"
     },
     {
       "slug": "lox-rp-1-thruster-transient-startup",
       "name": "LOX/RP-1 thruster (transient startup)",
-      "group": "Applications",
+      "group": "Propulsion",
       "mode": "transient",
       "file": "lox-rp-1-thruster-transient-startup.fn"
     },
     {
-      "slug": "capillary-circuit-stop-plus-trigger-valve",
-      "name": "Capillary circuit (stop + trigger valve)",
-      "group": "Applications",
+      "slug": "messenger-dual-mode-propulsion-mercury-orbit-insertion",
+      "name": "MESSENGER dual-mode propulsion (Mercury orbit insertion)",
+      "group": "Propulsion",
       "mode": "transient",
-      "file": "capillary-circuit-stop-plus-trigger-valve.fn"
+      "file": "messenger-dual-mode-propulsion-mercury-orbit-insertion.fn"
+    },
+    {
+      "slug": "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
+      "name": "Spacecraft radiator panel (ammonia loop heat pipe)",
+      "group": "Thermal control",
+      "mode": "steady",
+      "file": "spacecraft-radiator-panel-ammonia-loop-heat-pipe.fn"
+    },
+    {
+      "slug": "heated-pipe-with-radiating-wall-conjugate-ht",
+      "name": "Heated pipe with radiating wall (conjugate HT)",
+      "group": "Thermal control",
+      "mode": "steady",
+      "file": "heated-pipe-with-radiating-wall-conjugate-ht.fn"
+    },
+    {
+      "slug": "heat-pipe-cold-plate",
+      "name": "Heat-pipe cold plate",
+      "group": "Thermal control",
+      "mode": "steady",
+      "file": "heat-pipe-cold-plate.fn"
+    },
+    {
+      "slug": "thermoelectric-detector-cooler",
+      "name": "Thermoelectric detector cooler",
+      "group": "Thermal control",
+      "mode": "transient",
+      "file": "thermoelectric-detector-cooler.fn"
+    },
+    {
+      "slug": "phase-change-battery-buffer",
+      "name": "Phase-change battery buffer",
+      "group": "Thermal control",
+      "mode": "transient",
+      "file": "phase-change-battery-buffer.fn"
+    },
+    {
+      "slug": "ln2-cooled-gas-precooler",
+      "name": "LN2-cooled gas precooler",
+      "group": "Cryogenics",
+      "mode": "steady",
+      "file": "ln2-cooled-gas-precooler.fn"
+    },
+    {
+      "slug": "lh2-tank-no-vent-fill",
+      "name": "LH2 tank no-vent fill",
+      "group": "Cryogenics",
+      "mode": "transient",
+      "file": "lh2-tank-no-vent-fill.fn"
+    },
+    {
+      "slug": "extension-cryo-tank-vent-control-transient",
+      "name": "Extension: Cryo tank vent control (transient)",
+      "group": "Cryogenics",
+      "mode": "transient",
+      "file": "extension-cryo-tank-vent-control-transient.fn"
+    },
+    {
+      "slug": "three-pipe-junction",
+      "name": "Three-pipe junction",
+      "group": "Fluid systems",
+      "mode": "steady",
+      "file": "three-pipe-junction.fn"
+    },
+    {
+      "slug": "tank-blowdown",
+      "name": "Tank blowdown",
+      "group": "Fluid systems",
+      "mode": "transient",
+      "file": "tank-blowdown.fn"
+    },
+    {
+      "slug": "water-distribution-network",
+      "name": "Water distribution network",
+      "group": "Fluid systems",
+      "mode": "steady",
+      "file": "water-distribution-network.fn"
     },
     {
       "slug": "glycol-coolant-loop",
       "name": "Glycol coolant loop",
-      "group": "Applications",
+      "group": "Fluid systems",
       "mode": "steady",
       "file": "glycol-coolant-loop.fn"
+    },
+    {
+      "slug": "coolant-distribution-unit-plate-heat-exchanger",
+      "name": "Coolant distribution unit (plate heat exchanger)",
+      "group": "Fluid systems",
+      "mode": "steady",
+      "file": "coolant-distribution-unit-plate-heat-exchanger.fn"
+    },
+    {
+      "slug": "water-hammer-accumulator",
+      "name": "Water hammer accumulator",
+      "group": "Fluid systems",
+      "mode": "transient",
+      "file": "water-hammer-accumulator.fn"
+    },
+    {
+      "slug": "capillary-circuit-stop-plus-trigger-valve",
+      "name": "Capillary circuit (stop + trigger valve)",
+      "group": "Fluid systems",
+      "mode": "transient",
+      "file": "capillary-circuit-stop-plus-trigger-valve.fn"
     },
     {
       "slug": "water-water-counterflow-heat-exchanger",
@@ -90,20 +195,6 @@
       "group": "Benchmarks",
       "mode": "transient",
       "file": "cryogenic-line-cooldown.fn"
-    },
-    {
-      "slug": "extension-cryo-tank-vent-control-transient",
-      "name": "Extension: Cryo tank vent control (transient)",
-      "group": "Extensibility",
-      "mode": "transient",
-      "file": "extension-cryo-tank-vent-control-transient.fn"
-    },
-    {
-      "slug": "lh2-tank-no-vent-fill",
-      "name": "LH2 tank no-vent fill",
-      "group": "Extensibility",
-      "mode": "transient",
-      "file": "lh2-tank-no-vent-fill.fn"
     }
   ],
   "problemTemplates": [

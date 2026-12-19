@@ -13,18 +13,25 @@ use super::{
     ParseResult,
 };
 use crate::config::{ConfigDecodeError, decode_network_config_owned};
-use crate::schema::{ComponentKind, NetworkConfig};
+use crate::schema::{ComponentKind, InterfaceKind, NetworkConfig};
 use crate::validate::references::validate_references;
 use crate::validate::{EntityKind, ValidationIssue};
 
 const NODE_TYPES: [&str; 2] = ["internal", "boundary"];
 const SOLID_TYPES: [&str; 2] = ["solid", "ambient"];
-const CONDUCTOR_KINDS: [&str; 3] = ["conduction", "convection", "radiation"];
+const CONDUCTOR_KINDS: [&str; 5] = [
+    "conduction",
+    "convection",
+    "radiation",
+    "heatPipe",
+    "thermoelectric",
+];
 
 /// Optional entity arrays whose present-but-empty state must survive the round
 /// trip (records already imply a present non-empty array).  A present-empty
 /// array is emitted as the marker line `<key>: []`.
-const OPTIONAL_ENTITY_ARRAYS: [&str; 4] = ["solidNodes", "conductors", "groups", "notes"];
+const OPTIONAL_ENTITY_ARRAYS: [&str; 5] =
+    ["solidNodes", "conductors", "interfaces", "groups", "notes"];
 
 /// Keys a data payload must NOT carry (they live on the record line).
 const NODE_RESERVED_KEYS: [&str; 4] = ["id", "type", "x", "y"];
@@ -32,6 +39,7 @@ const SOLID_RESERVED_KEYS: [&str; 4] = ["id", "type", "x", "y"];
 // 'component' is deliberately NOT reserved: userComponent carries it.
 const BRANCH_RESERVED_KEYS: [&str; 4] = ["id", "from", "to", "type"];
 const CONDUCTOR_RESERVED_KEYS: [&str; 4] = ["id", "from", "to", "kind"];
+const INTERFACE_RESERVED_KEYS: [&str; 4] = ["id", "from", "to", "type"];
 const GROUP_RESERVED_KEYS: [&str; 3] = ["id", "x", "y"];
 const NOTE_RESERVED_KEYS: [&str; 3] = ["id", "x", "y"];
 
@@ -310,6 +318,7 @@ struct EntityLines {
     solid_nodes: Vec<usize>,
     branches: Vec<usize>,
     conductors: Vec<usize>,
+    interfaces: Vec<usize>,
     groups: Vec<usize>,
     notes: Vec<usize>,
 }
@@ -321,6 +330,7 @@ impl EntityLines {
             "solidNodes" => Some(&self.solid_nodes),
             "branches" => Some(&self.branches),
             "conductors" => Some(&self.conductors),
+            "interfaces" => Some(&self.interfaces),
             "groups" => Some(&self.groups),
             "notes" => Some(&self.notes),
             _ => None,
@@ -339,6 +349,7 @@ struct Parser {
     solid_nodes: Vec<Map<String, Value>>,
     branches: Vec<Map<String, Value>>,
     conductors: Vec<Map<String, Value>>,
+    interfaces: Vec<Map<String, Value>>,
     groups: Vec<Map<String, Value>>,
     notes: Vec<Map<String, Value>>,
     /// Empty-array presence markers: category → line of the `<key>: []` line.
@@ -362,6 +373,7 @@ impl Parser {
             solid_nodes: Vec::new(),
             branches: Vec::new(),
             conductors: Vec::new(),
+            interfaces: Vec::new(),
             groups: Vec::new(),
             notes: Vec::new(),
             empty_markers: HashMap::new(),
@@ -746,7 +758,7 @@ impl Parser {
             self.syntax(
                 line_no,
                 format!(
-                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation')"
+                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation' | 'heatPipe' | 'thermoelectric')"
                 ),
             );
             return;
@@ -755,10 +767,10 @@ impl Parser {
         let Some(kind) = kind.filter(|k| CONDUCTOR_KINDS.contains(k)) else {
             let message = match kind {
                 None => format!(
-                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation')"
+                    "{ctx}: expected conductor kind ('conduction' | 'convection' | 'radiation' | 'heatPipe' | 'thermoelectric')"
                 ),
                 Some(k) => format!(
-                    "{ctx}: unknown conductor kind {} (expected 'conduction' | 'convection' | 'radiation')",
+                    "{ctx}: unknown conductor kind {} (expected 'conduction' | 'convection' | 'radiation' | 'heatPipe' | 'thermoelectric')",
                     js_string(k)
                 ),
             };
@@ -784,6 +796,60 @@ impl Parser {
         self.entity_lines.conductors.push(line_no);
         self.conductors.push(conductor);
         self.record_line(EntityKind::Conductor, &id, line_no);
+    }
+
+    fn parse_interface_record(&mut self, c: &mut Cursor, line_no: usize) {
+        if !c.require_ws() {
+            self.syntax(
+                line_no,
+                "interface record: expected `interface <JSON-id>: <JSON-from> -> <JSON-to> <type> data: <JSON>`",
+            );
+            return;
+        }
+        let Some(id) = c.scan_json_string() else {
+            self.syntax(line_no, "interface record: expected JSON-quoted id");
+            return;
+        };
+        let ctx = format!("interface {}", js_string(&id));
+        let Some((from, to)) = self.scan_endpoints(c, line_no, &ctx) else {
+            return;
+        };
+        let expected = InterfaceKind::ALL
+            .iter()
+            .map(|k| format!("'{}'", k.as_str()))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        if !c.require_ws() {
+            self.syntax(
+                line_no,
+                format!("{ctx}: expected interface type ({expected})"),
+            );
+            return;
+        }
+        let kind = c.scan_identifier();
+        let Some(kind) = kind.filter(|k| InterfaceKind::from_name(k).is_some()) else {
+            let message = match kind {
+                None => format!("{ctx}: expected interface type ({expected})"),
+                Some(k) => format!(
+                    "{ctx}: unknown interface type {} (expected {expected})",
+                    js_string(k)
+                ),
+            };
+            self.syntax(line_no, message);
+            return;
+        };
+        let Some(data) = self.parse_data_payload(c, line_no, &ctx, &INTERFACE_RESERVED_KEYS) else {
+            return;
+        };
+        let mut itf = Map::new();
+        itf.insert("id".into(), Value::String(id.clone()));
+        itf.insert("type".into(), Value::String(kind.into()));
+        itf.insert("from".into(), Value::String(from));
+        itf.insert("to".into(), Value::String(to));
+        itf.extend(data);
+        self.entity_lines.interfaces.push(line_no);
+        self.interfaces.push(itf);
+        self.record_line(EntityKind::Interface, &id, line_no);
     }
 
     /// `group` / `note` records share one shape: `<kw> <id> @ (x, y) data: {…}`.
@@ -847,6 +913,7 @@ impl Parser {
             "solid" => self.parse_solid_record(&mut c, line_no),
             "branch" => self.parse_branch_record(&mut c, line_no),
             "conductor" => self.parse_conductor_record(&mut c, line_no),
+            "interface" => self.parse_interface_record(&mut c, line_no),
             "group" => self.parse_positioned_record(
                 EntityKind::Group,
                 &mut c,
@@ -983,6 +1050,7 @@ impl Parser {
         let counts = [
             ("solidNodes", self.solid_nodes.len()),
             ("conductors", self.conductors.len()),
+            ("interfaces", self.interfaces.len()),
             ("groups", self.groups.len()),
             ("notes", self.notes.len()),
         ];
@@ -1055,6 +1123,7 @@ impl Parser {
         for (key, entities) in [
             ("solidNodes", &mut self.solid_nodes),
             ("conductors", &mut self.conductors),
+            ("interfaces", &mut self.interfaces),
             ("groups", &mut self.groups),
             ("notes", &mut self.notes),
         ] {

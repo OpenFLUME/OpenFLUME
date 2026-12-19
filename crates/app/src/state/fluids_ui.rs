@@ -1,9 +1,9 @@
 //! Fluid labels and naming for the Setup → Fluids section.
 
-use openflume_core::fluids::IncompCoolant;
 use openflume_core::fluids::incompressible::{
     INCOMP_CONCENTRATION_PARAM, INCOMP_NAME_PARAM, basis_label, incomp_coolant_catalogue,
 };
+use openflume_core::fluids::{FUEL_AIR_RATIO_PARAM, IncompCoolant, TpgParams};
 use openflume_core::schema::{
     FluidModelKind, FluidParamValue, FluidPreset, FluidSpec, NetworkConfig,
 };
@@ -32,6 +32,9 @@ pub fn fluid_spec_label(spec: &FluidSpec) -> String {
                 .to_string(),
         };
     }
+    if spec.model == FluidModelKind::ThermallyPerfectGas {
+        return tpg_label(spec);
+    }
     if spec.model == FluidModelKind::RealFluid {
         let name = spec
             .params
@@ -46,6 +49,22 @@ pub fn fluid_spec_label(spec: &FluidSpec) -> String {
     match spec.preset {
         Some(p) => preset_name(p).to_string(),
         None => spec.model.as_str().to_string(),
+    }
+}
+
+/// `"air (thermally perfect)"` or `"jetA products, FAR 0.03"`.
+fn tpg_label(spec: &FluidSpec) -> String {
+    let tpg = TpgParams::read(spec.params.as_ref());
+    match (tpg.far(), tpg.fuel()) {
+        (Ok(far), Ok(fuel)) if far > 0.0 => {
+            format!(
+                "{} products, FAR {}",
+                fuel.as_str(),
+                crate::state::units::format_number(far)
+            )
+        }
+        (Ok(_), Ok(_)) => "air (thermally perfect)".to_string(),
+        _ => FluidModelKind::ThermallyPerfectGas.as_str().to_string(),
     }
 }
 
@@ -104,7 +123,9 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
         FluidModelKind::ExpandableLiquid => {
             Some((FluidPreset::WaterExpandable, "Water expandable"))
         }
-        FluidModelKind::RealFluid | FluidModelKind::IncompCoolant => None,
+        FluidModelKind::RealFluid
+        | FluidModelKind::IncompCoolant
+        | FluidModelKind::ThermallyPerfectGas => None,
     }
 }
 
@@ -117,6 +138,9 @@ pub const DEFAULT_COOLANT: (&str, f64) = ("MPG", 0.4);
 pub fn spec_for_model(model: FluidModelKind) -> FluidSpec {
     if model == FluidModelKind::IncompCoolant {
         return coolant_spec(DEFAULT_COOLANT.0, Some(DEFAULT_COOLANT.1));
+    }
+    if model == FluidModelKind::ThermallyPerfectGas {
+        return tpg_spec(0.0);
     }
     match model_preset(model) {
         Some((preset, _)) => FluidSpec {
@@ -202,6 +226,21 @@ pub fn preset_params(
             ]
         }
         _ => vec![],
+    }
+}
+
+/// A `thermallyPerfectGas` spec: dry air at `far = 0`, else Jet-A
+/// products at fuel–air ratio `far`.
+pub fn tpg_spec(far: f64) -> FluidSpec {
+    let mut params = indexmap::IndexMap::new();
+    params.insert(
+        FUEL_AIR_RATIO_PARAM.to_string(),
+        FluidParamValue::Number(far),
+    );
+    FluidSpec {
+        model: FluidModelKind::ThermallyPerfectGas,
+        preset: None,
+        params: Some(params),
     }
 }
 

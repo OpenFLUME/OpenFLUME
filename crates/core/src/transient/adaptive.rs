@@ -11,10 +11,13 @@ use super::setup::StatefulComponentSnapshot;
 use crate::js_compat::{js_max, js_min, js_pow};
 use crate::logic_runtime::{LogicEventInfo, LogicRuntime};
 use crate::schema::{
-    AdaptiveSettings, HookEvent, ResolvedNetworkConfig, TransientResult, TransientStats,
+    AdaptiveSettings, HookEvent, ResolvedNetworkConfig, ShaftResult, TransientResult,
+    TransientStats,
 };
+use crate::solver::heat_exchanger::check_exchanger_outlets;
 use crate::solver::step::CancelToken;
 use crate::solver::step::SolveStepResult;
+use crate::solver::turbomachinery::shaft_samples;
 use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
 use crate::solver::{update_conductor_latches, update_fluid_front_states};
 
@@ -99,8 +102,8 @@ impl AdaptiveLimits {
     /// (`s1`) and the two-half-step (`s2`) solutions over every DYNAMIC state
     /// — internal-node P and T (or h for enthalpy-state fluids), solid T, the
     /// mass flow of branches with fluid inertia (an ODE state, not an
-    /// algebraic result), and the components' own integrated state
-    /// (`components1`, `components2`).  Each term is scaled by
+    /// algebraic result), the interface displacements, and the components' own
+    /// integrated state (`components1`, `components2`).  Each term is scaled by
     /// `abs_tol + rel_tol·|y₂|`; an error of 1 is exactly at tolerance.
     fn error_norm(
         &self,
@@ -149,6 +152,14 @@ impl AdaptiveLimits {
             sum_sq += js_pow(diff_m / scale_m, 2.0);
             n_vars += 1;
         }
+        for (k, itf) in ctx.interfaces.iter().enumerate() {
+            // Absolute displacement tolerance: 0.1 % of the stroke.
+            let y2x = s2.iface_x[k];
+            let diff_x = y2x - s1.iface_x[k];
+            let scale_x = 1e-3 * itf.stroke() + rel_tol * y2x.abs();
+            sum_sq += js_pow(diff_x / scale_x, 2.0);
+            n_vars += 1;
+        }
         for k in 0..components2.len() {
             let diff_c = components2[k] - components1[k];
             let scale_c = ABS_TOL_COMPONENT + rel_tol * components2[k].abs();
@@ -167,6 +178,8 @@ impl AdaptiveLimits {
 struct AcceptedStep {
     /// The mid-point state of the two half steps.
     mid: StepState,
+    /// One sample of every shaft at the accepted state.
+    shafts: Vec<ShaftResult>,
     /// Newton iteration count and residual of the second half step.
     iterations: usize,
     residual: f64,
@@ -487,6 +500,9 @@ impl AdaptiveRun {
                     Halved::GiveUp => return Ok(StepLoopExit::FailedAtMinDt),
                 }
             };
+            // The shaft sample of the accepted state, taken at the speeds the
+            // second half step was solved at, before they advance from it.
+            let shafts = shaft_samples(&self.run.ctx, &s2, t + *dt)?;
             advance_stateful_components(&mut self.run.ctx, &s2, *dt / 2.0, t + *dt);
             let components2 = stateful_component_state(&self.run.ctx);
 
@@ -520,6 +536,7 @@ impl AdaptiveRun {
             self.run.state = s2;
             return Ok(StepLoopExit::Accepted(Box::new(AcceptedStep {
                 mid: s_mid,
+                shafts,
                 iterations: res2.iterations,
                 residual: res2.residual,
             })));
@@ -544,6 +561,7 @@ impl AdaptiveRun {
         // The fluid-front commit receives the accepted HALF-step state as well:
         // its two-substep update follows the accepted trajectory
         // (update_fluid_front_states has the rationale).
+        check_exchanger_outlets(&run.ctx, &run.state)?;
         let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
         run.history.record_tt_wf(s);
         let f = update_fluid_front_states(&mut run.ctx, &run.state, Some(dt), Some(&accepted.mid));
@@ -564,6 +582,7 @@ impl AdaptiveRun {
             &run.state,
             Some((&accepted.mid, dt / 2.0)),
         )?;
+        recorder::record_shaft_samples(&run.ctx, &mut run.acc, &accepted.shafts);
         run.history.record_capillary(&run.ctx, t);
         if let Some(c) = run.controllers.as_mut() {
             c.execute_pid(&mut run.ctx, &run.state, dt)?;

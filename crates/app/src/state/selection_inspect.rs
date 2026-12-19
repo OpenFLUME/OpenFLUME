@@ -68,6 +68,7 @@ pub fn channels_for_selection_in(
                     M::Branch(id) => (ChannelEntity::Branch, id.to_string()),
                     M::SolidNode(id) => (ChannelEntity::SolidNode, id.to_string()),
                     M::Conductor(id) => (ChannelEntity::Conductor, id.to_string()),
+                    M::Interface(id) => (ChannelEntity::Interface, id.to_string()),
                 }
             })
             .collect(),
@@ -75,6 +76,8 @@ pub fn channels_for_selection_in(
         Selection::Branch(id) => vec![(ChannelEntity::Branch, id.to_string())],
         Selection::SolidNode(id) => vec![(ChannelEntity::SolidNode, id.to_string())],
         Selection::Conductor(id) => vec![(ChannelEntity::Conductor, id.to_string())],
+        Selection::Interface(id) => vec![(ChannelEntity::Interface, id.to_string())],
+        Selection::Shaft(id) => vec![(ChannelEntity::Shaft, id.clone())],
         _ => inferred_items(config, canvas_selection),
     };
     inventory

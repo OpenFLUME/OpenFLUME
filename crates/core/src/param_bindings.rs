@@ -926,6 +926,20 @@ fn conductor_getters(ctx: &Ctx, c: &Conductor) -> ViewBuilder {
             v.num("area", &field("area", Some(area)));
             v.num("viewFactor", &field("viewFactor", Some(view_factor)));
         }
+        ConductorType::HeatPipe(hp) => {
+            for (name, p) in hp.params() {
+                if let Some(p) = p {
+                    v.num(name, &field(name, Some(p)));
+                }
+            }
+        }
+        ConductorType::Thermoelectric(te) => {
+            for (name, p) in te.params() {
+                if let Some(p) = p {
+                    v.num(name, &field(name, Some(p)));
+                }
+            }
+        }
     }
     v
 }
@@ -1242,6 +1256,37 @@ const RADIATION_PROP_FIELDS: PropTable = &[
     ("area", &["area"]),
     ("viewFactor", &["viewFactor"]),
 ];
+const HEAT_PIPE_PROP_FIELDS: PropTable = &[
+    ("evaporatorLength", &["evaporatorLength"]),
+    ("adiabaticLength", &["adiabaticLength"]),
+    ("condenserLength", &["condenserLength"]),
+    ("outerDiameter", &["outerDiameter"]),
+    ("wallThickness", &["wallThickness"]),
+    ("wallConductivity", &["wallConductivity"]),
+    ("wickThickness", &["wickThickness"]),
+    ("meshNumber", &["meshNumber"]),
+    ("wireDiameter", &["wireDiameter"]),
+    ("particleDiameter", &["particleDiameter"]),
+    ("porosity", &["porosity"]),
+    ("permeability", &["permeability"]),
+    ("poreRadius", &["poreRadius"]),
+    ("wickSolidConductivity", &["wickSolidConductivity"]),
+    ("wickEffectiveConductivity", &["wickEffectiveConductivity"]),
+    ("tiltAngle", &["tiltAngle"]),
+    ("nucleationRadius", &["nucleationRadius"]),
+    ("count", &["count"]),
+];
+const THERMOELECTRIC_PROP_FIELDS: PropTable = &[
+    ("seebeck", &["seebeck"]),
+    ("resistance", &["resistance"]),
+    ("conductance", &["conductance"]),
+    ("imax", &["imax"]),
+    ("vmax", &["vmax"]),
+    ("deltaTmax", &["deltaTmax"]),
+    ("ratedHotTemperature", &["ratedHotTemperature"]),
+    ("current", &["current"]),
+    ("count", &["count"]),
+];
 const CORRELATION_PROPS: PropTable = &[
     ("diameter", &["correlation.diameter"]),
     ("flowArea", &["correlation.flowArea"]),
@@ -1477,6 +1522,8 @@ impl Analyzer<'_> {
                     ConductorType::Conduction { .. } => CONDUCTION_PROP_FIELDS,
                     ConductorType::Convection { .. } => CONVECTION_PROP_FIELDS,
                     ConductorType::Radiation { .. } => RADIATION_PROP_FIELDS,
+                    ConductorType::HeatPipe(_) => HEAT_PIPE_PROP_FIELDS,
+                    ConductorType::Thermoelectric(_) => THERMOELECTRIC_PROP_FIELDS,
                 };
                 let Some(fields) = prop_fields(table, prop) else {
                     return self.fail(format!(

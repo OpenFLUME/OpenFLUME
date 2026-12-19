@@ -254,7 +254,7 @@ pub fn show(
                     ..ListRow::new(label)
                 }
                 .show(ui, item_id, |ui| {
-                    status_icon(ui, status, tip);
+                    status_icon(ui, status, tip.as_deref());
                     if overrides.ids.contains(id) {
                         override_mark(ui);
                     }
@@ -266,7 +266,9 @@ pub fn show(
                 if drag.clicked() {
                     store.jump_to(Selection::of(kind, id));
                 }
-                let drag = drag.on_hover_ui(|ui| hover_card(ui, store, &cfg, kind, id));
+                let drag = drag.on_hover_ui(|ui| {
+                    hover_card(ui, store, &cfg, kind, id, (status, tip.as_deref()))
+                });
                 if let (Some(r), false) = (reorder, filtering) {
                     if drag.drag_started() {
                         ui.data_mut(|d| {
@@ -397,6 +399,61 @@ pub fn show(
                             c.spec.kind(),
                             i,
                             Some(Reorderable::Conductor),
+                        ) {
+                            request = Some(r);
+                        }
+                    }
+                },
+            );
+            let interfaces = cfg.interfaces.as_deref().unwrap_or_default();
+            section(
+                ui,
+                Icon::Link,
+                "Interfaces",
+                interfaces.len(),
+                "Arm a piston, bellows or diaphragm in Parts, then click two fluid nodes.",
+                &mut |ui| {
+                    for (i, itf) in interfaces.iter().enumerate() {
+                        let extra = format!("{} {} {}", itf.kind.as_str(), itf.from, itf.to);
+                        if let Some(r) = row(
+                            ui,
+                            store,
+                            EntityKind::Interface,
+                            itf.id.as_str(),
+                            &label_of(&itf.label, itf.id.as_str()),
+                            &extra,
+                            i,
+                            Some(Reorderable::Interface),
+                        ) {
+                            request = Some(r);
+                        }
+                    }
+                },
+            );
+            let shafts = cfg.shafts.as_deref().unwrap_or_default();
+            section(
+                ui,
+                Icon::Refresh,
+                "Shafts",
+                shafts.len(),
+                "Select pumps, turbines or compressors, then Shaft in Parts.",
+                &mut |ui| {
+                    for (i, s) in shafts.iter().enumerate() {
+                        let extra = s
+                            .members
+                            .iter()
+                            .map(|m| m.branch.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if let Some(r) = row(
+                            ui,
+                            store,
+                            EntityKind::Shaft,
+                            &s.id,
+                            &label_of(&s.label, &s.id),
+                            &extra,
+                            i,
+                            None,
                         ) {
                             request = Some(r);
                         }
@@ -674,6 +731,7 @@ fn hover_card(
     cfg: &openflume_core::schema::NetworkConfig,
     kind: EntityKind,
     id: &str,
+    flag: (RowStatus, Option<&str>),
 ) {
     ui.set_max_width(HOVER_CARD_WIDTH);
     let Some(summary) = summarize_entity(cfg, kind, id, Some(&store.prefs.units)) else {
@@ -703,6 +761,13 @@ fn hover_card(
                 ui.end_row();
             }
         });
+    if let (status, Some(why)) = flag {
+        ui.separator();
+        ui.horizontal_top(|ui| {
+            status_icon(ui, status, None);
+            ui.add(egui::Label::new(theme::text(&font::LABEL, why, color::TEXT_PRIMARY)).wrap());
+        });
+    }
     if let Some(v) = store.active_variant()
         && let Some(spec) = store.variant(v)
         && override_ids(store).ids.contains(id)

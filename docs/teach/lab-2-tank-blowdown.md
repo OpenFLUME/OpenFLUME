@@ -119,7 +119,7 @@ In the status bar, set **Units: …** to **SI**.
 
 1. Open the example:
    **[Tank blowdown](https://openflume.github.io/OpenFLUME/#example=tank-blowdown)**.
-   (Or **Examples** → _Applications_ → **Tank blowdown**.)
+   (Or **Examples** → _Fluid systems_ → **Tank blowdown**.)
 2. Click the **Tank** node and check **Pressure**, **Temperature**, and
    **Volume**. Click the **Orifice** and check its area and discharge
    coefficient. Open the **Setup** tab: under **Solver**, **Mode** is

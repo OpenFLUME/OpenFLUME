@@ -11,7 +11,8 @@ use std::collections::{HashMap, HashSet};
 use super::issue::ValidationIssue;
 use crate::schema::{
     Branch, BranchComponent, ComponentKind, ControllerConfig, ControllerOutputTarget,
-    ControllerSense, NodeKind, OutputLimits, ResolvedNetworkConfig, SolidKind, SolveMode,
+    ControllerSense, NetworkConfig, NodeKind, OutputLimits, ResolvedNetworkConfig, SolidKind,
+    SolveMode,
 };
 use crate::schema::{BranchId, NodeId};
 
@@ -138,6 +139,27 @@ pub fn validate_controllers(
                 }
                 Some(_) => {}
             },
+            ControllerOutputTarget::PumpSpeed { id } => match branch_by_id.get(id.as_str()) {
+                None => errors.push(ValidationIssue::ControllerOutputMissingBranch {
+                    id: cid.to_string(),
+                    target: id.clone(),
+                }),
+                Some(branch) => match &branch.component {
+                    BranchComponent::Pump {
+                        rated_speed: None, ..
+                    } => errors.push(ValidationIssue::ControllerPumpWithoutRatedSpeed {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                    }),
+                    BranchComponent::Pump { .. } => {}
+                    other => errors.push(ValidationIssue::ControllerOutputWrongBranch {
+                        id: cid.to_string(),
+                        target: id.clone(),
+                        expected: ComponentKind::Pump,
+                        got: other.kind(),
+                    }),
+                },
+            },
             ControllerOutputTarget::BoundaryPressure { id }
             | ControllerOutputTarget::BoundaryTemperature { id } => {
                 if !node_ids.contains(id) {
@@ -230,4 +252,45 @@ pub fn validate_controllers(
         }
     }
     errors
+}
+
+/// Advisory controller findings: the model runs, but part of the answer may
+/// not be what the user meant.  Not errors; `validate_network` never returns
+/// them.
+///
+/// A `pumpSpeed` controller can stop its pump unless its `limits.min` is
+/// above 0: the runtime clamps the output at 0 from below and nothing else
+/// bounds it (a register follows arbitrary logic, a PID integrates without
+/// bound).  A stopped pump without `lockedRotorK` and `lockedRotorArea` has
+/// zero rise and no resistance, so it passes flow like an open pipe.  The
+/// rule is deliberately conservative: it does not try to bound the register
+/// or the PID response from the model.
+pub fn controller_warnings(config: &NetworkConfig) -> Vec<ValidationIssue> {
+    let mut out = Vec::new();
+    for c in config.controllers.iter().flatten() {
+        let ControllerOutputTarget::PumpSpeed { id } = c.output() else {
+            continue;
+        };
+        if c.limits().is_some_and(|l| l.min > 0.0) {
+            continue;
+        }
+        let unlocked = config.branches.iter().any(|b| {
+            &b.id == id
+                && matches!(
+                    &b.component,
+                    BranchComponent::Pump {
+                        locked_rotor_k,
+                        locked_rotor_area,
+                        ..
+                    } if locked_rotor_k.is_none() || locked_rotor_area.is_none()
+                )
+        });
+        if unlocked {
+            out.push(ValidationIssue::ControllerPumpCanStopWithoutLockedRotor {
+                id: c.id().to_string(),
+                target: id.clone(),
+            });
+        }
+    }
+    out
 }

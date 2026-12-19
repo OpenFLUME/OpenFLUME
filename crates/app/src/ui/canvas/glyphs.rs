@@ -178,6 +178,182 @@ pub fn draw_branch(
 
 /// Draw a conductor's dashed run along `path` with its kind's mark at the
 /// curve's middle, turned to its tangent.
+/// A moving-boundary interface: a dotted tie between the two chambers with
+/// the boundary across its middle (a bar for a piston or diaphragm, a
+/// zig-zag for a bellows).
+pub fn draw_interface(
+    painter: &Painter,
+    path: EdgePath,
+    kind: &str,
+    zoom: f32,
+    selected: bool,
+    hovered: bool,
+    tint: Option<Color32>,
+) {
+    let color = if selected {
+        theme::SELECT
+    } else if hovered {
+        theme::LINE_FOCUS
+    } else {
+        tint.unwrap_or(theme::EDGE_BRANCH)
+    };
+    painter.extend(Shape::dashed_line(
+        path.pts,
+        theme::stroke(if selected { 2.2 } else { 1.4 }, color),
+        2.0,
+        3.0,
+    ));
+    let (mid, dir) = (path.mid, path.dir);
+    let n = vec2(-dir.y, dir.x);
+    let s = 7.0 * zoom;
+    match kind {
+        "bellows" => {
+            let pts: Vec<Pos2> = (0..=6)
+                .map(|i| {
+                    let t = i as f32 / 6.0 - 0.5;
+                    let side = if i % 2 == 0 { -0.35 } else { 0.35 };
+                    mid + n * (t * s * 2.0) + dir * (side * s)
+                })
+                .collect();
+            painter.add(Shape::line(pts, theme::stroke(1.8, color)));
+        }
+        _ => {
+            let w = if kind == "piston" { 2.6 } else { 1.6 };
+            painter.line_segment([mid - n * s, mid + n * s], theme::stroke(w, color));
+        }
+    }
+}
+
+/// The shaft mark: a rotor seen end-on (a ring round the shaft) with the
+/// axis through it.  `r` is the ring radius (screen px).
+pub fn shaft_mark(painter: &Painter, center: Pos2, r: f32, color: Color32, fill: Color32) {
+    painter.circle_filled(center, r, fill);
+    painter.circle_stroke(center, r, theme::stroke(1.6, color));
+    painter.circle_filled(center, r * 0.32, color);
+    painter.line_segment(
+        [center - vec2(r * 1.45, 0.0), center - vec2(r * 0.55, 0.0)],
+        theme::stroke(1.6, color),
+    );
+    painter.line_segment(
+        [center + vec2(r * 0.55, 0.0), center + vec2(r * 1.45, 0.0)],
+        theme::stroke(1.6, color),
+    );
+}
+
+/// A shaft on the canvas: a dashed spoke from its badge to each member's
+/// symbol and the badge itself.  Selected or hovered, the members are ringed.
+pub fn draw_shaft(
+    painter: &Painter,
+    badge: Pos2,
+    members: &[Pos2],
+    zoom: f32,
+    selected: bool,
+    hovered: bool,
+) {
+    let color = if selected {
+        theme::SELECT
+    } else if hovered {
+        theme::LINE_FOCUS
+    } else {
+        theme::EDGE_SHAFT
+    };
+    let r = (SHAFT_BADGE_RADIUS * zoom).max(5.0);
+    for m in members {
+        let d = *m - badge;
+        let len = d.length();
+        if len > r {
+            let from = badge + d * (r / len);
+            painter.extend(Shape::dashed_line(
+                &[from, *m],
+                theme::stroke(if selected { 2.0 } else { 1.3 }, color),
+                5.0,
+                3.0,
+            ));
+        }
+        if selected || hovered {
+            painter.circle_stroke(*m, 15.0 * zoom.max(0.5), theme::stroke(1.6, color));
+        }
+    }
+    shaft_mark(painter, badge, r, color, theme::BG_0);
+}
+
+/// Radius of a shaft's badge (world px).
+pub const SHAFT_BADGE_RADIUS: f32 = 9.0;
+
+/// The heat-exchanger mark: a circle crossed by a zigzag coil (the branch
+/// symbol in small).  `r` is the circle radius (screen px).
+pub fn hx_mark(painter: &Painter, center: Pos2, r: f32, color: Color32, fill: Color32) {
+    painter.circle_filled(center, r, fill);
+    painter.circle_stroke(center, r, theme::stroke(1.3, color));
+    let pt = |x: f32, y: f32| center + vec2(x * r, y * r);
+    painter.add(Shape::line(
+        vec![
+            pt(-1.0, 0.0),
+            pt(-0.5, 0.0),
+            pt(-0.25, -0.55),
+            pt(0.0, 0.55),
+            pt(0.25, -0.55),
+            pt(0.5, 0.0),
+            pt(1.0, 0.0),
+        ],
+        theme::stroke(1.3, color),
+    ));
+}
+
+/// Where a heat exchanger's other pass carries its badge: above and right of
+/// the pass's symbol (world px from the symbol centre).
+pub const HX_BADGE_OFFSET: Vec2 = vec2(14.0, -14.0);
+/// Radius of that badge (world px).
+pub const HX_BADGE_RADIUS: f32 = 6.0;
+/// The two passes' symbols are this far (world px) from the link's ends.
+pub const HX_SYMBOL_CLEARANCE: f32 = 15.0;
+
+/// A heat exchanger's two passes: a dashed thermal link (the conductor
+/// style) between the exchanger's symbol `a` and the other pass's symbol `b`,
+/// and the exchanger badge on the other pass.  Selected or hovered (either
+/// pass), both symbols are ringed.
+pub fn draw_hx_link(
+    painter: &Painter,
+    a: Pos2,
+    b: Pos2,
+    zoom: f32,
+    selected: bool,
+    hovered: bool,
+    tint: Option<Color32>,
+) {
+    let color = if selected {
+        theme::SELECT
+    } else if hovered {
+        theme::LINE_FOCUS
+    } else {
+        tint.unwrap_or(theme::EDGE_CONDUCTOR)
+    };
+    let clear = HX_SYMBOL_CLEARANCE * zoom.max(0.5);
+    let d = b - a;
+    let len = d.length();
+    if len > 2.0 * clear {
+        let u = d / len;
+        painter.extend(Shape::dashed_line(
+            &[a + u * clear, b - u * clear],
+            theme::stroke(if selected { 2.4 } else { 1.8 }, color),
+            7.0,
+            4.0,
+        ));
+    }
+    if selected || hovered {
+        for p in [a, b] {
+            painter.circle_stroke(p, clear, theme::stroke(1.6, color));
+        }
+    }
+    hx_mark(
+        painter,
+        b + HX_BADGE_OFFSET * zoom,
+        (HX_BADGE_RADIUS * zoom).max(4.0),
+        color,
+        theme::BG_0,
+    );
+}
+
 pub fn draw_conductor(
     painter: &Painter,
     path: EdgePath,
@@ -203,6 +379,8 @@ pub fn draw_conductor(
     let (dash, gap) = match kind {
         "conduction" => (7.0, 4.0),
         "convection" => (3.0, 3.0),
+        "heatPipe" => (12.0, 2.0),
+        "thermoelectric" => (5.0, 2.0),
         _ => (9.0, 3.0),
     };
     painter.extend(Shape::dashed_line(path.pts, stroke, dash, gap));
@@ -210,7 +388,45 @@ pub fn draw_conductor(
     let n = vec2(-dir.y, dir.x);
     let s = 6.0 * zoom;
     match kind {
-        // Convection: a wave, radiation: two arrows' zig-zag, conduction: a bar.
+        // Convection: a wave, radiation: two arrows' zig-zag, conduction: a
+        // bar, heat pipe: a capsule, thermoelectric: a box with an arrow
+        // toward the hot side.
+        "heatPipe" => {
+            let a = mid - dir * s;
+            let b = mid + dir * s;
+            for off in [-0.45, 0.45] {
+                painter.line_segment(
+                    [a + n * (off * s), b + n * (off * s)],
+                    theme::stroke(1.6, color),
+                );
+            }
+            painter.circle_stroke(a, 0.45 * s, theme::stroke(1.6, color));
+            painter.circle_stroke(b, 0.45 * s, theme::stroke(1.6, color));
+        }
+        "thermoelectric" => {
+            let corners = [
+                mid - dir * s - n * s * 0.6,
+                mid + dir * s - n * s * 0.6,
+                mid + dir * s + n * s * 0.6,
+                mid - dir * s + n * s * 0.6,
+            ];
+            painter.add(Shape::closed_line(
+                corners.to_vec(),
+                theme::stroke(1.6, color),
+            ));
+            painter.line_segment(
+                [mid - dir * s * 0.5, mid + dir * s * 0.5],
+                theme::stroke(1.4, color),
+            );
+            painter.line_segment(
+                [mid + dir * s * 0.5, mid + dir * s * 0.1 + n * s * 0.35],
+                theme::stroke(1.4, color),
+            );
+            painter.line_segment(
+                [mid + dir * s * 0.5, mid + dir * s * 0.1 - n * s * 0.35],
+                theme::stroke(1.4, color),
+            );
+        }
         "convection" => {
             let pts: Vec<Pos2> = (0..=8)
                 .map(|i| {
@@ -312,6 +528,43 @@ fn draw_symbol(
                 painter.line_segment([pt(0.35, 0.5), pt(1.0, 0.9)], stroke);
             }
         }
+        "injector" => {
+            for x in [-0.6, -0.1] {
+                painter.line_segment([pt(x, -0.9), pt(x, -0.2)], theme::stroke(w * 1.4, color));
+                painter.line_segment([pt(x, 0.2), pt(x, 0.9)], theme::stroke(w * 1.4, color));
+            }
+            for (x, y) in [(0.4, 0.0), (0.75, -0.35), (0.75, 0.35), (1.0, 0.0)] {
+                painter.circle_filled(pt(x, y), s * 0.1, color);
+            }
+        }
+        "nozzle" => {
+            poly(
+                vec![
+                    pt(-1.0, -0.8),
+                    pt(-0.2, -0.25),
+                    pt(-0.2, 0.25),
+                    pt(-1.0, 0.8),
+                ],
+                fill,
+            );
+            poly(
+                vec![pt(-0.2, -0.25), pt(1.0, -1.0), pt(1.0, 1.0), pt(-0.2, 0.25)],
+                fill,
+            );
+        }
+        // The schematic trapezoids of a cycle diagram: a compressor narrows in
+        // the flow direction, a turbine widens; the stub is the shaft.
+        "compressor" | "turbine" => {
+            let (a, b) = if component == "compressor" {
+                (1.0, 0.45)
+            } else {
+                (0.45, 1.0)
+            };
+            let shape = vec![pt(-0.8, -a), pt(0.8, -b), pt(0.8, b), pt(-0.8, a)];
+            poly(shape.clone(), fill);
+            painter.add(Shape::closed_line(shape, stroke));
+            painter.line_segment([pt(0.0, 0.0), pt(0.0, 1.25)], stroke);
+        }
         "flowSource" => {
             painter.circle_filled(c, s * 1.05, fill);
             painter.circle_stroke(c, s * 1.05, stroke);
@@ -339,6 +592,21 @@ fn draw_symbol(
                 vec![pt(-1.0, -0.9), pt(1.0, -0.4), pt(1.0, 0.4), pt(-1.0, 0.9)],
                 fill,
             );
+        }
+        "heatExchanger" => {
+            // Exchanger symbol: a circle crossed by a zigzag coil.
+            painter.circle_filled(c, s * 1.1, fill);
+            painter.circle_stroke(c, s * 1.1, stroke);
+            let pts: Vec<Pos2> = vec![
+                pt(-1.1, 0.0),
+                pt(-0.55, 0.0),
+                pt(-0.3, -0.6),
+                pt(0.0, 0.6),
+                pt(0.3, -0.6),
+                pt(0.55, 0.0),
+                pt(1.1, 0.0),
+            ];
+            painter.add(Shape::line(pts, stroke));
         }
         _ => {
             // rectChannel, capillaryChannel, userComponent, unknown: a labelled box.

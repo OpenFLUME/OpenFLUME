@@ -74,13 +74,28 @@ Fluid-node `pressure`/`temperature`/`volume`/`heatInput`; solid-node
 `userComponent` `area`; `resistance` `k`/`area`; `rectChannel` `width`/
 `height`/`length`/`roughness`/`elevationChange`; `capillaryChannel` `width`/
 `height`/`length`/`elevationChange`/`contactAngle` (+ `Top`/`Bottom`/`Sides`)/
-`surfaceTension`/`capillaryPressure`/`gasViscosity`/`initialFill`; conductor `area` (all kinds),
-conduction `length`, convection `h`, radiation `emissivity`/`viewFactor`, and
+`surfaceTension`/`capillaryPressure`/`gasViscosity`/`initialFill`; `heatExchanger`
+`ua`/`k`/`area`; `pump` `ratedSpeed`/`speed`/`efficiency`/`lockedRotorK`/`lockedRotorArea`; `injector` `area`/`cd`; `nozzle`
+`throatArea`/`areaRatio`/`dischargeCoefficient`/`thrustEfficiency`; `turbine`
+`speed`/`designMassFlow`/`designInletPressure`/`designInletTemperature`/
+`designPressureRatio`/`nozzleArea`/`dischargeCoefficient`/`efficiency`/
+`meanDiameter`/`designVelocityRatio`; `compressor` `speed`; shaft
+`speed`/`inertia`/`frictionTorque`/`damping`/`motorTorque`; `fuelAir` junction
+`model.fuelFlow`; conductor `area` (all kinds),
+conduction `length`, convection `h`, radiation `emissivity`/`viewFactor`,
+every numeric `heatPipe` field (lengths, diameters, wall and wick properties,
+`tiltAngle`, `nucleationRadius`, `count`), every numeric `thermoelectric`
+field (`seebeck`, `resistance`, `conductance`, the four ratings, `current`,
+`count`), solid-node `phaseChange.meltingTemperature`/`latentHeat`/
+`meltingRange`, and
 numeric convection-correlation fields (`diameter`, `flowArea`, `axialPosition`,
 `inletLiquidReynolds`, `segmentLength`, `frontEnergyFactor`,
 `rewetHysteresisOffsetK`). Geometry derivation runs after coordinate
 formulas resolve. Schedules, controller values, material properties, enum
-keys and runtime expressions cannot be bound.
+keys, turbomachine maps and runtime expressions cannot be bound. Interface fields and node
+`compliance` are plain numbers and cannot be bound either. A bound `volume`
+resolves once, before the solve, so it cannot follow `t`; a node volume that
+varies in time comes from `compliance` and interfaces.
 
 Formulas may reference other bound fields; a dependency cycle is an error. Formula-bound fields cannot be sweep targets directly;
 sweep the referenced literal field instead.

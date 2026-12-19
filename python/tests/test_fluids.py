@@ -51,6 +51,17 @@ def test_incompressible_constants():
     assert liq.spec == {"model": "incompressible", "params": {"rho": 1140.0, "mu": 1.9e-4, "cp": 1700.0}}
 
 
+def test_thermally_perfect_air_matches_cea():
+    # NASA CEA 3.3.2 Mixture(["Air"]) at 1000 K: cp 1141.018494 J/(kg·K),
+    # s(1 bar) 8136.538359 J/(kg·K); h is zero at 298.15 K.
+    air = of.Fluid.thermally_perfect()
+    assert air.cp(1e5, 1000.0) == pytest.approx(1141.018494, rel=1e-7)
+    assert air.entropy(1e5, 1000.0) == pytest.approx(8136.538359, rel=1e-7)
+    assert abs(air.enthalpy(1e5, 298.15)) < 1e-6
+    assert air.spec == {"model": "thermallyPerfectGas", "params": {"fuelAirRatio": 0.0}}
+    assert repr(of.Fluid.thermally_perfect(0.03)) == "Fluid.thermally_perfect(0.03)"
+
+
 def test_unsupported_property():
     with pytest.raises(of.UnsupportedPropertyError):
         of.Fluid.water().entropy(1e5, 300.0)

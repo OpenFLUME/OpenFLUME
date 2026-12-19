@@ -1,20 +1,22 @@
 //! Structural actions: subnetworks, reordering, Duplicate / Repeat / Split.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use openflume_core::repeat::{
     CanvasOffset, CreatedIds, CrossingConductors, IdStrategy, PhysicalOffset, RepeatMembers,
     RepeatOptions, analyze_repeat_unit, repeat_unit, split_pipe_branch,
 };
-use openflume_core::schema::{Group, NetworkConfig, NodeId};
+use openflume_core::schema::{Group, InterfaceId, NetworkConfig, NodeId};
 
 use super::Store;
 use crate::state::canvas_geometry::*;
+use crate::state::hx_ui::{prune_hx_partners, release_shared_partners};
 use crate::state::ids::create_id;
 use crate::state::repeat_selection::{
     RepeatCounts, analyze_repeat_selection, apply_duplicate_copy_labels, format_repeat_counts,
 };
 use crate::state::selection::Selection;
+use crate::state::shaft_ui::prune_shafts;
 
 /// The entity lists the outline can reorder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,7 @@ pub enum Reorderable {
     Branch,
     SolidNode,
     Conductor,
+    Interface,
     Note,
 }
 
@@ -32,6 +35,8 @@ pub struct DuplicateCounts {
     pub nodes: usize,
     pub branches: usize,
     pub conductors: usize,
+    pub interfaces: usize,
+    pub shafts: usize,
 }
 
 fn move_item<T>(list: &mut [T], from: usize, to: usize) {
@@ -40,6 +45,10 @@ fn move_item<T>(list: &mut [T], from: usize, to: usize) {
     } else {
         list[to..=from].rotate_right(1);
     }
+}
+
+fn label_or_id<'a>(label: &'a Option<String>, id: &'a str) -> &'a str {
+    label.as_deref().filter(|l| !l.is_empty()).unwrap_or(id)
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -244,6 +253,7 @@ impl Store {
             Reorderable::Branch => self.config.branches.len(),
             Reorderable::SolidNode => self.config.solid_nodes.as_ref().map_or(0, Vec::len),
             Reorderable::Conductor => self.config.conductors.as_ref().map_or(0, Vec::len),
+            Reorderable::Interface => self.config.interfaces.as_ref().map_or(0, Vec::len),
             Reorderable::Note => self.config.notes.as_ref().map_or(0, Vec::len),
         };
         if from == to || from >= len || to >= len {
@@ -257,6 +267,7 @@ impl Store {
                 .iter_mut()
                 .for_each(|l| move_item(l, from, to)),
             Reorderable::Conductor => c.conductors.iter_mut().for_each(|l| move_item(l, from, to)),
+            Reorderable::Interface => c.interfaces.iter_mut().for_each(|l| move_item(l, from, to)),
             Reorderable::Note => c.notes.iter_mut().for_each(|l| move_item(l, from, to)),
         })
     }
@@ -294,6 +305,92 @@ impl Store {
             target_ids = vec![id.clone()];
         }
 
+        // Single selected interface: a second interface between the same two
+        // chambers.
+        if target_ids.is_empty()
+            && let Selection::Interface(iid) = &self.selection
+        {
+            let src = self
+                .config
+                .interfaces
+                .iter()
+                .flatten()
+                .find(|i| &i.id == iid)?
+                .clone();
+            let taken: HashSet<InterfaceId> = self
+                .config
+                .interfaces
+                .iter()
+                .flatten()
+                .map(|i| i.id.clone())
+                .collect();
+            let new_id: InterfaceId = create_id("i", &taken);
+            let mut copy = src.clone();
+            copy.id = new_id.clone();
+            copy.label = Some(format!(
+                "{} copy",
+                src.label
+                    .as_deref()
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or(src.id.as_str())
+            ));
+            self.edit(|c| c.interfaces.get_or_insert_with(Vec::new).push(copy));
+            self.set_selection(Selection::Interface(new_id));
+            self.notice = "Duplicated 1 interface".into();
+            return Some(DuplicateCounts {
+                interfaces: 1,
+                ..DuplicateCounts::default()
+            });
+        }
+
+        // Single selected shaft: a second shaft driving parallel copies of its
+        // machines (a machine sits on one shaft, so the members are copied
+        // too).
+        if target_ids.is_empty()
+            && let Selection::Shaft(sid) = &self.selection
+        {
+            let src = self
+                .config
+                .shafts
+                .iter()
+                .flatten()
+                .find(|s| &s.id == sid)?
+                .clone();
+            let mut cfg = NetworkConfig::clone(&self.config);
+            let mut taken_branches: HashSet<String> =
+                cfg.branches.iter().map(|b| b.id.to_string()).collect();
+            let mut copy = src.clone();
+            for m in &mut copy.members {
+                let Some(b) = cfg.branches.iter().find(|b| b.id == m.branch).cloned() else {
+                    continue;
+                };
+                let new_id = create_id("b", &taken_branches);
+                taken_branches.insert(new_id.clone());
+                let mut bc = b.clone();
+                bc.id = new_id.as_str().into();
+                bc.label = Some(format!("{} copy", label_or_id(&b.label, b.id.as_str())));
+                cfg.branches.push(bc);
+                m.branch = new_id.into();
+            }
+            let taken: HashSet<String> =
+                cfg.shafts.iter().flatten().map(|s| s.id.clone()).collect();
+            copy.id = create_id("shaft", &taken);
+            copy.label = Some(format!("{} copy", label_or_id(&src.label, &src.id)));
+            let (new_id, branches) = (copy.id.clone(), copy.members.len());
+            cfg.shafts.get_or_insert_with(Vec::new).push(copy);
+            self.commit_edited(cfg, true);
+            self.set_selection(Selection::Shaft(new_id));
+            self.notice = format!(
+                "Duplicated 1 shaft, {}",
+                plural(branches, "branch", "branches")
+            );
+            return Some(DuplicateCounts {
+                branches,
+                shafts: 1,
+                ..DuplicateCounts::default()
+            });
+        }
+
         // Single selected branch: duplicate as a parallel branch (endpoints are
         // explicit by construction, so it is safe).
         if target_ids.is_empty() {
@@ -317,13 +414,16 @@ impl Store {
                     .filter(|l| !l.is_empty())
                     .unwrap_or(src.id.as_str())
             ));
-            self.edit(|c| c.branches.push(copy));
-            self.set_selection(Selection::Branch(new_id.into()));
+            let copies: HashSet<&str> = [new_id.as_str()].into();
+            self.edit(|c| {
+                c.branches.push(copy);
+                release_shared_partners(c, &copies);
+            });
+            self.set_selection(Selection::Branch(new_id.as_str().into()));
             self.notice = "Duplicated 1 branch".into();
             return Some(DuplicateCounts {
-                nodes: 0,
                 branches: 1,
-                conductors: 0,
+                ..DuplicateCounts::default()
             });
         }
 
@@ -358,6 +458,80 @@ impl Store {
             &analysis.induced_conductors,
             &result.created,
         );
+        // Core's repeat copies nodes, branches and conductors; an interface
+        // between two duplicated fluid nodes is copied here.  `created.nodes`
+        // is parallel to `members.nodes`.
+        let node_copy: HashMap<&str, &str> = members
+            .nodes
+            .iter()
+            .map(String::as_str)
+            .zip(result.created.nodes.iter().map(String::as_str))
+            .collect();
+        let mut taken_interfaces: HashSet<InterfaceId> = cfg
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|i| i.id.clone())
+            .collect();
+        let mut interface_count = 0;
+        for itf in before.interfaces.iter().flatten() {
+            let (Some(from), Some(to)) = (
+                node_copy.get(itf.from.as_str()),
+                node_copy.get(itf.to.as_str()),
+            ) else {
+                continue;
+            };
+            let id: InterfaceId = create_id("i", &taken_interfaces);
+            taken_interfaces.insert(id.clone());
+            let mut copy = itf.clone();
+            copy.label = Some(format!(
+                "{} copy",
+                itf.label
+                    .as_deref()
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or(itf.id.as_str())
+            ));
+            copy.id = id;
+            copy.from = (*from).into();
+            copy.to = (*to).into();
+            copy.x = copy.x.map(|x| x + 30.0);
+            copy.y = copy.y.map(|y| y + 30.0);
+            cfg.interfaces.get_or_insert_with(Vec::new).push(copy);
+            interface_count += 1;
+        }
+        // A shaft whose every member was copied drives the copies.
+        let branch_copy: HashMap<&str, &str> = analysis
+            .induced_branches
+            .iter()
+            .map(String::as_str)
+            .zip(result.created.branches.iter().map(String::as_str))
+            .collect();
+        let mut taken_shafts: HashSet<String> =
+            cfg.shafts.iter().flatten().map(|s| s.id.clone()).collect();
+        let mut shaft_count = 0;
+        for shaft in before.shafts.iter().flatten() {
+            if shaft.members.is_empty()
+                || !shaft
+                    .members
+                    .iter()
+                    .all(|m| branch_copy.contains_key(m.branch.as_str()))
+            {
+                continue;
+            }
+            let mut copy = shaft.clone();
+            for m in &mut copy.members {
+                m.branch = branch_copy[m.branch.as_str()].into();
+            }
+            copy.id = create_id("shaft", &taken_shafts);
+            taken_shafts.insert(copy.id.clone());
+            copy.label = Some(format!("{} copy", label_or_id(&shaft.label, &shaft.id)));
+            cfg.shafts.get_or_insert_with(Vec::new).push(copy);
+            shaft_count += 1;
+        }
+        // Core's repeat maps an exchanger's otherBranch to the copy of its
+        // pass; a pass left behind stays with the original.
+        let copies: HashSet<&str> = result.created.branches.iter().map(String::as_str).collect();
+        release_shared_partners(&mut cfg, &copies);
         self.commit_edited(cfg.clone(), true);
         let new_nodes: Vec<NodeId> = result
             .created
@@ -380,12 +554,20 @@ impl Store {
         if conductor_count > 0 {
             parts.push(plural(conductor_count, "conductor", "conductors"));
         }
+        if interface_count > 0 {
+            parts.push(plural(interface_count, "interface", "interfaces"));
+        }
+        if shaft_count > 0 {
+            parts.push(plural(shaft_count, "shaft", "shafts"));
+        }
         self.notice = format!("Duplicated {}", parts.join(", "));
         self.select_created_nodes(&new_nodes);
         Some(DuplicateCounts {
             nodes: new_nodes.len(),
             branches: branch_count,
             conductors: conductor_count,
+            interfaces: interface_count,
+            shafts: shaft_count,
         })
     }
 
@@ -506,6 +688,8 @@ impl Store {
         let mut node_ids: Vec<String> = Vec::new();
         let mut branch_ids: Vec<String> = Vec::new();
         let mut conductor_ids: Vec<String> = Vec::new();
+        let mut interface_ids: Vec<String> = Vec::new();
+        let mut shaft_ids: Vec<String> = Vec::new();
         let mut note_ids: Vec<String> = Vec::new();
         let mut group_ids: Vec<String> = Vec::new();
         match &sel {
@@ -513,6 +697,8 @@ impl Store {
             Selection::Node(id) | Selection::SolidNode(id) => node_ids.push(id.to_string()),
             Selection::Branch(id) => branch_ids.push(id.to_string()),
             Selection::Conductor(id) => conductor_ids.push(id.to_string()),
+            Selection::Interface(id) => interface_ids.push(id.to_string()),
+            Selection::Shaft(id) => shaft_ids.push(id.clone()),
             Selection::Note(id) => note_ids.push(id.clone()),
             Selection::Group(id) => group_ids.push(id.clone()),
             Selection::Multi(items) => {
@@ -522,6 +708,7 @@ impl Store {
                         M::Node(id) | M::SolidNode(id) => node_ids.push(id.to_string()),
                         M::Branch(id) => branch_ids.push(id.to_string()),
                         M::Conductor(id) => conductor_ids.push(id.to_string()),
+                        M::Interface(id) => interface_ids.push(id.to_string()),
                     }
                 }
             }
@@ -534,6 +721,8 @@ impl Store {
         if node_ids.is_empty()
             && branch_ids.is_empty()
             && conductor_ids.is_empty()
+            && interface_ids.is_empty()
+            && shaft_ids.is_empty()
             && note_ids.is_empty()
             && group_ids.is_empty()
         {
@@ -543,6 +732,8 @@ impl Store {
             &node_ids,
             &branch_ids,
             &conductor_ids,
+            &interface_ids,
+            &shaft_ids,
             &note_ids,
             &group_ids,
         );
@@ -557,6 +748,8 @@ impl Store {
         nodes: &[String],
         branches: &[String],
         conductors: &[String],
+        interfaces: &[String],
+        shafts: &[String],
         notes: &[String],
         groups: &[String],
     ) -> bool {
@@ -577,6 +770,21 @@ impl Store {
                         && !nodes.iter().any(|v| *v == k.to)
                 });
             }
+            if let Some(i) = c.interfaces.as_mut() {
+                i.retain(|i| {
+                    !interfaces.iter().any(|v| *v == i.id)
+                        && !nodes.iter().any(|v| *v == i.from)
+                        && !nodes.iter().any(|v| *v == i.to)
+                });
+            }
+            if let Some(s) = c.shafts.as_mut() {
+                s.retain(|s| !shafts.contains(&s.id));
+                if s.is_empty() {
+                    c.shafts = None;
+                }
+            }
+            prune_shafts(c);
+            prune_hx_partners(c);
             if let Some(j) = c.junctions.as_mut() {
                 j.retain(|j| !nodes.iter().any(|v| *v == j.node));
                 if j.is_empty() {

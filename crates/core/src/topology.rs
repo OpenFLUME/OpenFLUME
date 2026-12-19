@@ -2,8 +2,8 @@
 //! "what may connect to what":
 //!
 //!   - fluid branches connect two DIFFERENT fluid nodes;
-//!   - conduction/radiation conductors connect two thermal (solid/ambient)
-//!     nodes;
+//!   - conduction, radiation, heat-pipe and thermoelectric conductors
+//!     connect two thermal (solid/ambient) nodes;
 //!   - convection conductors connect exactly one fluid node and one thermal
 //!     node;
 //!   - self-links are never allowed.
@@ -28,6 +28,9 @@ pub enum ConductorKind {
     Conduction,
     Convection,
     Radiation,
+    #[serde(rename = "heatPipe")]
+    HeatPipe,
+    Thermoelectric,
 }
 
 impl ConductorKind {
@@ -36,6 +39,8 @@ impl ConductorKind {
             ConductorKind::Conduction => "conduction",
             ConductorKind::Convection => "convection",
             ConductorKind::Radiation => "radiation",
+            ConductorKind::HeatPipe => "heatPipe",
+            ConductorKind::Thermoelectric => "thermoelectric",
         }
     }
 }
@@ -47,10 +52,12 @@ impl fmt::Display for ConductorKind {
 }
 
 /// All conductor kinds, in UI display order.
-pub const CONDUCTOR_KINDS: [ConductorKind; 3] = [
+pub const CONDUCTOR_KINDS: [ConductorKind; 5] = [
     ConductorKind::Conduction,
     ConductorKind::Convection,
     ConductorKind::Radiation,
+    ConductorKind::HeatPipe,
+    ConductorKind::Thermoelectric,
 ];
 
 /// The rules take a [`NodeId`] or its text; a branch or conductor id does not
@@ -173,6 +180,23 @@ where
     None
 }
 
+/// `None` when a moving-boundary interface may join `from` and `to`;
+/// otherwise the reason.  An interface separates two fluid volumes, so the
+/// rule is the fluid branch's with its own wording.
+pub fn interface_endpoint_error<Q>(model: &TopologyModel, from: &Q, to: &Q) -> Option<&'static str>
+where
+    NodeId: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
+    if from == to {
+        return Some("An interface requires two different fluid nodes");
+    }
+    if !is_fluid_node(model, from) || !is_fluid_node(model, to) {
+        return Some("Interfaces can connect only fluid nodes");
+    }
+    None
+}
+
 /// `None` when a conductor of `kind` may connect `from` → `to`; otherwise the reason.
 pub fn conductor_endpoint_error<Q>(
     model: &TopologyModel,
@@ -200,10 +224,15 @@ where
         return None;
     }
     if !(from_thermal && to_thermal) {
-        return Some(if kind == ConductorKind::Conduction {
-            "Conduction requires two solid or ambient nodes"
-        } else {
-            "Radiation requires two solid or ambient nodes"
+        return Some(match kind {
+            ConductorKind::Conduction => "Conduction requires two solid or ambient nodes",
+            ConductorKind::HeatPipe => "A heat pipe requires two solid or ambient nodes",
+            ConductorKind::Thermoelectric => {
+                "A thermoelectric module requires two solid or ambient nodes"
+            }
+            ConductorKind::Radiation | ConductorKind::Convection => {
+                "Radiation requires two solid or ambient nodes"
+            }
         });
     }
     None

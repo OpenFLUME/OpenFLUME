@@ -31,7 +31,11 @@
 //! HEOS answered (`SolverDiagnostics::tabular`), and asserts that the
 //! tabular solve converges whenever the HEOS one does.
 //!
-//! HEOS fallbacks are ≤ 0.4 % of the backend updates in every case.  The
+//! HEOS fallbacks are ≤ 0.4 % of the backend updates in every case but
+//! `n2o_self_pressurizing_feed`, whose (P, s) flashes the tables do
+//! not serve, and `messenger_dual_mode_propulsion_mercury_orbit_insertion`,
+//! whose helium states the tables report as invalid cells (reasons at the
+//! cases).  The
 //! `invalidCell` ones of the three subcooled-LN2 builders are all at their
 //! outlet boundary, P = 12519.78 Pa, just above Nitrogen's triple pressure:
 //! the vapour cells of the first column of the saturation strip
@@ -51,7 +55,7 @@ use openflume_core::fluid_assignment::set_real_fluid_backend;
 use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend};
 use serde_json::Value;
 use support::golden::{
-    GoldenCase, compare, load_case, run_case, take_energy_closure, truncate_samples,
+    GoldenCase, compare, load_model, run_case, take_energy_closure, truncate_samples,
 };
 
 /// Per-case expectation.
@@ -63,16 +67,45 @@ struct Expect {
     /// later (reason at the call site).  The rest of the trajectory is
     /// reported, and the tabular solve must still converge.
     prefix: Option<usize>,
+    /// Numbers smaller than this in magnitude count as zero in both
+    /// results: the linear-solve noise on branches that carry no flow
+    /// (reason at the call site).  0 compares every number.
+    noise: f64,
 }
 
 const fn tol(tol: f64) -> Expect {
-    Expect { tol, prefix: None }
+    Expect {
+        tol,
+        prefix: None,
+        noise: 0.0,
+    }
 }
 
 const fn prefix(tol: f64, n: usize) -> Expect {
     Expect {
         tol,
         prefix: Some(n),
+        noise: 0.0,
+    }
+}
+
+const fn noise(tol: f64, noise: f64) -> Expect {
+    Expect {
+        tol,
+        prefix: None,
+        noise,
+    }
+}
+
+/// Zero every number of `v` below `floor` in magnitude.
+fn zero_noise(v: &mut Value, floor: f64) {
+    match v {
+        Value::Number(n) if n.as_f64().is_some_and(|x| x.abs() < floor) => {
+            *v = Value::from(0.0);
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| zero_noise(x, floor)),
+        Value::Object(o) => o.values_mut().for_each(|x| zero_noise(x, floor)),
+        _ => {}
     }
 }
 
@@ -113,7 +146,7 @@ fn solve(case: &GoldenCase, backend: PropertyBackend) -> (Value, f64, TabularBac
 
 fn check(kind: &str, id: &str, e: Expect) {
     assert_eq!(DEFAULT_REAL_FLUID_BACKEND, PropertyBackend::Tabular);
-    let case = load_case(kind, id);
+    let case = load_model(kind, id);
     let (mut heos, heos_ms, heos_diag) = solve(&case, PropertyBackend::Heos);
     let (mut tab, tab_ms, diag) = solve(&case, PropertyBackend::Tabular);
     // The steady energy closure is a residual (W of imbalance at round-off
@@ -130,6 +163,10 @@ fn check(kind: &str, id: &str, e: Expect) {
             )
             .unwrap();
         }
+    }
+    if e.noise > 0.0 {
+        zero_noise(&mut heos, e.noise);
+        zero_noise(&mut tab, e.noise);
     }
     let full = compare(&heos, &tab);
     let rep = match e.prefix {
@@ -214,6 +251,9 @@ const CASES: &[&str] = &[
     "examples/cryogenic-line-cooldown",
     "examples/extension-cryo-tank-vent-control-transient",
     "examples/lh2-tank-no-vent-fill",
+    "examples/ln2-cooled-gas-precooler",
+    "examples/n2o-self-pressurizing-feed",
+    "examples/messenger-dual-mode-propulsion-mercury-orbit-insertion",
     "builders/chilldown2p-default",
     "builders/chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
     "builders/chilldown2p-n3-l60.96-p0.4257e6-dt10-end300",
@@ -306,6 +346,35 @@ case!(
     "examples",
     "lh2-tank-no-vent-fill",
     tol(2e-4)
+);
+// Measured 5.3e-10 (.nodes.gas2.specificHeat); 0 → 0 iterations.
+case!(
+    ln2_cooled_gas_precooler,
+    "examples",
+    "ln2-cooled-gas-precooler",
+    tol(2e-9)
+);
+// Measured 2.7e-11 (.nodes.chamber.specificHeat[0]); Newton 441 → 441.
+// HEOS answers 92 % of the backend updates (`unsupportedInput`): the Dyer
+// injector's homogeneous-equilibrium term is a (P, s) flash, which the
+// tables do not serve, so most of this solve is HEOS in both runs.
+case!(
+    n2o_self_pressurizing_feed,
+    "examples",
+    "n2o-self-pressurizing-feed",
+    tol(1e-10)
+);
+// Measured 1.0e-7 (.branches.FT1LV.dP[3222]); Newton 38530 → 38530.  The
+// twelve 4.4 N thrusters do not fire, and their flow sources carry
+// 1e-27 kg/s of linear-solve noise in both runs, so numbers below 1e-20
+// count as zero.  HEOS answers 93 % of the backend updates: the tables
+// report `invalidCell` for the helium states of this run (1.9–12 MPa,
+// 265–300 K), so most of this solve is HEOS in both runs.
+case!(
+    messenger_dual_mode_propulsion_mercury_orbit_insertion,
+    "examples",
+    "messenger-dual-mode-propulsion-mercury-orbit-insertion",
+    noise(1e-6, 1e-20)
 );
 
 // ── builders ────────────────────────────────────────────────────────────

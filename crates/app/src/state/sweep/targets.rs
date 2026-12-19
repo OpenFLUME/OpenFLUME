@@ -37,7 +37,7 @@ use super::types::{
     NumericSweepDescriptor, OptionSweepDescriptor, SweepBounds, SweepOption, SweepTarget,
     SweepTargetDescriptor, SweepValue,
 };
-use crate::state::component_registry::{component_label, conductor_label};
+use crate::state::component_registry::{component_label, conductor_label, interface_label};
 use crate::state::format::format_sig;
 use crate::state::solid_property_ui::{material_label, spec_summary_short};
 use crate::state::units::{QuantityKind as Q, QuantityKind, units};
@@ -144,6 +144,13 @@ const CAV_VENTURI: &Table = &[
     ("cd", DIMLESS.positive()),
     ("recoveryFactor", DIMLESS),
 ];
+const INJECTOR: &Table = &[("area", AREA.positive()), ("cd", DIMLESS.positive())];
+const NOZZLE: &Table = &[
+    ("throatArea", AREA.positive()),
+    ("areaRatio", DIMLESS.positive()),
+    ("dischargeCoefficient", DIMLESS.positive()),
+    ("thrustEfficiency", DIMLESS.positive()),
+];
 const RESISTANCE: &Table = &[("k", DIMLESS.nonneg()), ("area", AREA.positive())];
 const VALVE: &Table = &[
     ("area", AREA.positive()),
@@ -170,8 +177,28 @@ const RELIEF_VALVE: &Table = &[
     ("area", AREA.positive()),
     ("cd", DIMLESS.positive()),
 ];
-/// A pump curve is tabular: nothing scalar to sweep.
-const PUMP: &Table = &[];
+/// The curve is tabular; the speeds are scalar.
+const PUMP: &Table = &[
+    ("ratedSpeed", DIMLESS.raw("rpm").positive()),
+    ("speed", DIMLESS.raw("rpm").nonneg()),
+    ("efficiency", DIMLESS.positive()),
+    ("lockedRotorK", DIMLESS.positive()),
+    ("lockedRotorArea", AREA.positive()),
+];
+const TURBINE: &Table = &[
+    ("speed", DIMLESS.raw("rpm").nonneg()),
+    ("designMassFlow", fs(Q::MassFlow).positive()),
+    ("designInletPressure", fs(Q::Pressure).positive()),
+    ("designInletTemperature", fs(Q::Temperature).positive()),
+    ("designPressureRatio", DIMLESS.positive()),
+    ("nozzleArea", AREA.positive()),
+    ("dischargeCoefficient", DIMLESS.positive()),
+    ("efficiency", DIMLESS.positive()),
+    ("meanDiameter", LEN.positive()),
+    ("designVelocityRatio", DIMLESS.positive()),
+];
+/// The map is tabular; the speed is scalar.
+const COMPRESSOR: &Table = &[("speed", DIMLESS.raw("rpm").nonneg())];
 const BEND: &Table = &[
     ("diameter", LEN.positive()),
     // The schema stores bend angle in degrees (0 < angle ≤ 180); the unit system
@@ -228,6 +255,12 @@ const CAPILLARY_CHANNEL: &Table = &[
     ("initialFill", DIMLESS.range(0.0, 1.0)),
 ];
 
+const HEAT_EXCHANGER: &Table = &[
+    ("ua", DIMLESS.raw("W/K").nonneg()),
+    ("k", DIMLESS.nonneg()),
+    ("area", AREA.positive()),
+];
+
 /// Sweepable scalar fields per branch component type.  `None` is an unknown
 /// type (a registry test keeps this in step with `BRANCH_COMPONENTS`).
 fn component_fields(type_name: &str) -> Option<&'static Table> {
@@ -235,6 +268,10 @@ fn component_fields(type_name: &str) -> Option<&'static Table> {
         "pipe" => PIPE,
         "orifice" => ORIFICE,
         "cavitatingVenturi" => CAV_VENTURI,
+        "injector" => INJECTOR,
+        "nozzle" => NOZZLE,
+        "turbine" => TURBINE,
+        "compressor" => COMPRESSOR,
         "resistance" => RESISTANCE,
         "valve" => VALVE,
         "checkValve" => CHECK_VALVE,
@@ -251,6 +288,7 @@ fn component_fields(type_name: &str) -> Option<&'static Table> {
         "userComponent" => USER_COMPONENT,
         "rectChannel" => RECT_CHANNEL,
         "capillaryChannel" => CAPILLARY_CHANNEL,
+        "heatExchanger" => HEAT_EXCHANGER,
         _ => return None,
     })
 }
@@ -270,6 +308,18 @@ const RADIATION: &Table = &[
     ("viewFactor", DIMLESS.range(0.0, 1.0)),
 ];
 
+const HEAT_PIPE: &Table = &[
+    ("evaporatorLength", LEN.positive()),
+    ("adiabaticLength", LEN.nonneg()),
+    ("condenserLength", LEN.positive()),
+    ("outerDiameter", LEN.positive()),
+    ("wallThickness", LEN.positive()),
+    ("wickThickness", LEN.positive()),
+    ("tiltAngle", DIMLESS.range(-90.0, 90.0)),
+    ("count", DIMLESS.positive()),
+];
+const THERMOELECTRIC: &Table = &[("current", DIMLESS), ("count", DIMLESS.positive())];
+
 /// Sweepable direct scalar fields per conductor kind (the convection
 /// `correlation` sub-fields are [`CORRELATION_FIELDS`]).
 fn conductor_fields(kind: &str) -> Option<&'static Table> {
@@ -277,9 +327,38 @@ fn conductor_fields(kind: &str) -> Option<&'static Table> {
         "conduction" => CONDUCTION,
         "convection" => CONVECTION,
         "radiation" => RADIATION,
+        "heatPipe" => HEAT_PIPE,
+        "thermoelectric" => THERMOELECTRIC,
         _ => return None,
     })
 }
+
+/// Sweepable interface fields (plain numbers; only those present on the
+/// interface are enumerated, so a field its type rejects never is).  The
+/// stops are left out: a sweep moves one value, and a stop swept past the
+/// other or past `initialPosition` only produces invalid variants.
+const INTERFACE_FIELDS: &Table = &[
+    ("area", AREA.positive()),
+    ("mass", DIMLESS.raw("kg").nonneg()),
+    ("springRate", DIMLESS.raw("N/m").nonneg()),
+    ("preload", DIMLESS.raw("N")),
+    ("pressureDifference", fs(Q::Pressure)),
+    ("damping", DIMLESS.raw("N·s/m").nonneg()),
+    ("frictionForce", DIMLESS.raw("N").nonneg()),
+    ("frictionVelocity", fs(Q::Velocity).positive()),
+    ("initialPosition", LEN),
+    ("initialVelocity", fs(Q::Velocity)),
+];
+
+/// Sweepable shaft fields (formula-capable; a formula-bound one is reported,
+/// not swept).  Gear ratios live on the members and are not swept here.
+const SHAFT_FIELDS: &Table = &[
+    ("speed", DIMLESS.raw("rpm").nonneg()),
+    ("inertia", DIMLESS.raw("kg·m²").positive()),
+    ("frictionTorque", DIMLESS.raw("N·m").nonneg()),
+    ("damping", DIMLESS.raw("N·m·s/rad").nonneg()),
+    ("motorTorque", DIMLESS.raw("N·m")),
+];
 
 /// Numeric sub-fields of a convection `correlation` block (target field path
 /// `correlation.<name>`).  `model` (enum) and `fluidFront` (boolean) are option
@@ -402,6 +481,17 @@ fn branch_name(branch: &Value) -> String {
         .and_then(|c| str_of(c, "type"))
         .unwrap_or("");
     format!("{} {}", component_label(ty), element_name(branch))
+}
+
+fn interface_name(itf: &Value) -> String {
+    let kind = str_of(itf, "type")
+        .and_then(openflume_core::schema::InterfaceKind::from_name)
+        .map_or("Interface", interface_label);
+    format!("{kind} {}", element_name(itf))
+}
+
+fn shaft_name(shaft: &Value) -> String {
+    format!("Shaft {}", element_name(shaft))
 }
 
 fn conductor_name(conductor: &Value) -> String {
@@ -914,8 +1004,8 @@ fn config_json(config: &NetworkConfig) -> Value {
 
 /// All currently sweepable targets of a config (numeric fields holding a finite
 /// scalar, plus the categorical axes of each element), in a stable order:
-/// settings, fluid nodes, solid nodes, branches, conductors, each in config
-/// order and each element's numeric fields before its option axes.
+/// settings, fluid nodes, solid nodes, branches, conductors, interfaces, each
+/// in config order and each element's numeric fields before its option axes.
 pub fn list_sweep_targets(config: &NetworkConfig) -> Vec<SweepTargetDescriptor> {
     list_sweep_targets_json(&config_json(config))
 }
@@ -1037,6 +1127,36 @@ fn list_sweep_targets_json(root: &Value) -> Vec<SweepTargetDescriptor> {
                 &name,
                 &axis,
             )));
+        }
+    }
+
+    for itf in list(root, "interfaces") {
+        let id = str_of(itf, "id").unwrap_or("");
+        let name = interface_name(itf);
+        for (field, spec) in INTERFACE_FIELDS {
+            if let Some(v) = finite(itf.get(field)) {
+                out.push(num(descriptor(
+                    SweepTarget::interface(id, field),
+                    format!("{name} · {field}"),
+                    spec,
+                    v,
+                )));
+            }
+        }
+    }
+
+    for shaft in list(root, "shafts") {
+        let id = str_of(shaft, "id").unwrap_or("");
+        let name = shaft_name(shaft);
+        for (field, spec) in SHAFT_FIELDS {
+            if let Some(v) = finite(shaft.get(field)) {
+                out.push(num(descriptor(
+                    SweepTarget::shaft(id, field),
+                    format!("{name} · {field}"),
+                    spec,
+                    v,
+                )));
+            }
         }
     }
     out
@@ -1191,6 +1311,61 @@ fn resolve_json(root: &Value, target: &SweepTarget) -> Result<SweepTargetDescrip
                 v,
             ))
         }
+        SweepTarget::Interface { id, field } => {
+            let Some(itf) = find(root, "interfaces", id) else {
+                return Err(format!("Unknown interface: {id}"));
+            };
+            let Some(spec) = lookup(INTERFACE_FIELDS, field) else {
+                let valid: Vec<&str> = INTERFACE_FIELDS.iter().map(|(k, _)| *k).collect();
+                return Err(format!(
+                    "Interface {id} has no sweepable field {} (sweepable: {})",
+                    js(field),
+                    valid.join(", ")
+                ));
+            };
+            let Some(v) = finite(itf.get(field)) else {
+                return Err(format!(
+                    "Interface {id} field {field} is not set to a finite number"
+                ));
+            };
+            num(descriptor(
+                target.clone(),
+                format!("{} · {field}", interface_name(itf)),
+                &spec,
+                v,
+            ))
+        }
+        SweepTarget::Shaft { id, field } => {
+            let Some(shaft) = find(root, "shafts", id) else {
+                return Err(format!("Unknown shaft: {id}"));
+            };
+            let Some(spec) = lookup(SHAFT_FIELDS, field) else {
+                let valid: Vec<&str> = SHAFT_FIELDS.iter().map(|(k, _)| *k).collect();
+                return Err(format!(
+                    "Shaft {id} has no sweepable field {} (sweepable: {})",
+                    js(field),
+                    valid.join(", ")
+                ));
+            };
+            let value = shaft.get(field);
+            if let Some(expr) = expr_of(value) {
+                return Err(formula_bound_error(
+                    &format!("Shaft {id} field {field}"),
+                    expr,
+                ));
+            }
+            let Some(v) = finite(value) else {
+                return Err(format!(
+                    "Shaft {id} field {field} is not set to a finite number"
+                ));
+            };
+            num(descriptor(
+                target.clone(),
+                format!("{} · {field}", shaft_name(shaft)),
+                &spec,
+                v,
+            ))
+        }
     }
 }
 
@@ -1282,6 +1457,10 @@ pub fn apply_sweep_value(
                 entity_mut(&mut next, "conductors", id, Some("type"), field)
             }
         }
+        SweepTarget::Interface { id, field } => {
+            entity_mut(&mut next, "interfaces", id, None, field)
+        }
+        SweepTarget::Shaft { id, field } => entity_mut(&mut next, "shafts", id, None, field),
     };
     match slot {
         Some(s) => *s = json_number,

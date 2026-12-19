@@ -9,6 +9,7 @@ use indexmap::IndexMap;
 
 use crate::logic_runtime::{LogicEventInfo, LogicRuntime};
 use crate::schema::{HookEvent, ResolvedNetworkConfig, TransientResult};
+use crate::solver::heat_exchanger::check_exchanger_outlets;
 use crate::solver::step::{CancelToken, SolveStepResult};
 use crate::solver::types::{SolverError, SolverResult};
 use crate::solver::{update_conductor_latches, update_fluid_front_states};
@@ -211,6 +212,7 @@ impl FixedRun {
         }
         // Stateful extensions advance only from a genuinely converged step.
         if res.converged() {
+            check_exchanger_outlets(&run.ctx, &run.state)?;
             let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
             run.history.record_tt_wf(s);
             let f = update_fluid_front_states(&mut run.ctx, &run.state, Some(dt), None);
@@ -226,6 +228,10 @@ impl FixedRun {
             &run.state,
             Some((&prev, dt)),
         )?;
+        // The shaft sample belongs to the state just solved: its speed is the
+        // one the step was solved at and its torques come from that state.
+        // The speed advance below takes effect on the next step.
+        recorder::record_shaft_step(&run.ctx, &mut run.acc, t, &run.state)?;
 
         if res.converged() {
             // Branch-owned dynamics advance from the ACCEPTED state; PIDs run

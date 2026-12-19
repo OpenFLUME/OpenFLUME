@@ -1,7 +1,7 @@
 //! Integration tests of the `openflume` binary over the shipped examples.
 
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, Read, Write};
+use std::net::TcpStream;
 
 use std::process::{Command as StdCommand, Stdio};
 use std::time::Duration;
@@ -67,16 +67,17 @@ fn slugs() -> Vec<String> {
 const SLOW: &[&str] = &[
     "cryogenic-line-cooldown",
     "lox-rp-1-thruster-transient-startup",
+    "messenger-dual-mode-propulsion-mercury-orbit-insertion",
 ];
 
 #[test]
 fn examples_list_names_every_example() {
     let out = run(&["examples", "list"]);
     assert_eq!(out.code, 0);
-    assert_eq!(out.stdout.lines().count(), 15);
+    assert_eq!(out.stdout.lines().count(), 28);
     assert!(out.stdout.contains("tank-blowdown"));
     assert!(out.stdout.contains("Tank blowdown"));
-    assert_eq!(slugs().len(), 15);
+    assert_eq!(slugs().len(), 28);
 }
 
 #[test]
@@ -108,7 +109,7 @@ fn every_fast_example_solves_and_converges() {
 }
 
 #[test]
-#[ignore = "slow: seconds-long transients (cryogenic-line-cooldown, lox-rp-1-thruster-transient-startup)"]
+#[ignore = "slow: seconds-long transients (cryogenic-line-cooldown, lox-rp-1-thruster-transient-startup, messenger-dual-mode-propulsion-mercury-orbit-insertion)"]
 fn slow_examples_solve_and_converge() {
     for slug in SLOW {
         let v = solve_json(&[&format!("example:{slug}")]);
@@ -194,6 +195,27 @@ fn examples_write_never_overwrites_without_force() {
     assert_eq!(v["converged"], true);
 }
 
+#[test]
+fn the_steady_summary_counts_the_newton_iterations_of_the_shaft_speed_search() {
+    let out = run(&["solve", "example:single-spool-gas-turbine-nasa-t-mats-maps"]);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    let line = out
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("steady: converged after"))
+        .unwrap_or_else(|| panic!("{}", out.stdout));
+    let v = solve_json(&["example:single-spool-gas-turbine-nasa-t-mats-maps"]);
+    let newton = v["newtonIterations"].as_u64().unwrap();
+    let solves = v["shafts"]["spool"]["iterations"].as_u64().unwrap();
+    assert!(newton > solves, "{line}");
+    assert!(
+        line.contains(&format!(
+            "after {newton} Newton iterations ({solves} shaft speed solves)"
+        )),
+        "{line}"
+    );
+}
+
 // ── validate ───────────────────────────────────────────────────────────────
 
 #[test]
@@ -234,13 +256,31 @@ fn solve_refuses_an_invalid_model_with_exit_2() {
 }
 
 /// A real fluid without a viscosity model runs on the μ = 0 fallback; the
-/// model is valid, but `validate` and `solve` say so.
+/// model is valid, but `validate` and `solve` say so when an element reads μ.
 #[test]
 fn a_fluid_without_a_viscosity_model_is_valid_with_a_warning() {
-    let model = concat!(
+    let venturi = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../core/tests/golden/builders/nitrous-oxide-cavitating-venturi-steady.fn"
     );
+    // The venturi law does not read μ: no warning.
+    let quiet_venturi = run(&["validate", venturi]);
+    assert_eq!(quiet_venturi.code, 0, "stderr: {}", quiet_venturi.stderr);
+    assert!(
+        !quiet_venturi.stderr.contains("no viscosity model"),
+        "stderr: {}",
+        quiet_venturi.stderr
+    );
+    // A Colebrook pipe in its place reads μ.
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("n2o-pipe.fn");
+    let text = std::fs::read_to_string(venturi).unwrap().replace(
+        r#"cavitatingVenturi data: {"label":"Cavitating venturi","throatArea":0.0000049087,"cd":0.84,"recoveryFactor":0.55}"#,
+        r#"pipe data: {"label":"Line","length":1,"diameter":0.002,"roughness":0.0000015}"#,
+    );
+    assert!(text.contains("pipe data"));
+    std::fs::write(&path, text).unwrap();
+    let model = path.to_str().unwrap();
     let out = run(&["validate", model]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     assert!(
@@ -980,12 +1020,26 @@ fn sweep_input_errors_exit_2() {
 
 // ── serve ──────────────────────────────────────────────────────────────────
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// The port a `serve --port 0` child bound, read from its first stdout line
+/// (`[serve] OpenFLUME app:  http://HOST:PORT/`); `None` if it exits first.
+/// A reader thread drains the rest of stdout so the child never blocks on a
+/// full pipe.
+fn bound_port(child: &mut std::process::Child) -> Option<u16> {
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut tx = Some(tx);
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if let Some(url) = line.strip_prefix("[serve] OpenFLUME app:") {
+                let port = url.trim().trim_end_matches('/').rsplit(':').next();
+                if let (Some(tx), Some(port)) = (tx.take(), port) {
+                    let _ = tx.send(port.parse::<u16>().ok());
+                }
+            }
+        }
+    });
+    rx.recv_timeout(Duration::from_secs(60)).ok().flatten()
 }
 
 fn http_get(port: u16, path: &str) -> String {
@@ -1010,11 +1064,9 @@ fn serve_starts_serves_and_stops() {
     let lib = tmp.path().join("lib");
     std::fs::create_dir_all(&lib).unwrap();
     std::fs::write(lib.join("p.component.rhai"), "// p\n").unwrap();
-    let port = free_port();
-
     let bin = assert_cmd::cargo::cargo_bin!("openflume");
     let mut child = StdCommand::new(bin)
-        .args(["serve", "--port", &port.to_string(), "--dir"])
+        .args(["serve", "--port", "0", "--dir"])
         .arg(&dist)
         .arg("--library")
         .arg(&lib)
@@ -1022,15 +1074,10 @@ fn serve_starts_serves_and_stops() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Wait for the listener.
-    let mut up = false;
-    for _ in 0..100 {
-        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            up = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    // The listener is bound before the address line is printed.
+    let port = bound_port(&mut child);
+    let up = port.is_some();
+    let port = port.unwrap_or(0);
     let page = http_get(port, "/");
     let list = http_get(port, "/api/library");
     child.kill().unwrap();
@@ -1041,12 +1088,11 @@ fn serve_starts_serves_and_stops() {
     assert!(list.contains("p.component.rhai"), "{list}");
 }
 
-/// Spawn `openflume serve` on a free port; `None` if it never listened.
+/// Spawn `openflume serve --port 0`; the flag is false if it never listened.
 fn spawn_serve(dir: &std::path::Path, envs: &[(&str, &str)]) -> (std::process::Child, u16, bool) {
-    let port = free_port();
     let bin = assert_cmd::cargo::cargo_bin!("openflume");
     let mut cmd = StdCommand::new(bin);
-    cmd.args(["serve", "--port", &port.to_string()])
+    cmd.args(["serve", "--port", "0"])
         .current_dir(dir)
         .env_remove("OPENFLUME_HOST")
         .env_remove("DIST_DIR")
@@ -1057,18 +1103,8 @@ fn spawn_serve(dir: &std::path::Path, envs: &[(&str, &str)]) -> (std::process::C
         cmd.env(k, v);
     }
     let mut child = cmd.spawn().unwrap();
-    let mut up = false;
-    for _ in 0..100 {
-        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            up = true;
-            break;
-        }
-        if let Ok(Some(_)) = child.try_wait() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    (child, port, up)
+    let port = bound_port(&mut child);
+    (child, port.unwrap_or(0), port.is_some())
 }
 
 #[test]
@@ -1151,7 +1187,7 @@ fn serve_without_a_build_warns_with_an_existing_doc() {
 
 #[test]
 fn serve_rejects_invalid_ports() {
-    for port in ["0", "abc", "70000"] {
+    for port in ["abc", "-1", "70000"] {
         let out = run(&["serve", "--port", port]);
         assert_eq!(out.code, 2, "port {port}");
     }

@@ -1,8 +1,10 @@
 # Combustion: reacting junctions
 
 A reacting junction (`junctions` in the network config) is a combustion
-chamber solved inside the core Newton system, with chamber properties from
-NASA CEA tables.
+chamber solved inside the core Newton system. A `ceaTable` junction takes its
+chamber properties from NASA CEA tables. A `fuelAir` junction is a gas-turbine
+burner on the thermally perfect gas; see
+[Fuel–air burners](#fuelair-burners).
 
 Two shipped examples use it. **LOX/RP-1 thruster (combustor)**
 (`examples/lox-rp-1-thruster-combustor.fn`) is the steady case.
@@ -182,10 +184,55 @@ Two settings matter when you run the closure in a transient:
   certified separately through `maxDeltaT < fluidTol`, so a tighter Newton
   bar does not change it. The transient example uses `1e-7`.
 
+## Fuel–air burners
+
+A `fuelAir` junction burns a fuel flow `fuelFlow` (kg/s, formula-bindable)
+of lower heating value `lowerHeatingValue` (J/kg) at efficiency `efficiency`
+in the air reaching its node. Inlets have the role `air` and carry a
+`thermallyPerfectGas` fluid, dry air or lean products; the node and
+`productFluid` are a named `thermallyPerfectGas` entry. The single shipped
+fuel is Jet-A (C₁₂H₂₃). The example is **Single-spool gas turbine (NASA
+T-MATS maps)**; the tests are in `crates/core/tests/thermally_perfect_gas.rs`.
+
+The fuel is a source at the node; nothing replaces the node's equations:
+
+- mass: $\sum \dot m_\text{in} - \sum \dot m_\text{out} + \dot m_f = 0$;
+- energy: $\sum \dot m_\text{in} h_\text{in} - \sum \dot m_\text{out} h + \dot m_f(\eta\,\text{LHV} + h_f) + Q = 0$.
+
+Every $h$ is the sensible enthalpy of the thermally perfect gas, zero at
+298.15 K for any composition, so the fuel's chemical energy enters as its
+heating value and the products' enthalpy needs no formation term. The two
+rows are the ordinary ones with one added constant each, so mass and energy
+close to rounding, the Jacobian stays analytic, and the burner adds no
+equation and no unknown. The product composition is the property lag: between
+outer iterations the product fluid's `fuelAirRatio` is set from the solved
+flows,
+
+$$f = \frac{\sum_i \dot m_i f_i/(1 + f_i) + \dot m_f}{\sum_i \dot m_i/(1 + f_i)},$$
+
+where $f_i$ is the ratio of each inlet's own fluid (0 for air), and a solve
+certifies only once $f$ moves by less than $10^{-6}$ relative. Because the
+energy unknown is $h$, a change of composition at fixed $h$ moves $T$ and
+nothing else. A rich request is held at stoichiometric (0.068169 for Jet-A)
+and reported as `clampedOf`.
+
+Why not the `ceaTable` closure: that closure sets the chamber to an
+adiabatic flame temperature from a table indexed by O/F and pressure, which
+assumes standard-state reactants. A burner's product state depends mostly on
+the compressor delivery enthalpy, which the energy row already carries; a
+source term uses it directly and keeps the energy balance exact.
+
+The junction summary reports the `air` and `fuel` flows, `mdotTotal`
+(products), `fuelAirRatio`, and in `gas` the products' properties at the
+solved temperature (`T0` is that temperature, `cstar` the constant-γ value).
+A burner needs neither `kineticEnergy` nor a `volume` in steady mode. The
+products are complete combustion: no dissociation, no CO, no unburnt fuel
+below `efficiency` 1 (the unreleased heat is simply not added).
+
 ## Limitations
 
-- `kineticEnergy` is required, steady or transient, because the closure
-  lives in the coupled-enthalpy system. Validation rejects species transport,
+- A `ceaTable` junction needs `kineticEnergy`, steady or transient, because
+  the closure lives in the coupled-enthalpy system. Validation rejects species transport,
   which that system does not support.
 - Frozen composition downstream. The product is one constant-parameter ideal
   gas evaluated at chamber conditions, with no shifting equilibrium through
@@ -195,8 +242,8 @@ Two settings matter when you run the closure in a transient:
   for air-breathing burners, whose product state depends strongly on the air
   inlet enthalpy. The `CombustionModel` interface has the slot; the tables
   would need one more dimension.
-- The product fluid must be a named `idealGas` entry, because the property
-  lag swaps its parameters.
+- The product fluid of a `ceaTable` junction must be a named `idealGas`
+  entry, because the property lag swaps its parameters.
 
 ## Transonic discretization
 

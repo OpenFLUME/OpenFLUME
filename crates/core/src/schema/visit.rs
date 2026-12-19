@@ -8,6 +8,7 @@
 
 use super::NetworkConfig;
 use super::branches::BranchComponent;
+use super::junctions::JunctionModelConfig;
 use super::nodes::PhysicalPosition;
 use super::param::{Param, ParamSlot};
 use super::solids::{ConductionK, ConductorType};
@@ -64,10 +65,41 @@ impl NetworkConfig {
             opt(f, &format!("{p}.mass"), &mut s.mass);
             opt(f, &format!("{p}.heatInput"), &mut s.heat_input);
             position(f, &p, &mut s.position);
+            if let Some(pc) = &mut s.phase_change {
+                let q = format!("{p}.phaseChange");
+                f(
+                    &format!("{q}.meltingTemperature"),
+                    ParamSlot::Param(&mut pc.melting_temperature),
+                );
+                f(
+                    &format!("{q}.latentHeat"),
+                    ParamSlot::Param(&mut pc.latent_heat),
+                );
+                f(
+                    &format!("{q}.meltingRange"),
+                    ParamSlot::Param(&mut pc.melting_range),
+                );
+            }
         }
         for b in &mut self.branches {
             let p = format!("branch '{}'", b.id);
             visit_component(f, &p, &mut b.component);
+        }
+        for s in self.shafts.iter_mut().flatten() {
+            let p = format!("shaft '{}'", s.id);
+            f(&format!("{p}.speed"), ParamSlot::Param(&mut s.speed));
+            opt(f, &format!("{p}.inertia"), &mut s.inertia);
+            opt(f, &format!("{p}.frictionTorque"), &mut s.friction_torque);
+            opt(f, &format!("{p}.damping"), &mut s.damping);
+            opt(f, &format!("{p}.motorTorque"), &mut s.motor_torque);
+        }
+        for j in self.junctions.iter_mut().flatten() {
+            if let JunctionModelConfig::FuelAir { fuel_flow, .. } = &mut j.model {
+                f(
+                    &format!("junction '{}'.model.fuelFlow", j.id),
+                    ParamSlot::Param(fuel_flow),
+                );
+            }
         }
         for c in self.conductors.iter_mut().flatten() {
             let p = format!("conductor '{}'", c.id);
@@ -117,6 +149,16 @@ impl NetworkConfig {
                     f(&format!("{p}.emissivity"), ParamSlot::Param(emissivity));
                     f(&format!("{p}.area"), ParamSlot::Param(area));
                     f(&format!("{p}.viewFactor"), ParamSlot::Param(view_factor));
+                }
+                ConductorType::HeatPipe(hp) => {
+                    hp.for_each_param_mut(&mut |name, param| {
+                        f(&format!("{p}.{name}"), ParamSlot::Param(param));
+                    });
+                }
+                ConductorType::Thermoelectric(te) => {
+                    te.for_each_param_mut(&mut |name, param| {
+                        f(&format!("{p}.{name}"), ParamSlot::Param(param));
+                    });
                 }
             }
         }
@@ -203,7 +245,46 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             req!("area", area);
             req!("cd", cd);
         }
-        BranchComponent::Pump { .. } | BranchComponent::DpTable { .. } => {}
+        BranchComponent::Pump {
+            rated_speed,
+            speed,
+            efficiency,
+            locked_rotor_k,
+            locked_rotor_area,
+            ..
+        } => {
+            optional!("ratedSpeed", rated_speed);
+            optional!("speed", speed);
+            optional!("efficiency", efficiency);
+            optional!("lockedRotorK", locked_rotor_k);
+            optional!("lockedRotorArea", locked_rotor_area);
+        }
+        BranchComponent::Turbine {
+            speed,
+            design_mass_flow,
+            design_inlet_pressure,
+            design_inlet_temperature,
+            design_pressure_ratio,
+            nozzle_area,
+            discharge_coefficient,
+            efficiency,
+            mean_diameter,
+            design_velocity_ratio,
+            ..
+        } => {
+            req!("speed", speed);
+            optional!("designMassFlow", design_mass_flow);
+            optional!("designInletPressure", design_inlet_pressure);
+            optional!("designInletTemperature", design_inlet_temperature);
+            optional!("designPressureRatio", design_pressure_ratio);
+            optional!("nozzleArea", nozzle_area);
+            optional!("dischargeCoefficient", discharge_coefficient);
+            optional!("efficiency", efficiency);
+            optional!("meanDiameter", mean_diameter);
+            optional!("designVelocityRatio", design_velocity_ratio);
+        }
+        BranchComponent::Compressor { speed, .. } => req!("speed", speed),
+        BranchComponent::DpTable { .. } => {}
         BranchComponent::Bend {
             diameter,
             r_over_d,
@@ -286,6 +367,26 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             optional!("capillaryPressure", capillary_pressure);
             optional!("gasViscosity", gas_viscosity);
             optional!("initialFill", initial_fill);
+        }
+        BranchComponent::Injector { area, cd, .. } => {
+            req!("area", area);
+            req!("cd", cd);
+        }
+        BranchComponent::Nozzle {
+            throat_area,
+            area_ratio,
+            discharge_coefficient,
+            thrust_efficiency,
+        } => {
+            req!("throatArea", throat_area);
+            req!("areaRatio", area_ratio);
+            optional!("dischargeCoefficient", discharge_coefficient);
+            optional!("thrustEfficiency", thrust_efficiency);
+        }
+        BranchComponent::HeatExchanger { ua, k, area, .. } => {
+            req!("ua", ua);
+            req!("k", k);
+            req!("area", area);
         }
         BranchComponent::UserComponent { area, .. } => optional!("area", area),
     }

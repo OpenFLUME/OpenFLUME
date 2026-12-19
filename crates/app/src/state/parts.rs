@@ -7,7 +7,11 @@
 //! every surface, and the grouping is tested without a window.
 
 use super::component_library::{LocalComponent, local_component_tool_id};
-use super::component_registry::{BRANCH_COMPONENTS, ComponentCategory, component_def};
+use openflume_core::schema::InterfaceKind;
+
+use super::component_registry::{
+    BRANCH_COMPONENTS, ComponentCategory, component_def, interface_label,
+};
 use super::connection_rules::ConductorKind;
 
 /// The panel's sections, in display order.
@@ -17,16 +21,18 @@ pub enum PartGroup {
     PipesFittings,
     ValvesOrifices,
     PumpsTurbomachinery,
+    MovingBoundaries,
     Thermal,
     Library,
 }
 
 impl PartGroup {
-    pub const ALL: [PartGroup; 6] = [
+    pub const ALL: [PartGroup; 7] = [
         PartGroup::Nodes,
         PartGroup::PipesFittings,
         PartGroup::ValvesOrifices,
         PartGroup::PumpsTurbomachinery,
+        PartGroup::MovingBoundaries,
         PartGroup::Thermal,
         PartGroup::Library,
     ];
@@ -37,6 +43,7 @@ impl PartGroup {
             PartGroup::PipesFittings => "Pipes and fittings",
             PartGroup::ValvesOrifices => "Valves and orifices",
             PartGroup::PumpsTurbomachinery => "Pumps and turbomachinery",
+            PartGroup::MovingBoundaries => "Moving boundaries",
             PartGroup::Thermal => "Thermal: solids and conductors",
             PartGroup::Library => "Library components",
         }
@@ -46,6 +53,7 @@ impl PartGroup {
     pub fn hint(self) -> &'static str {
         match self {
             PartGroup::Nodes | PartGroup::Thermal => "drag onto the canvas, or click then click",
+            PartGroup::MovingBoundaries => "click to arm, then click two fluid nodes",
             _ => "drag onto a branch to retype it, or click to arm, then click two nodes",
         }
     }
@@ -83,6 +91,11 @@ pub enum PartKind {
     Branch(String),
     /// A thermal tie.
     Conductor(ConductorKind),
+    /// A moving-boundary interface between two fluid nodes.
+    Interface(InterfaceKind),
+    /// A shaft: armed, a click on a pump, turbine or compressor puts it on
+    /// the selected shaft (a new one when none is selected).
+    Shaft,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +120,8 @@ impl Part {
             PartKind::Place(k) => format!("place:{k:?}"),
             PartKind::Branch(t) => format!("branch:{t}"),
             PartKind::Conductor(k) => format!("conductor:{}", k.as_str()),
+            PartKind::Interface(k) => format!("interface:{}", k.as_str()),
+            PartKind::Shaft => "shaft".into(),
         }
     }
 }
@@ -115,8 +130,8 @@ impl Part {
 fn branch_group(type_name: &str) -> PartGroup {
     match type_name {
         "valve" | "orifice" | "checkValve" | "reliefValve" | "dynamicCheckValve" | "regulator"
-        | "cavitatingVenturi" => PartGroup::ValvesOrifices,
-        "pump" | "flowSource" => PartGroup::PumpsTurbomachinery,
+        | "cavitatingVenturi" | "injector" => PartGroup::ValvesOrifices,
+        "pump" | "flowSource" | "turbine" | "compressor" => PartGroup::PumpsTurbomachinery,
         _ => PartGroup::PipesFittings,
     }
 }
@@ -128,6 +143,7 @@ fn branch_keywords(type_name: &str) -> &'static str {
         "heatedPipe" => "heat exchanger wall tube",
         "rectChannel" => "duct slot",
         "capillaryChannel" => "wick microchannel",
+        "heatExchanger" => "plate shell tube recuperator precooler chiller cdu ntu",
         "bend" => "elbow fitting",
         "areaChange" => "expansion contraction reducer fitting",
         "resistance" => "loss k factor",
@@ -139,6 +155,10 @@ fn branch_keywords(type_name: &str) -> &'static str {
         "reliefValve" => "safety pressure relief",
         "regulator" => "pressure regulator",
         "cavitatingVenturi" => "venturi choke",
+        "injector" => "rocket nitrous two-phase dyer flashing",
+        "nozzle" => "rocket thruster thrust isp de laval",
+        "turbine" => "turbopump expander gas generator stodola shaft power torque",
+        "compressor" => "turbocharger gas turbine brayton map surge shaft power",
         "pump" => "compressor fan turbomachinery head",
         "flowSource" => "mass flow source fixed",
         _ => "",
@@ -156,7 +176,8 @@ fn branch_shortcut(type_name: &str) -> Option<char> {
 }
 
 /// Every part, in panel order: nodes, the three flow sections (common
-/// components first, advanced ones under "more"), thermal, then the library.
+/// components first, advanced ones under "more"), moving boundaries, thermal,
+/// then the library.
 pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
     let place = |kind: PlaceKind, hint: &str, shortcut: char, group, keywords| Part {
         kind: PartKind::Place(kind),
@@ -213,6 +234,42 @@ pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
             });
         }
     }
+    parts.push(Part {
+        kind: PartKind::Shaft,
+        label: "Shaft".into(),
+        hint: "links pumps, turbines and compressors".into(),
+        group: PartGroup::PumpsTurbomachinery,
+        shortcut: None,
+        secondary: false,
+        keywords: "shaft rotor spool turbopump gear inertia motor torque",
+    });
+    for (kind, hint, keywords) in [
+        (
+            InterfaceKind::Piston,
+            "mass, seal friction, stops",
+            "interface piston tank accumulator moving boundary",
+        ),
+        (
+            InterfaceKind::Bellows,
+            "a spring with an effective area",
+            "interface bellows spring moving boundary",
+        ),
+        (
+            InterfaceKind::Diaphragm,
+            "massless; equalizes the two pressures",
+            "interface diaphragm bladder membrane accumulator moving boundary",
+        ),
+    ] {
+        parts.push(Part {
+            kind: PartKind::Interface(kind),
+            label: interface_label(kind).to_string(),
+            hint: hint.to_string(),
+            group: PartGroup::MovingBoundaries,
+            shortcut: None,
+            secondary: false,
+            keywords,
+        });
+    }
     parts.push(place(
         PlaceKind::Solid,
         "a wall or mass with a temperature",
@@ -242,6 +299,16 @@ pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
             ConductorKind::Radiation,
             "Radiation",
             "thermal tie emissivity",
+        ),
+        (
+            ConductorKind::HeatPipe,
+            "Heat pipe",
+            "thermal tie wick capillary limit evaporator condenser",
+        ),
+        (
+            ConductorKind::Thermoelectric,
+            "Thermoelectric module",
+            "thermal tie peltier tec cooler seebeck",
         ),
     ] {
         parts.push(Part {

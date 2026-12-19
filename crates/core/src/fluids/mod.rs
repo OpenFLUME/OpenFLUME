@@ -11,7 +11,8 @@
 //! * [`FluidModelExt`]     scalar views (`density(P, T)`, `hSatLiquid(P)`, …)
 //!   of the state API, blanket-implemented for every model.
 //! * [`IncompressibleLiquid`], [`IdealGas`], [`ExpandableLiquid`]
-//!   ([`analytic`]) and the species-mixture models ([`mixture`]).
+//!   ([`analytic`]), the species-mixture models ([`mixture`]) and the
+//!   thermally perfect gas ([`thermally_perfect`]).
 //! * [`create_fluid_model`] factory dispatching on the schema's `fluid.model`
 //!   and, for real fluids, on the [`PropertyBackend`] (`params.backend`).
 //! * [`catalogue`]         the CoolProp HEOS fluid catalogue.
@@ -60,7 +61,10 @@ pub mod clamp;
 pub mod config;
 pub mod incompressible;
 pub mod mixture;
+#[rustfmt::skip]
+pub mod nasa_species;
 pub mod real_fluid;
+pub mod thermally_perfect;
 
 pub use analytic::{ExpandableLiquid, IdealGas, IncompressibleLiquid};
 pub use catalogue::{
@@ -71,8 +75,9 @@ pub use catalogue::{
 };
 pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
 pub use config::{
-    EXTERNAL_TRANSPORT, ExpandableLiquidConfig, FluidConfig, FluidParams, IdealGasConfig,
-    IncompConcentration, IncompParams, IncompressibleConfig, RealFluidParams,
+    EXTERNAL_TRANSPORT, ExpandableLiquidConfig, FUEL_AIR_RATIO_PARAM, FUEL_PARAM, FluidConfig,
+    FluidParams, IdealGasConfig, IncompConcentration, IncompParams, IncompressibleConfig,
+    RealFluidParams, TpgParams,
 };
 pub use incompressible::{INCOMP_FLUID_CAPABILITIES, IncompCoolant};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
@@ -80,6 +85,7 @@ pub use real_fluid::{
     EosError, EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap,
     PROPERTY_CACHE_CAPACITY, RealFluid, TabularRealFluid,
 };
+pub use thermally_perfect::{TPG_FLUID_CAPABILITIES, ThermallyPerfectGas, TpgFuel};
 
 /// Failure of a fluid-property evaluation.  The callers implement their
 /// fallback chains on `Err`.
@@ -427,6 +433,22 @@ pub struct PHDerivatives {
     pub phase: FluidPhase,
 }
 
+/// Equilibrium state at `(P, s)` ([`FluidModel::state_ps`]): the end state
+/// of an isentropic expansion or compression.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PSState {
+    /// Temperature \[K\].
+    pub t: f64,
+    /// Density [kg/m³].
+    pub rho: f64,
+    /// Specific enthalpy \[J/kg\].
+    pub h: f64,
+    /// Vapour quality in the dome; `None` outside it.
+    pub quality: Option<f64>,
+    /// Speed of sound \[m/s\]; `None` in the dome.
+    pub speed_of_sound: Option<f64>,
+}
+
 /// Saturation properties at one pressure (`getSatProps`): saturated liquid
 /// (`f`) and vapour (`g`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -544,6 +566,23 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
     fn metadata(&self) -> FluidMetadata<'_>;
 
     fn capabilities(&self) -> FluidCapabilities;
+
+    /// Whether the model's specific enthalpy is the thermodynamic one,
+    /// `h = u + P/ρ`, so that it carries the flow work.  The steady-flow
+    /// energy equation of a machine then reads `ṁ Δh = W` with the full
+    /// shaft power W, and an ideal pump raises h by `∫v dP` (Çengel & Boles,
+    /// *Thermodynamics: An Engineering Approach*, 9th ed., McGraw-Hill 2019:
+    /// ch. 5, energy analysis of control volumes, and ch. 7, reversible
+    /// steady-flow work).
+    ///
+    /// A caloric model, `h = cp T` with no pressure dependence, has
+    /// `h = u`: the flow work `ṁ ΔP/ρ` of a pump is no part of its energy,
+    /// and only the dissipated share of the shaft power, `W (1 − η)`,
+    /// heats it.  The real-fluid, `INCOMP`, ideal-gas and thermally perfect
+    /// models are thermodynamic; the analytic liquids are caloric.
+    fn enthalpy_includes_flow_work(&self) -> bool {
+        true
+    }
 
     // ---- validity envelope (`capabilities().bounded`) --------------------
 
@@ -692,6 +731,16 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
     fn enthalpy_pq(&self, _p: f64, _quality: f64) -> FluidResult<f64> {
         Err(FluidError::unsupported(
             "this fluid model does not support quality-based enthalpy",
+        ))
+    }
+
+    /// Equilibrium state at pressure `p` \[Pa\] and specific entropy `s`
+    /// [J/(kg·K)], valid in the dome.  Used by the isentropic closures
+    /// (two-phase injector, real-fluid nozzle).  The analytic models do not
+    /// define it.
+    fn state_ps(&self, _p: f64, _s: f64) -> FluidResult<PSState> {
+        Err(FluidError::unsupported(
+            "this fluid model has no (P, s) state",
         ))
     }
 

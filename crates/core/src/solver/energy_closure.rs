@@ -6,22 +6,25 @@
 //!
 //! ```text
 //!   R_i = Σ_in ṁ (h_up + V²/2)  −  Σ_out ṁ (h_i + V²/2)  +  Q_i
-//!         + Σ_conv G_k (T_k − T_i)  +  Σ q_branch          [W]
+//!         + Σ_conv G_k (T_k − T_i)  +  Σ q_branch  +  Σ W_machine   [W]
 //! ```
 //!
 //! — the same terms, upwinding, kinetic-energy evaluation, conductor h map and
 //! branch-heat closure call as the energy update of the path that owns the
 //! node (coupled h-system row in `kernel.rs`, segregated real-fluid balance in
 //! `step/real_fluid_energy.rs`, legacy T balance in `step/legacy_energy.rs`).
-//! Pump work does not appear because no energy row carries it.  R_i is not
-//! normalised by an enthalpy: enthalpy
-//! offsets are arbitrary (the reference state of each EOS), so a relative
-//! closure built on |ṁ h| would be offset-dependent.  The scale is instead
+//! Turbine, compressor and pump shaft work enters the outlet node's balance
+//! as in the row (a pump's on a caloric fluid only its dissipated share,
+//! see `FluidModel::enthalpy_includes_flow_work`).  R_i is not normalised
+//! by an enthalpy: enthalpy offsets are arbitrary (the reference state of
+//! each EOS), so a relative closure built on |ṁ h| would be
+//! offset-dependent.  The scale is instead
 //! the network's energy THROUGHPUT, built only from offset-free magnitudes:
 //!
 //! ```text
 //!   S = max(1 W, Σ_i [ Σ_in ṁ |h_up − h_i| + |Q_i| + Σ_conv |G_k (T_k − T_i)|
-//!                      + Σ |q_branch| + Σ ṁ V²/2 (in and out) ])
+//!                      + Σ |q_branch| + Σ |W_machine|
+//!                      + Σ ṁ V²/2 (in and out) ])
 //! ```
 //!
 //! i.e. every enthalpy change a node imposes on the fluid it receives and
@@ -40,7 +43,11 @@
 //! there).
 
 use super::conductor_h::{HMap, effective_h};
+use super::heat_exchanger::{
+    exchanger_heat_into, exchanger_heat_into_boundaries, exchangers_at_state,
+};
 use super::props::safe_state_ph;
+use super::turbomachinery::work_by_outlet;
 use super::types::{ConductorKind, SolverContext, SolverResult, StepState, TempRef};
 use crate::components::{BranchEnd, kinetic_end_area};
 use crate::fluids::{FluidModelExt, IdealGasMixture, MixtureFluidModel};
@@ -308,11 +315,21 @@ pub fn steady_energy_closure(
         use_coupled_h,
     };
 
+    let exchangers = exchangers_at_state(ctx, state)?;
+    let machine_work = if ctx.turbomachines.is_empty() && ctx.pumps.is_empty() {
+        Vec::new()
+    } else {
+        work_by_outlet(ctx, state)?
+    };
     let mut out = EnergyClosure::default();
     let mut scale = 0.0;
     let mut worst_abs = -1.0;
     for &node in &ctx.internal_nodes {
-        if ctx.junctions.iter().any(|jn| jn.node_idx == node) {
+        if ctx
+            .junctions
+            .iter()
+            .any(|jn| jn.node_idx == node && jn.thermochemistry().is_some())
+        {
             out.nodes_excluded += 1;
             continue;
         }
@@ -328,6 +345,22 @@ pub fn steady_energy_closure(
         let q = ctx.heat_input_of_node(node);
         bal += q;
         throughput += q.abs();
+        if let Some(fuel) = ctx.fuel_source_of_node(node) {
+            let q_fuel = fuel.enthalpy_rate();
+            bal += q_fuel;
+            throughput += q_fuel.abs();
+        }
+        if !exchangers.is_empty() {
+            let q_hx = exchanger_heat_into(&exchangers, node);
+            bal += q_hx;
+            throughput += q_hx.abs();
+        }
+        for &(dn, w) in &machine_work {
+            if dn == node {
+                bal += w;
+                throughput += w.abs();
+            }
+        }
 
         out.nodes_checked += 1;
         out.global_w += bal;
@@ -342,6 +375,16 @@ pub fn steady_energy_closure(
             };
             out.worst_node = Some(node);
             out.worst_node_w = bal;
+        }
+    }
+    // A stream reversed into a boundary takes its duty out of every row:
+    // count it as unclosed (the solve itself fails on it, see
+    // `check_exchanger_outlets`).
+    if !exchangers.is_empty() {
+        let lost = exchanger_heat_into_boundaries(ctx, &exchangers);
+        if lost != 0.0 {
+            out.global_w += lost;
+            scale += lost.abs();
         }
     }
     out.scale_w = js_max(SCALE_FLOOR_W, scale);

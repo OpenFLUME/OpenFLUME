@@ -45,20 +45,34 @@
 //! The component special cases of the momentum rows are a static
 //! [`MomentumClosure`] classification made once at context build.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::conductor_h::{HMap, compute_conductor_h_map, effective_h};
 use super::dof_map::{DofKind, DofMap, EnergyKind};
+use super::interfaces::{InterfaceHistory, SEALED_MASS_TIME, VolumeLaw, positions_in};
+use super::law_memo::{LawMemo, lift};
 use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
+use super::turbomachinery::{
+    MachineIn, ideal_gas, pump_power_into_fluid, thermally_perfect, work_into_fluid,
+};
 use super::types::{
     ConductorKind, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
     area_or_nan,
 };
-use crate::components::{BranchEnd, DropContext, kinetic_end_area, orifice_kappa};
+use crate::components::heat_exchanger::StreamInlet;
+use crate::components::turbomachinery::{
+    MachineInlet, TurbineFlow, real_isentropic_dh, real_isentropic_dh_with_partials,
+};
+use crate::components::{
+    BranchEnd, DropContext, IdealChamber, InjectorInlet, kinetic_end_area, orifice_kappa,
+};
 use crate::dual::Dual;
-use crate::fluids::{FluidModel, FluidModelExt, MixtureFluidModel, PHDerivatives, PHState};
+use crate::fluids::{
+    FluidModel, FluidModelExt, FluidPhase, MixtureFluidModel, PHDerivatives, PHState,
+};
 use crate::js_compat::{js_max, js_min};
 use crate::perf::{
     JacobianKind, enter_jacobian, leave_jacobian, perf_enabled, record_residual_eval,
@@ -77,7 +91,8 @@ pub struct KernelIo<'a> {
 }
 
 /// Whether a solve uses the coupled enthalpy system [P, ṁ, h]
-/// (settings.kineticEnergy).  There is no fluid-class gate: every
+/// (settings.kineticEnergy, or a network with a heat exchanger; see
+/// [`SolverContext::coupled_energy`]).  There is no fluid-class gate: every
 /// `FluidModel` implements `state_ph`, so any EOS rides the same formulation.
 /// Species mixtures keep the segregated path.
 ///
@@ -86,7 +101,7 @@ pub struct KernelIo<'a> {
 /// in transient; transient REAL FLUID solves keep their `use_extended_system`
 /// path instead (mutually exclusive with this flag by construction).
 pub fn use_coupled_h_mode(ctx: &SolverContext, dt: Option<f64>) -> bool {
-    if !ctx.kinetic_energy || ctx.has_species {
+    if !ctx.coupled_energy() || ctx.has_species {
         return false;
     }
     if dt.is_none() {
@@ -126,6 +141,20 @@ pub(crate) trait Mode<S: DropScalar> {
     fn u_curr(&mut self, io: &KernelIo<'_>, node: usize, p: S, h: S, rho: S) -> SolverResult<S>;
     /// Record that `row` has a non-differentiable piece depending on `cols`.
     fn mark_fd(&mut self, row: usize, cols: &[usize]);
+    /// Isobaric specific heat of `node` at `(p, h)` (see [`state_cp`]).
+    fn cp(&mut self, io: &KernelIo<'_>, node: usize, p: S, h: S) -> SolverResult<S>;
+}
+
+/// Isobaric specific heat of a `(P, h)` state: the backend's own value, else
+/// `c_p(P, T)` of the fluid's closures (the analytic models publish none on
+/// the `(P, h)` path), and `+∞` inside the two-phase dome, the isothermal
+/// limit of a capacity rate.
+pub(crate) fn state_cp(fluid: &dyn FluidModel, p: f64, st: &PHState) -> SolverResult<f64> {
+    Ok(match st.cp {
+        Some(cp) => cp,
+        None if st.phase == FluidPhase::TwoPhase => f64::INFINITY,
+        None => fluid.cp(p, st.t)?,
+    })
 }
 
 struct ScalarMode;
@@ -181,6 +210,11 @@ impl Mode<f64> for ScalarMode {
 
     #[inline]
     fn mark_fd(&mut self, _row: usize, _cols: &[usize]) {}
+
+    fn cp(&mut self, io: &KernelIo<'_>, node: usize, p: f64, h: f64) -> SolverResult<f64> {
+        let f = &*io.ctx.node_fluid[node];
+        state_cp(f, p, &safe_state_ph(f, p, h)?)
+    }
 }
 
 struct DualMode<'c> {
@@ -233,6 +267,18 @@ impl Mode<Dual> for DualMode<'_> {
         }
         let s = self.fd_rows.entry(row).or_default();
         s.extend(cols.iter().copied());
+    }
+
+    /// The cached state's c_p, chained along the seed through the cached c_p
+    /// partials as `state_ph_dual` does (frozen when the backend publishes
+    /// none, the convention of the incompressible fits).
+    fn cp(&mut self, io: &KernelIo<'_>, node: usize, p: Dual, h: Dual) -> SolverResult<Dual> {
+        let e = self.cache[node]
+            .as_ref()
+            .ok_or(SolverError::Invariant("dual property cache miss"))?;
+        let v = state_cp(&*io.ctx.node_fluid[node], p.v, &e.st)?;
+        let d = e.der.dcp_dp_h.unwrap_or(0.0) * p.d + e.der.dcp_dh_p.unwrap_or(0.0) * h.d;
+        Ok(Dual::new(v, if v.is_finite() { d } else { 0.0 }))
     }
 }
 
@@ -316,7 +362,10 @@ pub struct NewtonKernel {
     /// since `use_coupled_h_mode` covers transient analytic kineticEnergy
     /// solves; kept as the documented fallback).
     compressible_ke: bool,
+    /// Thermochemistry junction (energy-row closure) at each node.
     junction_of_node: Vec<Option<usize>>,
+    /// Fuel mass flow a burner junction adds at each node \[kg/s\].
+    fuel_into_node: Vec<f64>,
     junction_inlet: Vec<bool>,
     upwind_flux: bool,
     /// Branches the upwind scheme applies to: areal, non-junction-inlet
@@ -331,6 +380,9 @@ pub struct NewtonKernel {
     mass_incident: Vec<Vec<(usize, bool)>>,
     /// Per internal node: attached branches carrying a branch-heat closure.
     branch_heat_incident: Vec<Vec<usize>>,
+    /// Per internal node: `(exchanger, this_stream)` for every heat-exchanger
+    /// stream branch with an endpoint at the node.
+    hx_incident: Vec<Vec<(usize, bool)>>,
     /// Per-internal-node energy-row scale of the coupled steady h-system \[W\].
     h_power_ref: Vec<f64>,
     stag_t_cache: Vec<Option<f64>>,
@@ -344,6 +396,10 @@ pub struct NewtonKernel {
     r_minus: Vec<f64>,
     r_dual: Vec<Dual>,
     x_dual: Vec<Dual>,
+    /// Real-fluid nozzle, injector and turbine-nozzle mass flows by branch.
+    flow_memo: RefCell<LawMemo>,
+    /// Real-fluid isentropic enthalpy changes of the turbomachines by branch.
+    work_memo: RefCell<LawMemo>,
 }
 
 #[inline]
@@ -381,8 +437,12 @@ impl NewtonKernel {
 
         let mut junction_of_node = vec![None; n_nodes];
         let mut junction_inlet = vec![false; ctx.n_branch];
+        let mut fuel_into_node = vec![0.0; n_nodes];
         for (k, jn) in ctx.junctions.iter().enumerate() {
-            junction_of_node[jn.node_idx] = Some(k);
+            match jn.fuel_source() {
+                Some(fuel) => fuel_into_node[jn.node_idx] = fuel.fuel_flow,
+                None => junction_of_node[jn.node_idx] = Some(k),
+            }
             for &idx in &jn.inlet_branch_idx {
                 junction_inlet[idx] = true;
             }
@@ -433,6 +493,17 @@ impl NewtonKernel {
             mass_incident.push(v);
             branch_heat_incident.push(heat);
         }
+        let mut hx_incident = vec![Vec::new(); ctx.n_int];
+        for (k, hx) in ctx.heat_exchangers.iter().enumerate() {
+            for (j, this) in [(hx.branch, true), (hx.other, false)] {
+                let b = &ctx.branches[j];
+                for end in [b.from_idx, b.to_idx] {
+                    if let Some(i) = ctx.nodes[end].internal {
+                        hx_incident[i].push((k, this));
+                    }
+                }
+            }
+        }
 
         let mut h_power_ref = Vec::new();
         if use_coupled_h {
@@ -447,10 +518,11 @@ impl NewtonKernel {
                         ctx.node_fluid[node].enthalpy_pt(state.node_p[node], state.node_t[node])?
                     }
                 };
-                h_power_ref.push(js_max(
-                    js_max(1.0, ctx.heat_input_of_node(node).abs()),
-                    m_ref * js_max(h_ref.abs(), 1e4),
-                ));
+                let q_ref = match ctx.fuel_source_of_node(node) {
+                    Some(fuel) => ctx.heat_input_of_node(node).abs() + fuel.enthalpy_rate().abs(),
+                    None => ctx.heat_input_of_node(node).abs(),
+                };
+                h_power_ref.push(js_max(js_max(1.0, q_ref), m_ref * js_max(h_ref.abs(), 1e4)));
             }
         }
 
@@ -466,12 +538,14 @@ impl NewtonKernel {
             any_ph,
             compressible_ke,
             junction_of_node,
+            fuel_into_node,
             junction_inlet,
             upwind_flux,
             upwind_eligible,
             areal_incident,
             mass_incident,
             branch_heat_incident,
+            hx_incident,
             h_power_ref,
             stag_t_cache: vec![None; n_nodes],
             u_prev: None,
@@ -484,6 +558,8 @@ impl NewtonKernel {
             r_minus: Vec::new(),
             r_dual: Vec::new(),
             x_dual: Vec::new(),
+            flow_memo: RefCell::new(LawMemo::new(ctx.n_branch)),
+            work_memo: RefCell::new(LawMemo::new(ctx.n_branch)),
         })
     }
 
@@ -497,10 +573,13 @@ impl NewtonKernel {
     /// Also drops the memoized u_prev: it must come from the LIVE node fluid,
     /// and a reacting junction's outer update swaps the product gas (new cp),
     /// so a u_prev cached across outers would keep the old gas's internal
-    /// energy in the storage term.
+    /// energy in the storage term.  The isentrope-law memos go with it for
+    /// the same reason.
     pub fn invalidate_stag_t_cache(&mut self) {
         self.stag_t_cache.fill(None);
         self.u_prev = None;
+        self.flow_memo.get_mut().clear();
+        self.work_memo.get_mut().clear();
     }
 
     /// Whether node `i` reads its properties through statePH.
@@ -709,6 +788,9 @@ impl NewtonKernel {
         self.upwind_face_pass(io, x, mode, sc)?;
         self.momentum_rows(io, x, mode, r, sc)?;
         self.energy_rows(io, x, mode, r, sc)?;
+        if !io.ctx.interfaces.is_empty() {
+            self.interface_rows(io, x, r);
+        }
         Ok(())
     }
 
@@ -743,7 +825,12 @@ impl NewtonKernel {
                 let m = x[n_int + j];
                 sum = if neg { sum - m } else { sum + m };
             }
-            if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
+            if self.fuel_into_node[node] != 0.0 {
+                sum += S::constant(self.fuel_into_node[node]);
+            }
+            if let Some(law) = &ctx.volume_laws[node] {
+                r[i] = self.variable_volume_mass_row(io, mode, node, law, sum, x)?;
+            } else if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
                 let n = &ctx.nodes[node];
                 let v = n.volume;
                 let p_curr = x[i];
@@ -774,6 +861,88 @@ impl NewtonKernel {
             }
         }
         Ok(())
+    }
+
+    /// Density of internal node `node` at the iterate: ρ(P, h) on the
+    /// h-primary path, else ρ(P, T) at the frozen T.
+    fn node_density_at<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        p: S,
+        x: &[S],
+    ) -> SolverResult<S> {
+        if self.use_ph[node] {
+            let h = self.node_h_from_x(io, node, x)?;
+            Ok(mode.ph(io, node, p, h)?.rho)
+        } else {
+            mode.rho_pt(io, node, p, io.state.node_t[node])
+        }
+    }
+
+    /// Mass row of a variable-volume node (`solver::interfaces`): the net
+    /// inflow minus (ρV − ρ_prev·V_prev)/dt with V = V(P, x).  In a steady
+    /// solve a sealed chamber holds its initial mass instead of the (empty)
+    /// flow balance.
+    fn variable_volume_mass_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        law: &VolumeLaw,
+        sum: S,
+        x: &[S],
+    ) -> SolverResult<S> {
+        let ctx = io.ctx;
+        let p_curr = self.pressure_at(io, node, x);
+        let positions = positions_in(x, ctx.interfaces.len());
+        if let (true, Some(dt), Some(prev)) = (self.is_transient(io), self.dt, io.prev_state) {
+            let rho_curr = self.node_density_at(io, mode, node, p_curr, x)?;
+            let v_curr = law.volume(p_curr, positions);
+            let m_prev = prev.node_rho[node] * law.volume_of_state(prev, node);
+            return Ok(sum - (rho_curr * v_curr - m_prev) / dt);
+        }
+        match law.sealed_mass {
+            Some(m0) => {
+                let rho_curr = self.node_density_at(io, mode, node, p_curr, x)?;
+                let v_curr = law.volume(p_curr, positions);
+                Ok(sum - (rho_curr * v_curr - m0) / SEALED_MASS_TIME)
+            }
+            None => Ok(sum),
+        }
+    }
+
+    /// Interface rows (one per interface, opposite its displacement column):
+    /// the force balance of `SolverInterface::evaluate` \[Pa\].
+    fn interface_rows<S: DropScalar>(&self, io: &KernelIo<'_>, x: &[S], r: &mut [S]) {
+        let ctx = io.ctx;
+        let history = self.interface_history(io);
+        for (k, itf) in ctx.interfaces.iter().enumerate() {
+            let col = self.dof.position_col(k);
+            let p_from = self.pressure_at(io, itf.from_idx, x);
+            let p_to = self.pressure_at(io, itf.to_idx, x);
+            r[col] = itf.evaluate(x[col], p_from, p_to, history(k)).residual;
+        }
+    }
+
+    /// The previous-step kinematics of interface `k` (`None` in a steady
+    /// solve).
+    fn interface_history<'s>(
+        &self,
+        io: &KernelIo<'s>,
+    ) -> impl Fn(usize) -> Option<InterfaceHistory> + 's {
+        let step = match (self.is_transient(io), self.dt, io.prev_state) {
+            (true, Some(dt), Some(prev)) => Some((dt, prev)),
+            _ => None,
+        };
+        move |k| {
+            step.map(|(dt, prev)| InterfaceHistory {
+                dt,
+                x_prev: prev.iface_x[k],
+                v_prev: prev.iface_v[k],
+            })
+        }
     }
 
     /// Upwind momentum-flux face pass (momentumFlux with the upwind scheme):
@@ -1106,6 +1275,14 @@ impl NewtonKernel {
                 self.regulator_row(io, mode, j, up, p_from, p_to, x, r, sc)?;
                 return Ok(true);
             }
+            MomentumClosure::Injector | MomentumClosure::Nozzle => {
+                self.mass_flow_law_row(io, mode, j, p_from, p_to, x, r, sc)?;
+                return Ok(true);
+            }
+            MomentumClosure::Turbine | MomentumClosure::Compressor => {
+                self.turbomachine_row(io, mode, j, p_from, p_to, x, r, sc)?;
+                return Ok(true);
+            }
             _ => {}
         }
 
@@ -1259,6 +1436,386 @@ impl NewtonKernel {
             r[row] = mdot - expected;
         }
         Ok(())
+    }
+
+    /// Momentum row of a branch whose component imposes a mass-flow law
+    /// ṁ(P_hi, state_hi, P_lo) evaluated from the PRESSURE-upstream node
+    /// (injector, nozzle): `ṁ − sgn(P_from − P_to)·ṁ_law`.  The ideal-gas
+    /// nozzle law is closed form and differentiated exactly; the real-fluid
+    /// laws flash along the isentrope (value-only) and leave the row to the
+    /// finite-difference patch.
+    #[allow(clippy::too_many_arguments)]
+    fn mass_flow_law_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let state = io.state;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let mdot = x[row];
+        let from_is_high = p_from.value() >= p_to.value();
+        let (hi, p_hi, p_lo) = if from_is_high {
+            (b.from_idx, p_from, p_to)
+        } else {
+            (b.to_idx, p_to, p_from)
+        };
+        let sign = if from_is_high { 1.0 } else { -1.0 };
+        let fluid = &ctx.node_fluid[hi];
+        if b.closure == MomentumClosure::Nozzle
+            && let (Some(gas_r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma())
+        {
+            let t_ref = state.node_t[hi];
+            let c = IdealChamber {
+                t0: t_ref,
+                gamma,
+                r: gas_r,
+            };
+            let law = b.nozzle()?.ideal_mass_flow(&c, p_hi, p_lo);
+            // On the coupled [P, ṁ, h] path the chamber temperature follows
+            // the iterate's enthalpy: ṁ ∝ 1/√T₀ at fixed p₀.
+            let law = if self.use_ph[hi] {
+                let h = self.node_h_from_x(io, hi, x)?;
+                let t0 = mode.ph(io, hi, p_hi, h)?.t;
+                law * (t0.rdiv(t_ref)).sqrt()
+            } else {
+                law
+            };
+            r[row] = mdot - law * sign;
+            return Ok(());
+        }
+        if S::HAS_DERIVATIVE {
+            // The real-fluid nozzle on the statePH path is differentiated
+            // exactly (`Nozzle::real_mass_flow_with_partials`, the scalar
+            // path's value); the injector's closures are value-only.
+            if b.closure == MomentumClosure::Nozzle && self.use_ph[hi] {
+                let h = self.node_h_from_x(io, hi, x)?;
+                let inputs = [p_hi.value(), h.value(), p_lo.value()];
+                let nozzle = b.nozzle()?;
+                let memo = self
+                    .flow_memo
+                    .get_mut()
+                    .value_with_partials(j, &inputs, || {
+                        nozzle
+                            .real_mass_flow_with_partials(&**fluid, inputs[0], inputs[1], inputs[2])
+                    });
+                if let Ok((v, d)) = memo {
+                    r[row] = mdot - lift(v, d, [p_hi, h, p_lo]) * sign;
+                    return Ok(());
+                }
+            }
+            self.mark_law_fd(io, mode, j, sc);
+            r[row] = S::constant(0.0);
+            return Ok(());
+        }
+        let p1 = p_hi.value();
+        let (h1, rho1, t1) = if self.use_ph[hi] {
+            let h = self.node_h_from_x(io, hi, x)?.value();
+            let st = safe_state_ph(&**fluid, p1, h)?;
+            (h, st.rho, st.t)
+        } else {
+            let t = state.node_t[hi];
+            let st = fluid.state_pt(p1, t)?;
+            (st.h, st.rho, t)
+        };
+        let p_out = p_lo.value();
+        let memo = self.flow_memo.get_mut();
+        let law = if b.closure == MomentumClosure::Injector {
+            let injector = b.injector()?;
+            let inlet = InjectorInlet {
+                p: p1,
+                h: h1,
+                rho: rho1,
+                t: t1,
+            };
+            memo.value(j, &[p1, h1, rho1, t1, p_out], || {
+                injector.mass_flow(&inlet, p_out, &**fluid)
+            })?
+        } else {
+            let nozzle = b.nozzle()?;
+            memo.value(j, &[p1, h1, p_out], || {
+                nozzle.real_mass_flow(&**fluid, p1, h1, p_out)
+            })?
+        };
+        r[row] = mdot - S::constant(law * sign);
+        Ok(())
+    }
+
+    /// Leave the momentum row of mass-flow-law branch `j` to the
+    /// finite-difference patch over the columns of its two end nodes.
+    fn mark_law_fd<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        sc: &mut FaceScratch<S>,
+    ) {
+        let b = &io.ctx.branches[j];
+        let row = io.ctx.n_int + j;
+        sc.cols.clear();
+        sc.cols.push(row);
+        self.dof
+            .cols_for_node(b.from_idx, self.use_ph[b.from_idx], &mut sc.cols);
+        self.dof
+            .cols_for_node(b.to_idx, self.use_ph[b.to_idx], &mut sc.cols);
+        mode.mark_fd(row, &sc.cols);
+    }
+
+    /// Total temperature of `node` at the iterate: from its enthalpy on the
+    /// statePH path, else the frozen node temperature.
+    fn iterate_temperature<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        node: usize,
+        p: S,
+        x: &[S],
+    ) -> SolverResult<S> {
+        if self.use_ph[node] {
+            let h = self.node_h_from_x(io, node, x)?;
+            Ok(mode.ph(io, node, p, h)?.t)
+        } else {
+            Ok(S::constant(io.state.node_t[node]))
+        }
+    }
+
+    /// Turbine and compressor momentum rows: the machine's mass-flow law.
+    /// A compressor delivers from → to at `ṁ_map(P_from, T_from, P_to/P_from,
+    /// N)`; a turbine passes flow from its high-pressure side,
+    /// `ṁ − sgn(P_from − P_to)·ṁ_turbine(P_hi, T_hi, P_lo, N)`.  Map and
+    /// ellipse laws are differentiated exactly; the real-fluid nozzle law is
+    /// value-only and FD-patched.
+    #[allow(clippy::too_many_arguments)]
+    fn turbomachine_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let mdot = x[row];
+        if b.closure == MomentumClosure::Compressor {
+            let t = self.iterate_temperature(io, mode, b.from_idx, p_from, x)?;
+            let pt = b
+                .compressor()?
+                .operating_point(&MachineInlet { p: p_from, t }, p_to);
+            r[row] = mdot - pt.mdot;
+            return Ok(());
+        }
+        let from_is_high = p_from.value() >= p_to.value();
+        let (hi, p_hi, p_lo) = if from_is_high {
+            (b.from_idx, p_from, p_to)
+        } else {
+            (b.to_idx, p_to, p_from)
+        };
+        let sign = if from_is_high { 1.0 } else { -1.0 };
+        let turbine = b.turbine()?;
+        let fluid = &ctx.node_fluid[hi];
+        let gas = ideal_gas(&**fluid);
+        if gas.is_none() && matches!(turbine.flow, TurbineFlow::Nozzle(_)) {
+            let h = self.node_h_from_x(io, hi, x)?;
+            let inputs = [p_hi.value(), h.value(), p_lo.value()];
+            let memo = self.flow_memo.get_mut();
+            if S::HAS_DERIVATIVE {
+                match memo.value_with_partials(j, &inputs, || {
+                    turbine
+                        .real_nozzle_flow_with_partials(&**fluid, inputs[0], inputs[1], inputs[2])
+                }) {
+                    Ok((v, d)) => r[row] = mdot - lift(v, d, [p_hi, h, p_lo]) * sign,
+                    Err(_) => {
+                        self.mark_law_fd(io, mode, j, sc);
+                        r[row] = S::constant(0.0);
+                    }
+                }
+            } else {
+                let law = memo.value(j, &inputs, || {
+                    turbine.real_nozzle_flow(&**fluid, inputs[0], inputs[1], inputs[2])
+                })?;
+                r[row] = mdot - S::constant(law * sign);
+            }
+            return Ok(());
+        }
+        let t = self.iterate_temperature(io, mode, hi, p_hi, x)?;
+        let pt = turbine.operating_point(&MachineInlet { p: p_hi, t }, p_lo, S::constant(0.0), gas);
+        r[row] = mdot - pt.mdot * sign;
+        Ok(())
+    }
+
+    /// Shaft power each turbomachine adds to the fluid at the iterate \[W\]
+    /// (negative for a turbine), with a flag for the real-fluid machines whose
+    /// isentrope could not be differentiated (their energy entries are
+    /// FD-patched on the dual path).  The real-fluid isentrope is
+    /// differentiated exactly (`real_isentropic_dh_with_partials`).
+    fn turbomachine_work<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        x: &[S],
+    ) -> SolverResult<Vec<(S, bool)>> {
+        let ctx = io.ctx;
+        let mut out = Vec::with_capacity(ctx.turbomachines.len());
+        for &j in &ctx.turbomachines {
+            let b = &ctx.branches[j];
+            let up = b.from_idx;
+            let fluid = &*ctx.node_fluid[up];
+            // The constant-γ and thermally perfect isentropes are closed
+            // form in the evaluation scalar; only a real fluid's goes
+            // through the memoized (p, s) flash.
+            let real = ideal_gas(fluid).is_none() && thermally_perfect(fluid).is_none();
+            let p_in = self.pressure_at(io, up, x);
+            let h_in = self.node_h_from_x(io, up, x)?;
+            let p_out = self.pressure_at(io, b.to_idx, x);
+            let mdot = x[ctx.n_int + j];
+            // `work_into_fluid` reads the isentrope only for forward flow
+            // through a compressor, or a turbine with a pressure drop.
+            let needs_dh = mdot.value() > 0.0
+                && match b.closure {
+                    MomentumClosure::Compressor => true,
+                    MomentumClosure::Turbine => p_in.value() > p_out.value(),
+                    _ => false,
+                };
+            let mut dh_real = None;
+            if real && needs_dh {
+                let inputs = [p_in.value(), h_in.value(), p_out.value()];
+                let mut memo = self.work_memo.borrow_mut();
+                if S::HAS_DERIVATIVE {
+                    match memo.value_with_partials(j, &inputs, || {
+                        real_isentropic_dh_with_partials(fluid, inputs[0], inputs[1], inputs[2])
+                    }) {
+                        Ok((v, d)) => dh_real = Some(lift(v, d, [p_in, h_in, p_out])),
+                        Err(_) => {
+                            out.push((S::constant(0.0), true));
+                            continue;
+                        }
+                    }
+                } else {
+                    dh_real = Some(S::constant(memo.value(j, &inputs, || {
+                        real_isentropic_dh(fluid, inputs[0], inputs[1], inputs[2])
+                    })?));
+                }
+            }
+            let t_in = mode.ph(io, up, p_in, h_in)?.t;
+            let cp = if ideal_gas(fluid).is_some() {
+                mode.cp(io, up, p_in, h_in)?
+            } else {
+                S::constant(0.0)
+            };
+            let m = MachineIn {
+                mdot,
+                p_in,
+                t_in,
+                h_in: h_in.value(),
+                cp,
+                p_out,
+                dh_real,
+            };
+            out.push((work_into_fluid(b, fluid, &m)?, false));
+        }
+        Ok(out)
+    }
+
+    /// Power each pump of [`SolverContext::pumps`] adds to the energy of
+    /// its fluid at the iterate \[W\], with the node it discharges into
+    /// (the to node for ṁ ≥ 0, the from node under reverse flow), in the
+    /// evaluation scalar (exact partials in ṁ and the P and h of the node the
+    /// flow leaves).  The density is that node's, as in the momentum row and
+    /// the shaft torque.  At ṁ = 0 the power is 0 on either side, so the
+    /// switch of nodes there is continuous in value, as the upwinding is.
+    fn pump_work<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        x: &[S],
+    ) -> SolverResult<Vec<(usize, S)>> {
+        let ctx = io.ctx;
+        let mut out = Vec::with_capacity(ctx.pumps.len());
+        for &j in &ctx.pumps {
+            let b = &ctx.branches[j];
+            let mdot = x[ctx.n_int + j];
+            let (up, down) = if mdot.value() >= 0.0 {
+                (b.from_idx, b.to_idx)
+            } else {
+                (b.to_idx, b.from_idx)
+            };
+            let p_up = self.pressure_at(io, up, x);
+            let rho = if self.use_ph[up] {
+                let h_up = self.node_h_from_x(io, up, x)?;
+                mode.ph(io, up, p_up, h_up)?.rho
+            } else {
+                mode.rho_pt(io, up, p_up, io.state.node_t[up])?
+            };
+            out.push((
+                down,
+                pump_power_into_fluid(b, &*ctx.node_fluid[up], mdot, rho)?,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Add the pump work delivered into internal node `i` (the node each
+    /// pump discharges into).
+    fn add_pump_work<S: DropScalar>(
+        &self,
+        io: &KernelIo<'_>,
+        i: usize,
+        work: &[(usize, S)],
+        mut h_sum: S,
+    ) -> S {
+        let node = io.ctx.internal_nodes[i];
+        for &(down, w) in work {
+            if down == node {
+                h_sum += w;
+            }
+        }
+        h_sum
+    }
+
+    /// Add the turbomachine work delivered into internal node `i` (the
+    /// outlet node of the machine, flow forward).
+    #[allow(clippy::too_many_arguments)]
+    fn add_turbomachine_work<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        i: usize,
+        energy_idx: usize,
+        work: &[(S, bool)],
+        mut h_sum: S,
+        sc: &mut FaceScratch<S>,
+    ) -> S {
+        let ctx = io.ctx;
+        let node = ctx.internal_nodes[i];
+        for (k, &j) in ctx.turbomachines.iter().enumerate() {
+            let b = &ctx.branches[j];
+            if b.to_idx != node {
+                continue;
+            }
+            let (w, fd) = work[k];
+            if fd {
+                sc.cols.clear();
+                sc.cols.push(ctx.n_int + j);
+                self.dof.cols_for_node(b.from_idx, true, &mut sc.cols);
+                self.dof.cols_for_node(b.to_idx, true, &mut sc.cols);
+                mode.mark_fd(energy_idx, &sc.cols);
+            } else {
+                h_sum += w;
+            }
+        }
+        h_sum
     }
 
     /// Regulator momentum row.
@@ -1419,6 +1976,17 @@ impl NewtonKernel {
         let ctx = io.ctx;
         let state = io.state;
         let n_int = ctx.n_int;
+        let hx_q = self.heat_exchanger_duties(io, mode, x)?;
+        let turbo_w = if ctx.turbomachines.is_empty() {
+            Vec::new()
+        } else {
+            self.turbomachine_work(io, mode, x)?
+        };
+        let pump_w = if ctx.pumps.is_empty() {
+            Vec::new()
+        } else {
+            self.pump_work(io, mode, x)?
+        };
         for i in 0..n_int {
             let node = ctx.internal_nodes[i];
             let Some(energy_idx) = self.energy_col_h(node) else {
@@ -1454,9 +2022,12 @@ impl NewtonKernel {
                         }
                         by_role.insert(role.clone(), sum);
                     }
-                    let t0 = jn.model.evaluate(p_curr.value(), &by_role)?.gas.t0;
+                    let (model, efficiency) = jn
+                        .thermochemistry()
+                        .expect("junction_of_node holds thermochemistry junctions");
+                    let t0 = model.evaluate(p_curr.value(), &by_role)?.gas.t0;
                     let h_target =
-                        ctx.node_fluid[node].enthalpy_pt(p_curr.value(), jn.efficiency * t0)?;
+                        ctx.node_fluid[node].enthalpy_pt(p_curr.value(), efficiency * t0)?;
                     let h_ref = js_max(state.h(node).unwrap_or(h_target).abs(), 1e4);
                     r[energy_idx] = S::constant((h_curr.value() - h_target) / h_ref);
                 }
@@ -1473,7 +2044,17 @@ impl NewtonKernel {
                 ke_out,
                 mut has_energy_coupling,
             } = self.node_energy_flows(io, mode, node, rho_curr, x)?;
+            if let Some(fuel) = ctx.fuel_source_of_node(node) {
+                h_sum += S::constant(fuel.enthalpy_rate());
+            }
             h_sum = self.add_branch_heat(io, mode, i, energy_idx, h_sum, x, sc)?;
+            h_sum = self.add_exchanger_duty(io, i, &hx_q, h_sum, x);
+            if !turbo_w.is_empty() {
+                h_sum = self.add_turbomachine_work(io, mode, i, energy_idx, &turbo_w, h_sum, sc);
+            }
+            if !pump_w.is_empty() {
+                h_sum = self.add_pump_work(io, i, &pump_w, h_sum);
+            }
             let (q_conv, convects) = self.convection_heat_rate(io, mode, node, t_curr, x)?;
             has_energy_coupling |= convects;
             let q = ctx.heat_input_of_node(node);
@@ -1482,6 +2063,7 @@ impl NewtonKernel {
                 io,
                 mode,
                 i,
+                x,
                 EnergyBalance {
                     p_curr,
                     h_curr,
@@ -1601,6 +2183,95 @@ impl NewtonKernel {
         Ok(h_sum)
     }
 
+    /// Duty into "this" stream of every heat exchanger at the iterate \[W\],
+    /// differentiable on the dual path (lumped ε-NTU through the generic
+    /// closure, segmented mode through the implicit function theorem).
+    fn heat_exchanger_duties<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        x: &[S],
+    ) -> SolverResult<Vec<S>> {
+        let ctx = io.ctx;
+        let mut out = Vec::with_capacity(ctx.heat_exchangers.len());
+        for (k, hx) in ctx.heat_exchangers.iter().enumerate() {
+            let (this, up_this, rev_this) = self.stream_inlet(io, mode, hx.branch, x)?;
+            let (other, up_other, rev_other) = self.stream_inlet(io, mode, hx.other, x)?;
+            let duty = ctx.heat_exchanger(k).duty(
+                rev_this != rev_other,
+                &this,
+                &other,
+                &*ctx.node_fluid[up_this],
+                &*ctx.node_fluid[up_other],
+            )?;
+            out.push(duty.q);
+        }
+        Ok(out)
+    }
+
+    /// The inlet state of branch `j`'s stream (upstream by the sign of ṁ),
+    /// its upstream node and whether the flow runs to → from.
+    fn stream_inlet<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        x: &[S],
+    ) -> SolverResult<(StreamInlet<S>, usize, bool)> {
+        let b = &io.ctx.branches[j];
+        let mdot = x[io.ctx.n_int + j];
+        let reversed = mdot.value() < 0.0;
+        let up = if reversed { b.to_idx } else { b.from_idx };
+        let p = self.pressure_at(io, up, x);
+        let h = self.node_h_from_x(io, up, x)?;
+        let t = mode.ph(io, up, p, h)?.t;
+        let cp = mode.cp(io, up, p, h)?;
+        Ok((
+            StreamInlet {
+                p,
+                h,
+                t,
+                cp,
+                mdot: sign_abs(mdot),
+            },
+            up,
+            reversed,
+        ))
+    }
+
+    /// Add the heat-exchanger duties delivered into internal node `i`: `+Q`
+    /// at the outlet of "this" stream, `−Q` at the outlet of the other.
+    fn add_exchanger_duty<S: DropScalar>(
+        &self,
+        io: &KernelIo<'_>,
+        i: usize,
+        hx_q: &[S],
+        mut h_sum: S,
+        x: &[S],
+    ) -> S {
+        let ctx = io.ctx;
+        let node = ctx.internal_nodes[i];
+        for &(k, this) in &self.hx_incident[i] {
+            let hx = &ctx.heat_exchangers[k];
+            let j = if this { hx.branch } else { hx.other };
+            let b = &ctx.branches[j];
+            let dn = if x[ctx.n_int + j].value() >= 0.0 {
+                b.to_idx
+            } else {
+                b.from_idx
+            };
+            if dn != node {
+                continue;
+            }
+            if this {
+                h_sum += hx_q[k];
+            } else {
+                h_sum -= hx_q[k];
+            }
+        }
+        h_sum
+    }
+
     /// Convection heat rate into the node, Σ h_eff·A·(T_other − T_node) \[W\];
     /// the flag is true when any convection conductor touches the node.
     fn convection_heat_rate<S: DropScalar, M: Mode<S>>(
@@ -1652,6 +2323,7 @@ impl NewtonKernel {
         io: &KernelIo<'_>,
         mode: &mut M,
         i: usize,
+        x: &[S],
         e: EnergyBalance<S>,
     ) -> SolverResult<S> {
         let ctx = io.ctx;
@@ -1671,7 +2343,24 @@ impl NewtonKernel {
             has_energy_coupling,
         } = e;
         let r_energy;
-        if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
+        if let (true, Some(dt), Some(prev), Some(law)) =
+            (transient, dt, io.prev_state, &ctx.volume_laws[node])
+        {
+            // Variable volume: storage at V(P, x) and the boundary work
+            // P·(V − V_prev)/dt done by the fluid on the moving wall.
+            let positions = positions_in(x, ctx.interfaces.len());
+            let v = law.volume(p_curr, positions);
+            let v_prev = law.volume_of_state(prev, node);
+            let m_curr = rho_curr * v;
+            let m_prev = prev.node_rho[node] * v_prev;
+            let u_prev = self.u_prev(io, i)?;
+            let u_curr = mode.u_curr(io, node, p_curr, h_curr, rho_curr)?;
+            let mut sources = h_sum - sum_out * h_curr - ke_out + q + q_conv;
+            if law.boundary_work {
+                sources -= p_curr * (v - v_prev) / dt;
+            }
+            r_energy = sources - (m_curr * u_curr - m_prev * u_prev) / dt;
+        } else if let (true, Some(dt), Some(prev)) = (transient, dt, io.prev_state) {
             let v_total = n.volume;
             let mut v = v_total;
             let mut v_prev = v_total;
@@ -1828,6 +2517,9 @@ impl NewtonKernel {
             } else {
                 js_max(x[k].abs() * 1e-6, 1.0)
             };
+        } else if kind == DofKind::Position {
+            // Interface displacement: a micro-stroke step.
+            h = js_max(x[k].abs(), self.dof.stroke_of(k)) * 1e-7;
         } else {
             // mdot and legacy variables
             h = js_max(x[k].abs() * 1e-6, 1e-6);
@@ -2185,6 +2877,9 @@ pub fn probe_jacobians(
                 } else {
                     state.node_t[node]
                 };
+            }
+            for k in 0..dof.n_iface {
+                xv[dof.position_col(k)] = state.iface_x[k];
             }
             xv
         }

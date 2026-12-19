@@ -27,6 +27,188 @@ pub enum ChannelEnd {
     To,
 }
 
+/// Mass-flow model of an `injector`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InjectorModel {
+    /// Dyer non-homogeneous non-equilibrium model (default).
+    Dyer,
+    /// Single-phase incompressible: C_d A √(2 ρ₁ ΔP).
+    Spi,
+    /// Homogeneous equilibrium model, critical flow included.
+    Hem,
+}
+
+impl InjectorModel {
+    pub const ALL: [InjectorModel; 3] =
+        [InjectorModel::Dyer, InjectorModel::Spi, InjectorModel::Hem];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InjectorModel::Dyer => "dyer",
+            InjectorModel::Spi => "spi",
+            InjectorModel::Hem => "hem",
+        }
+    }
+}
+
+/// Flow arrangement of a [`BranchComponent::HeatExchanger`].  "This" stream
+/// is the exchanger branch, "other" the branch named by `otherBranch`.  The
+/// arrangement refers to the design flow directions (from → to on both
+/// branches); when exactly one stream runs reversed, counterflow and
+/// parallel flow swap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatExchangerArrangement {
+    Counterflow,
+    ParallelFlow,
+    /// Single-pass crossflow, both streams unmixed.
+    CrossflowUnmixed,
+    /// Single-pass crossflow, this stream mixed, the other unmixed.
+    CrossflowThisMixed,
+    /// Single-pass crossflow, the other stream mixed, this one unmixed.
+    CrossflowOtherMixed,
+}
+
+impl HeatExchangerArrangement {
+    pub const ALL: [HeatExchangerArrangement; 5] = [
+        HeatExchangerArrangement::Counterflow,
+        HeatExchangerArrangement::ParallelFlow,
+        HeatExchangerArrangement::CrossflowUnmixed,
+        HeatExchangerArrangement::CrossflowThisMixed,
+        HeatExchangerArrangement::CrossflowOtherMixed,
+    ];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HeatExchangerArrangement::Counterflow => "counterflow",
+            HeatExchangerArrangement::ParallelFlow => "parallelFlow",
+            HeatExchangerArrangement::CrossflowUnmixed => "crossflowUnmixed",
+            HeatExchangerArrangement::CrossflowThisMixed => "crossflowThisMixed",
+            HeatExchangerArrangement::CrossflowOtherMixed => "crossflowOtherMixed",
+        }
+    }
+
+    /// The user-facing label.
+    pub fn label(self) -> &'static str {
+        match self {
+            HeatExchangerArrangement::Counterflow => "Counterflow",
+            HeatExchangerArrangement::ParallelFlow => "Parallel flow",
+            HeatExchangerArrangement::CrossflowUnmixed => "Crossflow, both unmixed",
+            HeatExchangerArrangement::CrossflowThisMixed => "Crossflow, this stream mixed",
+            HeatExchangerArrangement::CrossflowOtherMixed => "Crossflow, other stream mixed",
+        }
+    }
+
+    /// True for the arrangements the segmented (real-fluid) mode supports.
+    pub fn supports_segments(self) -> bool {
+        matches!(
+            self,
+            HeatExchangerArrangement::Counterflow | HeatExchangerArrangement::ParallelFlow
+        )
+    }
+}
+
+/// Flow characteristic of a `turbine` without a map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurbineFlowModel {
+    /// Stodola ellipse law through a design point (Cooke 1985).
+    Ellipse,
+    /// Choked-nozzle flow through the stator throat area.
+    Nozzle,
+}
+
+impl TurbineFlowModel {
+    pub const ALL: [TurbineFlowModel; 2] = [TurbineFlowModel::Ellipse, TurbineFlowModel::Nozzle];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TurbineFlowModel::Ellipse => "ellipse",
+            TurbineFlowModel::Nozzle => "nozzle",
+        }
+    }
+}
+
+/// Compressor performance map on β lines (R-lines): per corrected speed and β
+/// the corrected flow, the total-pressure ratio and the isentropic
+/// efficiency, in map units.  The map scalers follow the NPSS / NASA T-MATS
+/// convention: `N_c = speedScale·N_map`, `W_c = flowScale·W_map`,
+/// `PR = 1 + pressureRatioScale·(PR_map − 1)`, `η = efficiencyScale·η_map`.
+/// Corrected quantities refer to `referenceTemperature` and
+/// `referencePressure` (default the ISA sea-level 288.15 K and 101325 Pa):
+/// `W_c = ṁ √θ/δ`, `N_c = N/√θ`, θ = T_in/T_ref, δ = p_in/p_ref.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompressorMap {
+    /// Map corrected speed of each speed line, strictly increasing.
+    pub speeds: Vec<f64>,
+    /// β of each map column, strictly increasing from the surge end.
+    pub betas: Vec<f64>,
+    /// Map corrected flow `[speed][β]`.
+    pub flow: Vec<Vec<f64>>,
+    /// Map pressure ratio `[speed][β]`, decreasing along β.
+    pub pressure_ratio: Vec<Vec<f64>>,
+    /// Map isentropic efficiency `[speed][β]`.
+    pub efficiency: Vec<Vec<f64>>,
+    /// Corrected speed \[rpm\] per map speed unit. Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_scale: Option<f64>,
+    /// Corrected flow \[kg/s\] per map flow unit. Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_scale: Option<f64>,
+    /// Scale on `PR − 1`. Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_ratio_scale: Option<f64>,
+    /// Scale on the efficiency. Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efficiency_scale: Option<f64>,
+    /// Reference temperature of θ \[K\]. Default 288.15.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_temperature: Option<f64>,
+    /// Reference pressure of δ \[Pa\]. Default 101325.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_pressure: Option<f64>,
+    /// Citation of the published map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// Turbine performance map: per corrected speed and map pressure ratio the
+/// corrected flow and the isentropic efficiency, in map units.  Scalers and
+/// corrected quantities as for [`CompressorMap`]; the pressure-ratio scaler
+/// maps the turbine's total-to-total ratio onto the map axis by
+/// `PR_map = 1 + (PR − 1)/pressureRatioScale`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TurbineMap {
+    /// Map corrected speed of each speed line, strictly increasing.
+    pub speeds: Vec<f64>,
+    /// Map pressure ratio of each column, strictly increasing, above 1.
+    pub pressure_ratios: Vec<f64>,
+    /// Map corrected flow `[speed][PR]`.
+    pub flow: Vec<Vec<f64>>,
+    /// Map isentropic efficiency `[speed][PR]`.
+    pub efficiency: Vec<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_ratio_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efficiency_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_temperature: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_pressure: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
 /// `customResistance.k`: a constant K or a Reynolds-dependent `{ kTable }`
 /// (diameter required for the table form).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,8 +345,31 @@ pub enum BranchComponent {
         area: Param,
         cd: Param,
     },
+    /// Pressure rise vs volumetric flow at the rated speed.  With
+    /// `ratedSpeed` the curve scales by the pump affinity laws to the
+    /// operating `speed` (default: the rated speed); see `Pump`.
     Pump {
         curve: Vec<Pair>,
+        /// Shaft speed the curve was measured at \[rpm\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rated_speed: Option<Param>,
+        /// Operating shaft speed \[rpm\]. Requires `ratedSpeed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<Param>,
+        /// Pump efficiency, hydraulic over shaft power, for the shaft torque
+        /// and the shaft power the fluid takes.
+        /// Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        efficiency: Option<Param>,
+        /// Locked-rotor loss coefficient K_lr: a stopped pump drops
+        /// `K_lr ṁ|ṁ|/(2ρA²)` on `lockedRotorArea`, blended into the
+        /// affinity-scaled curve below 10 % of `ratedSpeed`.  Required when
+        /// the speed can reach zero (a shaft member, or `speed` 0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locked_rotor_k: Option<Param>,
+        /// Reference flow area A of `lockedRotorK` \[m²\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locked_rotor_area: Option<Param>,
     },
     Bend {
         diameter: Param,
@@ -268,6 +473,103 @@ pub enum BranchComponent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_valve: Option<StopValve>,
     },
+    /// Two-phase injector orifice for self-pressurizing propellants: Dyer
+    /// non-homogeneous non-equilibrium mass flow (SPI and HEM as options) on
+    /// the real-fluid isentrope.  Requires `realFluid`.  See `Injector`.
+    Injector {
+        /// Orifice area \[m²\] (all holes).
+        area: Param,
+        cd: Param,
+        /// Default `dyer`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<InjectorModel>,
+    },
+    /// Converging–diverging nozzle from a chamber (upstream node) into the
+    /// ambient (downstream node): choked mass flow, thrust and specific
+    /// impulse of the ideal rocket.  Ideal-gas or real-fluid expansion.
+    /// See `Nozzle`.
+    Nozzle {
+        /// Throat area A_t \[m²\].
+        throat_area: Param,
+        /// Exit-to-throat area ratio A_e/A_t (≥ 1).
+        area_ratio: Param,
+        /// Discharge coefficient on the mass flow. Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        discharge_coefficient: Option<Param>,
+        /// Thrust efficiency on the ideal thrust (C_F/C_F,ideal). Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thrust_efficiency: Option<Param>,
+    },
+    /// Two-stream heat exchanger.  This branch is one stream; `otherBranch`
+    /// names the branch that carries the other stream.  The duty
+    /// `Q = ε·C_min·(T_other,in − T_this,in)` enters the energy rows of both
+    /// streams' outlet nodes in one Newton system.  This side's pressure drop
+    /// is the K-factor resistance `K·ṁ|ṁ|/(2ρA²)`; the other side keeps its
+    /// own component.  `segments` (counterflow and parallel flow only)
+    /// replaces the lumped ε-NTU relation by an equal-duty zone analysis with
+    /// local real-fluid properties.  See `HeatExchanger`.
+    HeatExchanger {
+        other_branch: BranchId,
+        arrangement: HeatExchangerArrangement,
+        /// Overall conductance UA \[W/K\].
+        ua: Param,
+        /// Loss coefficient of this side.
+        k: Param,
+        /// Flow area of this side \[m²\].
+        area: Param,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        segments: Option<u32>,
+    },
+    /// Gas or vapor turbine from the inlet (from) node to the exhaust (to)
+    /// node: mass flow from a map or from the Stodola ellipse / choked-nozzle
+    /// characteristic, isentropic expansion through the ideal-gas or HEOS
+    /// isentrope, shaft power and torque.  See `Turbine`.
+    Turbine {
+        /// Shaft speed \[rpm\]; the initial speed when a shaft drives it.
+        speed: Param,
+        /// Performance map.  Without one `flowModel` applies.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        map: Option<TurbineMap>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_model: Option<TurbineFlowModel>,
+        /// Ellipse design point: mass flow \[kg/s\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        design_mass_flow: Option<Param>,
+        /// Ellipse design point: inlet total pressure \[Pa\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        design_inlet_pressure: Option<Param>,
+        /// Ellipse design point: inlet total temperature \[K\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        design_inlet_temperature: Option<Param>,
+        /// Ellipse design point: pressure ratio p_in/p_out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        design_pressure_ratio: Option<Param>,
+        /// Nozzle model: stator throat area \[m²\].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nozzle_area: Option<Param>,
+        /// Nozzle model: discharge coefficient. Default 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        discharge_coefficient: Option<Param>,
+        /// Isentropic efficiency without a map (the peak value with the
+        /// velocity-ratio law).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        efficiency: Option<Param>,
+        /// Mean blade diameter \[m\] of the velocity-ratio law.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mean_diameter: Option<Param>,
+        /// Blade-to-spouting velocity ratio U/c₀ of peak efficiency.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        design_velocity_ratio: Option<Param>,
+    },
+    /// Gas compressor from the inlet (from) node to the delivery (to) node
+    /// on a β-line map: mass flow from the pressure ratio at the corrected
+    /// speed, surge and choke flags, shaft power and torque.  See
+    /// `Compressor`.
+    Compressor {
+        /// Shaft speed \[rpm\]; the initial speed when a shaft drives it.
+        speed: Param,
+        map: CompressorMap,
+    },
     /// User-code component referencing `componentLibrary[component]`.
     UserComponent {
         component: String,
@@ -306,12 +608,17 @@ pub enum ComponentKind {
     CustomResistance,
     RectChannel,
     CapillaryChannel,
+    Injector,
+    Nozzle,
+    HeatExchanger,
+    Turbine,
+    Compressor,
     UserComponent,
 }
 
 impl ComponentKind {
     /// Every component kind, in schema order.
-    pub const ALL: [ComponentKind; 19] = [
+    pub const ALL: [ComponentKind; 24] = [
         ComponentKind::Pipe,
         ComponentKind::Orifice,
         ComponentKind::CavitatingVenturi,
@@ -330,6 +637,11 @@ impl ComponentKind {
         ComponentKind::CustomResistance,
         ComponentKind::RectChannel,
         ComponentKind::CapillaryChannel,
+        ComponentKind::Injector,
+        ComponentKind::Nozzle,
+        ComponentKind::HeatExchanger,
+        ComponentKind::Turbine,
+        ComponentKind::Compressor,
         ComponentKind::UserComponent,
     ];
 
@@ -354,6 +666,11 @@ impl ComponentKind {
             ComponentKind::CustomResistance => "customResistance",
             ComponentKind::RectChannel => "rectChannel",
             ComponentKind::CapillaryChannel => "capillaryChannel",
+            ComponentKind::Injector => "injector",
+            ComponentKind::Nozzle => "nozzle",
+            ComponentKind::HeatExchanger => "heatExchanger",
+            ComponentKind::Turbine => "turbine",
+            ComponentKind::Compressor => "compressor",
             ComponentKind::UserComponent => "userComponent",
         }
     }
@@ -397,13 +714,40 @@ impl ComponentKind {
                 "initialPosition",
             ],
             ComponentKind::ReliefValve => &["crackPressure", "fullOpenPressure", "area", "cd"],
-            ComponentKind::Pump => &[],
+            ComponentKind::Pump => &[
+                "ratedSpeed",
+                "speed",
+                "efficiency",
+                "lockedRotorK",
+                "lockedRotorArea",
+            ],
             ComponentKind::AreaChange => &["areaIn", "areaOut"],
             ComponentKind::FlowSource => &["massFlow"],
             ComponentKind::Regulator => &["setPressure", "maxCdA"],
             ComponentKind::DpTable => &[],
             ComponentKind::CustomResistance => &["area", "diameter"],
             ComponentKind::UserComponent => &["area"],
+            ComponentKind::Injector => &["area", "cd"],
+            ComponentKind::Nozzle => &[
+                "throatArea",
+                "areaRatio",
+                "dischargeCoefficient",
+                "thrustEfficiency",
+            ],
+            ComponentKind::HeatExchanger => &["ua", "k", "area"],
+            ComponentKind::Turbine => &[
+                "speed",
+                "designMassFlow",
+                "designInletPressure",
+                "designInletTemperature",
+                "designPressureRatio",
+                "nozzleArea",
+                "dischargeCoefficient",
+                "efficiency",
+                "meanDiameter",
+                "designVelocityRatio",
+            ],
+            ComponentKind::Compressor => &["speed"],
             ComponentKind::RectChannel => {
                 &["width", "height", "length", "roughness", "elevationChange"]
             }
@@ -447,6 +791,11 @@ impl BranchComponent {
             BranchComponent::CustomResistance { .. } => ComponentKind::CustomResistance,
             BranchComponent::RectChannel { .. } => ComponentKind::RectChannel,
             BranchComponent::CapillaryChannel { .. } => ComponentKind::CapillaryChannel,
+            BranchComponent::Injector { .. } => ComponentKind::Injector,
+            BranchComponent::Nozzle { .. } => ComponentKind::Nozzle,
+            BranchComponent::HeatExchanger { .. } => ComponentKind::HeatExchanger,
+            BranchComponent::Turbine { .. } => ComponentKind::Turbine,
+            BranchComponent::Compressor { .. } => ComponentKind::Compressor,
             BranchComponent::UserComponent { .. } => ComponentKind::UserComponent,
         }
     }
@@ -609,8 +958,20 @@ impl BranchComponent {
                 put!("area", param(area));
                 put!("cd", param(cd));
             }
-            BranchComponent::Pump { .. } => {
+            BranchComponent::Pump {
+                rated_speed,
+                speed,
+                efficiency,
+                locked_rotor_k,
+                locked_rotor_area,
+                ..
+            } => {
                 put!("curve", V::Other);
+                put_param!("ratedSpeed", rated_speed);
+                put_param!("speed", speed);
+                put_param!("efficiency", efficiency);
+                put_param!("lockedRotorK", locked_rotor_k);
+                put_param!("lockedRotorArea", locked_rotor_area);
             }
             BranchComponent::Bend {
                 diameter,
@@ -715,6 +1076,67 @@ impl BranchComponent {
                 put_other!("initialFillFrom", initial_fill_from);
                 put_other!("stopValve", stop_valve);
             }
+            BranchComponent::Injector { area, cd, model } => {
+                put!("area", param(area));
+                put!("cd", param(cd));
+                put_other!("model", model);
+            }
+            BranchComponent::Nozzle {
+                throat_area,
+                area_ratio,
+                discharge_coefficient,
+                thrust_efficiency,
+            } => {
+                put!("throatArea", param(throat_area));
+                put!("areaRatio", param(area_ratio));
+                put_param!("dischargeCoefficient", discharge_coefficient);
+                put_param!("thrustEfficiency", thrust_efficiency);
+            }
+            BranchComponent::HeatExchanger {
+                ua,
+                k,
+                area,
+                segments,
+                ..
+            } => {
+                put!("otherBranch", V::Other);
+                put!("arrangement", V::Other);
+                put!("ua", param(ua));
+                put!("k", param(k));
+                put!("area", param(area));
+                put_plain!("segments", segments.map(f64::from).as_ref());
+            }
+            BranchComponent::Turbine {
+                speed,
+                map,
+                flow_model,
+                design_mass_flow,
+                design_inlet_pressure,
+                design_inlet_temperature,
+                design_pressure_ratio,
+                nozzle_area,
+                discharge_coefficient,
+                efficiency,
+                mean_diameter,
+                design_velocity_ratio,
+            } => {
+                put!("speed", param(speed));
+                put_other!("map", map);
+                put_other!("flowModel", flow_model);
+                put_param!("designMassFlow", design_mass_flow);
+                put_param!("designInletPressure", design_inlet_pressure);
+                put_param!("designInletTemperature", design_inlet_temperature);
+                put_param!("designPressureRatio", design_pressure_ratio);
+                put_param!("nozzleArea", nozzle_area);
+                put_param!("dischargeCoefficient", discharge_coefficient);
+                put_param!("efficiency", efficiency);
+                put_param!("meanDiameter", mean_diameter);
+                put_param!("designVelocityRatio", design_velocity_ratio);
+            }
+            BranchComponent::Compressor { speed, .. } => {
+                put!("speed", param(speed));
+                put!("map", V::Other);
+            }
             BranchComponent::UserComponent { params, area, .. } => {
                 put!("component", V::Other);
                 put_other!("params", params);
@@ -771,7 +1193,14 @@ mod tests {
 
     #[test]
     fn branch_component_kind_matches_its_type_tag() {
-        let pump = BranchComponent::Pump { curve: vec![] };
+        let pump = BranchComponent::Pump {
+            curve: vec![],
+            rated_speed: None,
+            speed: None,
+            efficiency: None,
+            locked_rotor_k: None,
+            locked_rotor_area: None,
+        };
         assert_eq!(pump.kind(), ComponentKind::Pump);
         let json = serde_json::to_value(&pump).unwrap();
         assert_eq!(json["type"], "pump");
@@ -795,7 +1224,8 @@ mod tests {
                 "discArea": 2e-4, "initialPosition": 0.1}),
             json!({"type": "reliefValve", "crackPressure": 1e5, "fullOpenPressure": 2e5,
                 "area": 1e-4, "cd": 0.6}),
-            json!({"type": "pump", "curve": [[0, 100], [1, 50]]}),
+            json!({"type": "pump", "curve": [[0, 100], [1, 50]], "ratedSpeed": 3000.0, "speed": 2400.0,
+                "efficiency": 0.7, "lockedRotorK": 5.0, "lockedRotorArea": 1e-3}),
             json!({"type": "bend", "diameter": 0.05, "angle": 90.0, "rOverD": 1.5, "roughness": 1e-5}),
             json!({"type": "areaChange", "areaIn": 1e-3, "areaOut": 2e-3}),
             json!({"type": "flowSource", "massFlow": 0.1, "massFlowSchedule": [[0, 0.1], [1, 0.2]]}),
@@ -815,6 +1245,25 @@ mod tests {
                 "capillaryPressure": 100.0, "gasViscosity": 1.8e-5, "initialFill": 0.5,
                 "initialFillFrom": "to",
                 "stopValve": {"end": "to", "expansionAngle": 90.0, "burstPressure": 500.0}}),
+            json!({"type": "injector", "area": 1e-5, "cd": 0.7, "model": "dyer"}),
+            json!({"type": "nozzle", "throatArea": 1e-4, "areaRatio": 10.0,
+                "dischargeCoefficient": 0.98, "thrustEfficiency": 0.95}),
+            json!({"type": "heatExchanger", "otherBranch": "b2", "arrangement": "counterflow",
+                "ua": 500.0, "k": 2.0, "area": 1e-3, "segments": 10}),
+            json!({"type": "turbine", "speed": 30000.0,
+                "map": {"speeds": [1.0, 2.0], "pressureRatios": [1.5, 2.0],
+                    "flow": [[1.0, 1.1], [1.0, 1.1]], "efficiency": [[0.8, 0.8], [0.8, 0.8]],
+                    "speedScale": 1.0, "flowScale": 1.0, "pressureRatioScale": 1.0,
+                    "efficiencyScale": 1.0, "referenceTemperature": 288.15,
+                    "referencePressure": 101325.0, "source": "s"},
+                "flowModel": "ellipse", "designMassFlow": 1.0, "designInletPressure": 2e6,
+                "designInletTemperature": 900.0, "designPressureRatio": 10.0,
+                "nozzleArea": 1e-4, "dischargeCoefficient": 0.95, "efficiency": 0.6,
+                "meanDiameter": 0.1, "designVelocityRatio": 0.3}),
+            json!({"type": "compressor", "speed": 30000.0,
+                "map": {"speeds": [1.0, 2.0], "betas": [1.0, 2.0],
+                    "flow": [[1.0, 1.1], [2.0, 2.1]], "pressureRatio": [[1.5, 1.4], [2.0, 1.8]],
+                    "efficiency": [[0.8, 0.8], [0.8, 0.8]]}}),
             json!({"type": "userComponent", "component": "lib", "params": {"a": 1.0}, "area": 1e-4}),
         ]
     }

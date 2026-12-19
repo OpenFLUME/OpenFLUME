@@ -38,13 +38,17 @@ pub enum ChannelEntity {
     Branch,
     SolidNode,
     Conductor,
+    Interface,
+    Shaft,
 }
 
-pub const ENTITY_KINDS: [ChannelEntity; 4] = [
+pub const ENTITY_KINDS: [ChannelEntity; 6] = [
     ChannelEntity::Node,
     ChannelEntity::Branch,
     ChannelEntity::SolidNode,
     ChannelEntity::Conductor,
+    ChannelEntity::Interface,
+    ChannelEntity::Shaft,
 ];
 
 impl ChannelEntity {
@@ -54,6 +58,8 @@ impl ChannelEntity {
             ChannelEntity::Branch => "branch",
             ChannelEntity::SolidNode => "solidNode",
             ChannelEntity::Conductor => "conductor",
+            ChannelEntity::Interface => "interface",
+            ChannelEntity::Shaft => "shaft",
         }
     }
 
@@ -68,6 +74,8 @@ impl ChannelEntity {
             ChannelEntity::Branch => ChannelField::Mdot,
             ChannelEntity::SolidNode => ChannelField::Temperature,
             ChannelEntity::Conductor => ChannelField::HeatRate,
+            ChannelEntity::Interface => ChannelField::Position,
+            ChannelEntity::Shaft => ChannelField::ShaftSpeed,
         }
     }
 
@@ -78,6 +86,8 @@ impl ChannelEntity {
             ChannelEntity::Branch => "Branches",
             ChannelEntity::SolidNode => "Solid nodes",
             ChannelEntity::Conductor => "Conductors",
+            ChannelEntity::Interface => "Interfaces",
+            ChannelEntity::Shaft => "Shafts",
         }
     }
 
@@ -87,6 +97,8 @@ impl ChannelEntity {
             ChannelEntity::Branch => Selection::Branch(id.into()),
             ChannelEntity::SolidNode => Selection::SolidNode(id.into()),
             ChannelEntity::Conductor => Selection::Conductor(id.into()),
+            ChannelEntity::Interface => Selection::Interface(id.into()),
+            ChannelEntity::Shaft => Selection::Shaft(id.into()),
         }
     }
 }
@@ -118,11 +130,42 @@ pub enum ChannelField {
     Reynolds,
     Mach,
     CapillaryFill,
+    Thrust,
+    SpecificImpulse,
     // conductors
     HeatRate,
     HeatFlux,
     HeatTransferCoeff,
     FWet,
+    // phase-change solids
+    MeltFraction,
+    // heat pipes
+    LimitHeatRate,
+    LimitMargin,
+    VaporTemperature,
+    // thermoelectric modules
+    Current,
+    HeatRejected,
+    ElectricPower,
+    Cop,
+    // moving-boundary interfaces
+    Position,
+    VolumeFrom,
+    VolumeTo,
+    InterfaceForce,
+    StopForce,
+    BottomedOut,
+    // shafts (and the power a machine branch puts into its shaft)
+    ShaftSpeed,
+    MotorTorque,
+    LossTorque,
+    NetTorque,
+    ShaftPower,
+    // heat exchangers (on the exchanger branch)
+    HxDuty,
+    HxEffectiveness,
+    HxNtu,
+    HxApproach,
 }
 
 impl ChannelField {
@@ -153,10 +196,35 @@ impl ChannelField {
             Reynolds => "reynolds",
             Mach => "mach",
             CapillaryFill => "capillaryFill",
+            Thrust => "thrust",
+            SpecificImpulse => "specificImpulse",
             HeatRate => "heatRate",
             HeatFlux => "heatFlux",
             HeatTransferCoeff => "heatTransferCoeff",
             FWet => "fWet",
+            MeltFraction => "meltFraction",
+            LimitHeatRate => "limitHeatRate",
+            LimitMargin => "limitMargin",
+            VaporTemperature => "vaporTemperature",
+            Current => "current",
+            HeatRejected => "heatRejected",
+            ElectricPower => "power",
+            Cop => "cop",
+            Position => "position",
+            VolumeFrom => "volumeFrom",
+            VolumeTo => "volumeTo",
+            InterfaceForce => "force",
+            StopForce => "stopForce",
+            BottomedOut => "bottomedOut",
+            ShaftSpeed => "speed",
+            MotorTorque => "motorTorque",
+            LossTorque => "lossTorque",
+            NetTorque => "netTorque",
+            ShaftPower => "shaftPower",
+            HxDuty => "duty",
+            HxEffectiveness => "effectiveness",
+            HxNtu => "ntu",
+            HxApproach => "approachTemperature",
         }
     }
 
@@ -167,7 +235,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 27] = [
+const ALL_FIELDS: [ChannelField; 52] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -191,10 +259,35 @@ const ALL_FIELDS: [ChannelField; 27] = [
     F::Reynolds,
     F::Mach,
     F::CapillaryFill,
+    F::Thrust,
+    F::SpecificImpulse,
     F::HeatRate,
     F::HeatFlux,
     F::HeatTransferCoeff,
     F::FWet,
+    F::MeltFraction,
+    F::LimitHeatRate,
+    F::LimitMargin,
+    F::VaporTemperature,
+    F::Current,
+    F::HeatRejected,
+    F::ElectricPower,
+    F::Cop,
+    F::Position,
+    F::VolumeFrom,
+    F::VolumeTo,
+    F::InterfaceForce,
+    F::StopForce,
+    F::BottomedOut,
+    F::ShaftSpeed,
+    F::MotorTorque,
+    F::LossTorque,
+    F::NetTorque,
+    F::ShaftPower,
+    F::HxDuty,
+    F::HxEffectiveness,
+    F::HxNtu,
+    F::HxApproach,
 ];
 
 /// Which result mode(s) can carry the channel.
@@ -228,7 +321,7 @@ const fn meta(
     }
 }
 
-use ChannelAvailability::{Both, Transient};
+use ChannelAvailability::{Both, Steady, Transient};
 use QuantityKind as Q;
 
 /// Per-entity field declaration order = the canonical listing order.
@@ -276,7 +369,7 @@ const NODE_FIELDS: [(ChannelField, FieldMeta); 14] = [
     ),
 ];
 
-const BRANCH_FIELDS: [(ChannelField, FieldMeta); 9] = [
+const BRANCH_FIELDS: [(ChannelField, FieldMeta); 16] = [
     (F::Mdot, meta("Mass flow", Q::MassFlow, Both, true)),
     (F::DP, meta("Pressure drop", Q::Pressure, Both, true)),
     (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
@@ -295,14 +388,45 @@ const BRANCH_FIELDS: [(ChannelField, FieldMeta); 9] = [
         F::CapillaryFill,
         meta("Liquid fill", Q::Dimensionless, Both, false),
     ),
+    // No force quantity in the unit system: SI newtons and seconds.
+    (
+        F::Thrust,
+        meta("Nozzle thrust (N)", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::SpecificImpulse,
+        meta("Specific impulse (s)", Q::Dimensionless, Both, false),
+    ),
+    // A machine on a shaft: torque on the shaft × shaft speed (positive
+    // drives the shaft).
+    (F::ShaftPower, meta("Shaft power", Q::Power, Both, true)),
+    // A heat exchanger, from its own branch: the duty hot to cold and the
+    // terminal approach (a temperature difference: kelvin in every unit
+    // system).  Steady results only; a transient records no exchanger state.
+    (F::HxDuty, meta("Exchanger duty", Q::Power, Steady, false)),
+    (
+        F::HxEffectiveness,
+        meta("Effectiveness", Q::Dimensionless, Steady, false),
+    ),
+    (F::HxNtu, meta("NTU", Q::Dimensionless, Steady, false)),
+    (
+        F::HxApproach,
+        meta("Approach (K)", Q::Dimensionless, Steady, false),
+    ),
 ];
 
-const SOLID_FIELDS: [(ChannelField, FieldMeta); 1] = [(
-    F::Temperature,
-    meta("Temperature", Q::Temperature, Both, false),
-)];
+const SOLID_FIELDS: [(ChannelField, FieldMeta); 2] = [
+    (
+        F::Temperature,
+        meta("Temperature", Q::Temperature, Both, false),
+    ),
+    (
+        F::MeltFraction,
+        meta("Melt fraction", Q::Dimensionless, Both, false),
+    ),
+];
 
-const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 4] = [
+const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 11] = [
     (F::HeatRate, meta("Heat rate", Q::Power, Both, true)),
     (F::HeatFlux, meta("Heat flux", Q::HeatFlux, Both, true)),
     (
@@ -313,6 +437,68 @@ const CONDUCTOR_FIELDS: [(ChannelField, FieldMeta); 4] = [
         F::FWet,
         meta("Wetted fraction", Q::Dimensionless, Transient, false),
     ),
+    (
+        F::LimitHeatRate,
+        meta("Transport limit", Q::Power, Both, false),
+    ),
+    (
+        F::LimitMargin,
+        meta("Limit margin", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::VaporTemperature,
+        meta("Vapor temperature", Q::Temperature, Both, false),
+    ),
+    (
+        F::Current,
+        meta("Current (A)", Q::Dimensionless, Both, true),
+    ),
+    (F::HeatRejected, meta("Heat rejected", Q::Power, Both, true)),
+    (
+        F::ElectricPower,
+        meta("Electrical power", Q::Power, Both, true),
+    ),
+    (F::Cop, meta("COP", Q::Dimensionless, Both, true)),
+];
+
+// No force quantity in the unit system: SI newtons.
+const INTERFACE_FIELDS: [(ChannelField, FieldMeta); 7] = [
+    (F::Position, meta("Position", Q::Length, Both, true)),
+    (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
+    (F::VolumeFrom, meta("Volume (from)", Q::Volume, Both, false)),
+    (F::VolumeTo, meta("Volume (to)", Q::Volume, Both, false)),
+    (
+        F::InterfaceForce,
+        meta("Pressure force (N)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::StopForce,
+        meta("Stop force (N)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::BottomedOut,
+        meta("Bottomed out (0/1)", Q::Dimensionless, Both, false),
+    ),
+];
+
+// No torque or rotational-speed quantity in the unit system: rpm and N·m.
+const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
+    (
+        F::ShaftSpeed,
+        meta("Speed (rpm)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::MotorTorque,
+        meta("Motor torque (N·m)", Q::Dimensionless, Both, true),
+    ),
+    (
+        F::LossTorque,
+        meta("Loss torque (N·m)", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::NetTorque,
+        meta("Net torque (N·m)", Q::Dimensionless, Both, true),
+    ),
 ];
 
 /// The declared fields of an entity, in canonical order.
@@ -322,6 +508,8 @@ pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMet
         ChannelEntity::Branch => &BRANCH_FIELDS,
         ChannelEntity::SolidNode => &SOLID_FIELDS,
         ChannelEntity::Conductor => &CONDUCTOR_FIELDS,
+        ChannelEntity::Interface => &INTERFACE_FIELDS,
+        ChannelEntity::Shaft => &SHAFT_FIELDS,
     }
 }
 
@@ -529,6 +717,32 @@ fn steady_source(
             })
             .flatten();
     }
+    if field == F::ShaftPower {
+        return (entity == ChannelEntity::Branch)
+            .then(|| {
+                r.shafts.as_ref()?.values().find_map(|s| {
+                    s.member_torques
+                        .get(id)
+                        .map(|t| t * s.speed * std::f64::consts::TAU / 60.0)
+                })
+            })
+            .flatten();
+    }
+    if matches!(
+        field,
+        F::HxDuty | F::HxEffectiveness | F::HxNtu | F::HxApproach
+    ) {
+        if entity != ChannelEntity::Branch {
+            return None;
+        }
+        let hx = r.heat_exchangers.as_ref()?.get(id)?;
+        return match field {
+            F::HxDuty => Some(hx.duty),
+            F::HxEffectiveness => Some(hx.effectiveness),
+            F::HxNtu => Some(hx.ntu),
+            _ => hx.approach_temperature,
+        };
+    }
     match entity {
         ChannelEntity::Node => {
             let n = r.nodes.get(id)?;
@@ -559,19 +773,57 @@ fn steady_source(
                 F::MassFlux => b.mass_flux,
                 F::DynamicPressure => b.dynamic_pressure,
                 F::Mach => b.mach,
+                F::Thrust => b.nozzle?.thrust,
+                F::SpecificImpulse => b.nozzle?.specific_impulse,
                 _ => None,
             }
         }
-        ChannelEntity::SolidNode => match field {
-            F::Temperature => r.solid_nodes.as_ref()?.get(id).map(|s| s.temperature),
-            _ => None,
-        },
+        ChannelEntity::SolidNode => {
+            let s = r.solid_nodes.as_ref()?.get(id)?;
+            match field {
+                F::Temperature => Some(s.temperature),
+                F::MeltFraction => s.melt_fraction,
+                _ => None,
+            }
+        }
         ChannelEntity::Conductor => {
             let c = r.conductors.as_ref()?.get(id)?;
+            let hp = c.heat_pipe.as_ref();
+            let te = c.thermoelectric.as_ref();
             match field {
                 F::HeatRate => Some(c.heat_rate),
                 F::HeatFlux => c.heat_flux,
                 F::HeatTransferCoeff => c.heat_transfer_coeff,
+                F::LimitHeatRate => hp.map(|h| h.limit_heat_rate),
+                F::LimitMargin => hp.map(|h| h.limit_margin),
+                F::VaporTemperature => hp.map(|h| h.vapor_temperature),
+                F::Current => te.map(|t| t.current),
+                F::HeatRejected => te.map(|t| t.heat_rejected),
+                F::ElectricPower => te.map(|t| t.power),
+                F::Cop => te.map(|t| t.cop),
+                _ => None,
+            }
+        }
+        ChannelEntity::Interface => {
+            let i = r.interfaces.as_ref()?.get(id)?;
+            match field {
+                F::Position => Some(i.position),
+                F::Velocity => Some(i.velocity),
+                F::VolumeFrom => i.volume_from,
+                F::VolumeTo => i.volume_to,
+                F::InterfaceForce => Some(i.force),
+                F::StopForce => Some(i.stop_force),
+                F::BottomedOut => Some(if i.bottomed_out { 1.0 } else { 0.0 }),
+                _ => None,
+            }
+        }
+        ChannelEntity::Shaft => {
+            let s = r.shafts.as_ref()?.get(id)?;
+            match field {
+                F::ShaftSpeed => Some(s.speed),
+                F::MotorTorque => Some(s.motor_torque),
+                F::LossTorque => Some(s.loss_torque),
+                F::NetTorque => Some(s.net_torque),
                 _ => None,
             }
         }
@@ -633,6 +885,22 @@ fn transient_source<'a>(
             })
             .flatten();
     }
+    if field == F::ShaftPower {
+        return (entity == ChannelEntity::Branch)
+            .then(|| {
+                r.shafts.as_ref()?.values().find_map(|s| {
+                    s.member_torques.get(id).map(|t| {
+                        Cow::Owned(
+                            t.iter()
+                                .zip(&s.speed)
+                                .map(|(t, n)| t * n * std::f64::consts::TAU / 60.0)
+                                .collect::<Vec<f64>>(),
+                        )
+                    })
+                })
+            })
+            .flatten();
+    }
     match entity {
         ChannelEntity::Node => {
             let n = r.nodes.get(id)?;
@@ -664,23 +932,77 @@ fn transient_source<'a>(
                 F::MassFlux => some_slice(&b.flow.mass_flux),
                 F::DynamicPressure => some_slice(&b.flow.dynamic_pressure),
                 F::Mach => some_slice(&b.flow.mach),
+                F::Thrust => b
+                    .flow
+                    .nozzle
+                    .as_ref()
+                    .map(|n| Cow::Borrowed(n.thrust.as_slice())),
+                F::SpecificImpulse => b
+                    .flow
+                    .nozzle
+                    .as_ref()
+                    .map(|n| Cow::Borrowed(n.specific_impulse.as_slice())),
                 _ => None,
             }
         }
-        ChannelEntity::SolidNode => match field {
-            F::Temperature => r
-                .solid_nodes
-                .as_ref()?
-                .get(id)
-                .map(|s| Cow::Borrowed(s.temperature.as_slice())),
-            _ => None,
-        },
+        ChannelEntity::SolidNode => {
+            let s = r.solid_nodes.as_ref()?.get(id)?;
+            match field {
+                F::Temperature => Some(Cow::Borrowed(s.temperature.as_slice())),
+                F::MeltFraction => some_slice(&s.melt_fraction),
+                _ => None,
+            }
+        }
         ChannelEntity::Conductor => {
             let c = r.conductors.as_ref()?.get(id)?;
+            let hp = c.heat_pipe.as_ref();
+            let te = c.thermoelectric.as_ref();
+            let slice = |v: &'a Vec<f64>| Cow::Borrowed(v.as_slice());
             match field {
                 F::HeatRate => Some(Cow::Borrowed(c.heat_rate.as_slice())),
                 F::HeatFlux => some_slice(&c.heat_flux),
                 F::HeatTransferCoeff => some_slice(&c.heat_transfer_coeff),
+                F::LimitHeatRate => hp.map(|h| slice(&h.limit_heat_rate)),
+                F::LimitMargin => hp.map(|h| slice(&h.limit_margin)),
+                F::VaporTemperature => hp.map(|h| slice(&h.vapor_temperature)),
+                F::Current => te.map(|t| slice(&t.current)),
+                F::HeatRejected => te.map(|t| slice(&t.heat_rejected)),
+                F::ElectricPower => te.map(|t| slice(&t.power)),
+                F::Cop => te.map(|t| slice(&t.cop)),
+                _ => None,
+            }
+        }
+        ChannelEntity::Interface => {
+            let i = r.interfaces.as_ref()?.get(id)?;
+            // A boundary node's volume is NaN throughout: not a channel.
+            let volume = |v: &'a Vec<f64>| {
+                v.iter()
+                    .any(|x| x.is_finite())
+                    .then_some(Cow::Borrowed(v.as_slice()))
+            };
+            match field {
+                F::Position => Some(Cow::Borrowed(i.position.as_slice())),
+                F::Velocity => Some(Cow::Borrowed(i.velocity.as_slice())),
+                F::VolumeFrom => volume(&i.volume_from),
+                F::VolumeTo => volume(&i.volume_to),
+                F::InterfaceForce => Some(Cow::Borrowed(i.force.as_slice())),
+                F::StopForce => Some(Cow::Borrowed(i.stop_force.as_slice())),
+                F::BottomedOut => Some(Cow::Owned(
+                    i.bottomed_out
+                        .iter()
+                        .map(|b| if *b { 1.0 } else { 0.0 })
+                        .collect::<Vec<f64>>(),
+                )),
+                _ => None,
+            }
+        }
+        ChannelEntity::Shaft => {
+            let s = r.shafts.as_ref()?.get(id)?;
+            match field {
+                F::ShaftSpeed => Some(Cow::Borrowed(s.speed.as_slice())),
+                F::MotorTorque => Some(Cow::Borrowed(s.motor_torque.as_slice())),
+                F::LossTorque => Some(Cow::Borrowed(s.loss_torque.as_slice())),
+                F::NetTorque => Some(Cow::Borrowed(s.net_torque.as_slice())),
                 _ => None,
             }
         }
@@ -727,6 +1049,20 @@ fn element_ids(config: &NetworkConfig) -> Vec<(ChannelEntity, String)> {
             .flatten()
             .map(|c| (ChannelEntity::Conductor, c.id.to_string())),
     );
+    out.extend(
+        config
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|i| (ChannelEntity::Interface, i.id.to_string())),
+    );
+    out.extend(
+        config
+            .shafts
+            .iter()
+            .flatten()
+            .map(|s| (ChannelEntity::Shaft, s.id.clone())),
+    );
     out
 }
 
@@ -753,6 +1089,12 @@ pub fn build_label_map(
     for c in config.conductors.iter().flatten() {
         put(ChannelEntity::Conductor, c.id.as_str(), c.label.as_deref());
     }
+    for i in config.interfaces.iter().flatten() {
+        put(ChannelEntity::Interface, i.id.as_str(), i.label.as_deref());
+    }
+    for s in config.shafts.iter().flatten() {
+        put(ChannelEntity::Shaft, &s.id, s.label.as_deref());
+    }
     map
 }
 
@@ -777,6 +1119,18 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .iter()
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Conductor, k.to_string())),
+            );
+            out.extend(
+                r.interfaces
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Interface, k.to_string())),
+            );
+            out.extend(
+                r.shafts
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Shaft, k.clone())),
             );
         }
         SolveOutput::Transient(r) => {
@@ -809,6 +1163,18 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .iter()
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Conductor, k.to_string())),
+            );
+            out.extend(
+                r.interfaces
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Interface, k.to_string())),
+            );
+            out.extend(
+                r.shafts
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Shaft, k.clone())),
             );
         }
     }
@@ -1065,6 +1431,8 @@ fn selection_entity_id(selection: &Selection) -> Option<(ChannelEntity, &str)> {
         Selection::Branch(id) => Some((ChannelEntity::Branch, id.as_str())),
         Selection::SolidNode(id) => Some((ChannelEntity::SolidNode, id.as_str())),
         Selection::Conductor(id) => Some((ChannelEntity::Conductor, id.as_str())),
+        Selection::Interface(id) => Some((ChannelEntity::Interface, id.as_str())),
+        Selection::Shaft(id) => Some((ChannelEntity::Shaft, id.as_str())),
         _ => None,
     }
 }

@@ -96,8 +96,8 @@ schema, `crates/core/src/schema/results.rs`), with accessors on top:
 
 | Result | Accessors |
 | --- | --- |
-| Both | `converged`, `aborted`, `warnings`; `nodes`, `branches`, `solid_nodes`, `conductors`, `junctions`, `final_registers`; `node(id)`, `branch(id)`; `assess()`, the post-solve findings (dominant losses, choking, imbalances) |
-| Steady | `iterations`, `residual`; `nodes_frame()` and `branches_frame()` return pandas DataFrames |
+| Both | `converged`, `aborted`, `warnings`; `nodes`, `branches`, `solid_nodes`, `conductors`, `junctions`, `interfaces`, `shafts`, `final_registers`; `node(id)`, `branch(id)`; `assess()`, the post-solve findings (dominant losses, choking, imbalances) |
+| Steady | `iterations`, `newton_iterations` (every Newton iteration of the solve, the shaft speed search included), `residual`; `nodes_frame()` and `branches_frame()` return pandas DataFrames |
 | Transient | `times` and `series(id, quantity)` return numpy arrays if numpy is installed; `stats` holds step statistics; `frame(kind="nodes")` returns a pandas DataFrame indexed by `time`, with `(id, quantity)` columns |
 
 Always check `converged`. The solver returns its best state either way.
@@ -113,6 +113,7 @@ lox.state_ph(2e6, h)                  # dict: T, rho, quality, phase, ...
 of.Fluid.air(); of.Fluid.water(); of.Fluid.ideal_gas(R=..., gamma=..., mu=...)
 of.Fluid.incompressible(rho=..., mu=..., cp=...)
 of.Fluid.coolant("MPG", 0.4)          # CoolProp INCOMP coolant; of.fluids(incomp=True) lists 120
+of.Fluid.thermally_perfect(0.03)      # Jet-A products at FAR 0.03, cp(T) from the NASA polynomials
 net.config["fluid"] = of.Fluid.coolant("MEG", 0.3).spec   # use it as a network's fluid
 of.combustion_gas("lox-rp1", pc=7e6, of=2.6)   # CEA equilibrium tables
 ```

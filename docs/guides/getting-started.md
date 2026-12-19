@@ -79,7 +79,7 @@ is wrong with the installation or the code. Please
 
 **[Open "Tank blowdown" →](https://openflume.github.io/OpenFLUME/#example=tank-blowdown)**
 
-Or use **Examples** → _Applications_ → **Tank blowdown**. A 0.1 m³ tank of air
+Or use **Examples** → _Fluid systems_ → **Tank blowdown**. A 0.1 m³ tank of air
 at 500 kPa and 300 K vents through an orifice to 101 325 Pa for 5 s, with a
 fixed 0.01 s time step.
 

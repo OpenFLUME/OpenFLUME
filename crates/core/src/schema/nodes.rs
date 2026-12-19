@@ -162,6 +162,11 @@ pub struct FluidNode {
     pub temperature_schedule: Option<Vec<Pair>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gas_cushion: Option<GasCushion>,
+    /// Wall compliance dV/dP \[m³/Pa\] of a flexible tank or line: the node
+    /// volume is `volume + compliance·(P − pressure)`, with `pressure` the
+    /// initial pressure.  Internal nodes, transient storage only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compliance: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mass_fractions: Option<IndexMap<String, f64>>,
     /// Named fluid from `fluids`. Absent means the network default

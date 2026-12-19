@@ -31,7 +31,7 @@ current features, licensing, and pricing.
 - **A record of industrial use** in each tool's target sectors, plus vendor
   documentation, training, and commercial support.
 - **Capabilities OpenFLUME lacks**, varying by product: for example dedicated
-  surge and waterhammer analysis, compressor and turbine maps, wider two-phase
+  surge and waterhammer analysis, stage-by-stage turbomachinery, wider two-phase
   modeling, co-simulation interfaces, and integration with other engineering
   tools.
 
@@ -74,9 +74,9 @@ current features, licensing, and pricing.
 - **Water hammer and fast valve transients** governed by acoustic wave
   timing. OpenFLUME has lumped inertia only, with no method of
   characteristics.
-- **Compressor or turbine systems.** Turbomachinery is a pump curve only,
-  with no shaft-work heating.
-- **Shocks**, over-expanded nozzles, or supersonic-to-subsonic transitions.
+- **Detailed compressor or turbine systems.** Turbines and compressors are
+  lumped map machines on a shaft, with no stage stacking or surge cycle.
+- **Shocks**, separated nozzles, or supersonic-to-subsonic transitions.
 - **High-void-fraction two-phase pressure drop.** OpenFLUME uses HEM only,
   which under-predicts it.
 - **Cavitation risk on pumps and valves.** Cavitation is modeled only at the
@@ -85,7 +85,7 @@ current features, licensing, and pricing.
 - **Results of record** for design reviews, certification, or safety cases,
   where your organization requires a qualified, supported tool.
 - **Large libraries of vendor-specific components** (valves, fittings, HVAC,
-  automotive, process plant). OpenFLUME has 19 branch types, plus user
+  automotive, process plant). OpenFLUME has 24 branch types, plus user
   Rhai components you would have to write and validate yourself.
 
 The full list of structural limits is

@@ -29,6 +29,7 @@ fn model() -> Box<dyn CombustionModel> {
         propellants: RP1,
         efficiency: None,
     })
+    .unwrap()
 }
 
 fn close_to(a: f64, b: f64, digits: i32) {
@@ -193,6 +194,16 @@ mod table_integrity_and_lookup_errors {
                     assert!(t.cstar[i][j] > 1000.0);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn propellant_names_are_the_persisted_names() {
+        for p in CombustionPropellants::ALL {
+            assert_eq!(
+                serde_json::to_value(p).unwrap(),
+                serde_json::json!(p.as_str())
+            );
         }
     }
 

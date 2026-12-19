@@ -2,12 +2,15 @@
 
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
-use super::glyphs::{EdgePath, draw_branch, draw_conductor, draw_node};
+use super::glyphs::{
+    EdgePath, SHAFT_BADGE_RADIUS, draw_branch, draw_conductor, draw_hx_link, draw_interface,
+    draw_node, draw_shaft,
+};
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
 use crate::state::canvas_geometry::edge_glyph_scale;
 use crate::state::canvas_readouts::Readouts;
-use crate::state::channels::ChannelEntity;
+use crate::state::channels::{ChannelEntity, ChannelField};
 use crate::state::color_data::{ColorData, color_for_value};
 use crate::state::ground_grid::{GridLineKind, GridPiece, canvas_grid_spacing};
 use crate::state::selection::{EntityKind, Selection};
@@ -24,6 +27,8 @@ pub enum Hit {
     Note(String),
     Branch(String),
     Conductor(String),
+    Interface(String),
+    Shaft(String),
 }
 
 impl Hit {
@@ -34,7 +39,9 @@ impl Hit {
             | Hit::Group(i)
             | Hit::Note(i)
             | Hit::Branch(i)
-            | Hit::Conductor(i) => i,
+            | Hit::Conductor(i)
+            | Hit::Interface(i)
+            | Hit::Shaft(i) => i,
         }
     }
 }
@@ -148,6 +155,23 @@ pub struct DrawnEdges {
     pts: Vec<Pos2>,
     /// Per edge, in scene order: its id and its range in `pts`.
     spans: Vec<(String, usize, usize)>,
+    /// The heat-exchanger links drawn last frame.
+    pub hx: Vec<DrawnHxLink>,
+}
+
+/// A heat-exchanger link as drawn (tests).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnHxLink {
+    /// The exchanger branch.
+    pub id: String,
+    /// The two symbol centres (screen).
+    pub a: Pos2,
+    pub b: Pos2,
+    /// Hovered or selected (either pass).
+    pub highlighted: bool,
+    /// Colored by the result.
+    pub tinted: bool,
+    pub readout: Option<String>,
 }
 
 impl DrawnEdges {
@@ -287,6 +311,7 @@ fn label_text<'a>(
                 let entity = match e.kind {
                     EdgeKind::Branch(_) => ChannelEntity::Branch,
                     EdgeKind::Conductor(_) => ChannelEntity::Conductor,
+                    EdgeKind::Interface(_) => ChannelEntity::Interface,
                 };
                 readouts?.get(entity, &e.id).map(Cow::Borrowed)
             } else {
@@ -661,7 +686,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
         let opacity = scene.edge_opacity(e);
         let faded = faded_painter(painter, opacity);
         let painter = &faded;
-        let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) if h == &e.id);
+        let hovered = matches!((&e.kind, c.hover), (EdgeKind::Branch(_), Some(Hit::Branch(h))) | (EdgeKind::Conductor(_), Some(Hit::Conductor(h))) | (EdgeKind::Interface(_), Some(Hit::Interface(h))) if h == &e.id);
         match &e.kind {
             EdgeKind::Branch(component) => {
                 let selected = c.selected(EntityKind::Branch, &e.id);
@@ -740,6 +765,137 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
                         opacity,
                     );
                 }
+            }
+            EdgeKind::Interface(kind) => {
+                let selected = c.selected(EntityKind::Interface, &e.id);
+                let tint = c.tint(ChannelEntity::Interface, &e.id);
+                draw_interface(painter, path, kind, zoom, selected, hovered, tint);
+                let forced = selected || hovered;
+                if c.show_labels && (tier >= ZoomTier::Full || forced) {
+                    let beside = (7.0 * zoom + 4.0).max(8.0);
+                    let (at, align) = edge_label_anchor(mid, n, 18.0, beside);
+                    push(
+                        LabelOwner::Edge(ei),
+                        false,
+                        forced,
+                        7,
+                        at,
+                        align,
+                        None,
+                        if selected {
+                            theme::SELECT
+                        } else {
+                            theme::TEXT_3
+                        },
+                        opacity,
+                    );
+                    let (at, align) = edge_label_anchor(mid, n, 30.0, beside);
+                    push(
+                        LabelOwner::Edge(ei),
+                        true,
+                        forced,
+                        8,
+                        at,
+                        align,
+                        None,
+                        theme::TEXT_3,
+                        opacity,
+                    );
+                }
+            }
+        }
+    }
+
+    // Heat exchangers: a thermal link from the exchanger to its other pass.
+    drawn.hx.clear();
+    for l in &scene.hx_links {
+        let Some((a, b)) = scene.hx_link_geometry(l) else {
+            continue;
+        };
+        let (a, b) = (c.s(a), c.s(b));
+        let selected =
+            c.selected(EntityKind::Branch, &l.hx) || c.selected(EntityKind::Branch, &l.other);
+        let hovered = matches!(c.hover, Some(Hit::Branch(id)) if *id == l.hx || *id == l.other);
+        // Colored by duty when the diagram is colored by an exchanger quantity.
+        let tint = c
+            .colors
+            .filter(|cd| {
+                matches!(
+                    cd.field,
+                    Some(
+                        ChannelField::HxDuty
+                            | ChannelField::HxEffectiveness
+                            | ChannelField::HxNtu
+                            | ChannelField::HxApproach
+                    )
+                )
+            })
+            .and_then(|_| c.tint(ChannelEntity::Branch, &l.hx));
+        draw_hx_link(painter, a, b, zoom, selected, hovered, tint);
+        let readout = c.readouts.and_then(|r| r.exchanger(&l.hx));
+        drawn.hx.push(DrawnHxLink {
+            id: l.hx.clone(),
+            a,
+            b,
+            highlighted: selected || hovered,
+            tinted: tint.is_some(),
+            readout: readout.map(str::to_string),
+        });
+        if c.show_labels
+            && let Some(v) = readout
+        {
+            // Beside the link's middle (above a level link, right of a
+            // steep one): the passes' names sit on their far sides.
+            let mid = a + (b - a) * 0.5;
+            let level = (b - a).x.abs() >= (b - a).y.abs();
+            let (at, align) = if level {
+                (mid - vec2(0.0, 5.0), Align2::CENTER_BOTTOM)
+            } else {
+                (mid + vec2(6.0, 0.0), Align2::LEFT_CENTER)
+            };
+            painter.text(
+                at,
+                align,
+                v,
+                font::LABEL.font_id(),
+                if selected {
+                    theme::SELECT
+                } else {
+                    theme::TEXT_3
+                },
+            );
+        }
+    }
+
+    // Shafts over the branches they drive, under the nodes.
+    for s in &scene.shafts {
+        let (badge, mids) = scene.shaft_geometry(s);
+        let badge = c.s(badge);
+        let mids: Vec<Pos2> = mids.into_iter().map(|m| c.s(m)).collect();
+        let selected = c.selected(EntityKind::Shaft, &s.id);
+        let hovered = c.hover == Some(&Hit::Shaft(s.id.clone()));
+        draw_shaft(painter, badge, &mids, zoom, selected, hovered);
+        if c.show_labels && (tier >= ZoomTier::Names || selected || hovered) {
+            let at = badge + vec2((SHAFT_BADGE_RADIUS * zoom).max(5.0) * 1.6 + 4.0, 0.0);
+            painter.text(
+                at,
+                Align2::LEFT_CENTER,
+                &s.label,
+                font::LABEL.font_id(),
+                if selected {
+                    theme::SELECT
+                } else {
+                    theme::TEXT_3
+                },
+            );
+            if let Some(v) = c.readout(ChannelEntity::Shaft, &s.id) {
+                painter.text(
+                    at + vec2(0.0, 12.0),
+                    Align2::LEFT_CENTER,
+                    v,
+                    font::LABEL.font_id(),
+                    theme::TEXT_3,
+                );
             }
         }
     }

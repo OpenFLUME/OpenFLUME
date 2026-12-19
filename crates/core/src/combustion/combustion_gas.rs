@@ -74,7 +74,7 @@ pub struct CombustionGasResult {
 
 /// Propellant pairs with a committed table, in table order.
 pub fn list_combustion_propellants() -> Vec<CombustionPropellants> {
-    vec![CombustionPropellants::LoxRp1, CombustionPropellants::LoxCh4]
+    CombustionPropellants::ALL.to_vec()
 }
 
 pub fn combustion_gas_bounds(propellants: CombustionPropellants) -> CombustionGasBounds {

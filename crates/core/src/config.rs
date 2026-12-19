@@ -659,8 +659,9 @@ fn check_junction(junction: &Map<String, Value>, path: &str) -> Result<()> {
             ));
         }
     };
-    for field in ["type", "propellants"] {
-        require_string(model, field, &format!("{path}.model"))?;
+    require_string(model, "type", &format!("{path}.model"))?;
+    if model.get("type").and_then(Value::as_str) == Some("ceaTable") {
+        require_string(model, "propellants", &format!("{path}.model"))?;
     }
     Ok(())
 }
@@ -957,6 +958,9 @@ fn precheck(input: &Value) -> Result<()> {
     if let Some(a) = optional_array(root.get("junctions"), "junctions")? {
         check_elements(a, "junctions", Some(check_junction))?;
     }
+    if let Some(a) = optional_array(root.get("shafts"), "shafts")? {
+        check_elements(a, "shafts", None)?;
+    }
     if let Some(species) = optional_object(root.get("species"), "species")? {
         check_species(species, "species")?;
     }
@@ -1048,6 +1052,17 @@ mod tests {
             ComponentKind::UserComponent => {
                 m.insert("component".into(), json!("c"));
             }
+            ComponentKind::HeatExchanger => {
+                m.insert("otherBranch".into(), json!("o"));
+                m.insert("arrangement".into(), json!("counterflow"));
+            }
+            ComponentKind::Compressor => {
+                m.insert(
+                    "map".into(),
+                    json!({"speeds": [1], "betas": [0, 1], "flow": [[1, 2]],
+                           "pressureRatio": [[2, 1.5]], "efficiency": [[0.8, 0.8]]}),
+                );
+            }
             _ => {}
         }
         Value::Object(m)
@@ -1094,6 +1109,10 @@ mod tests {
             }
             if conductor_kind == ConductorKind::Conduction {
                 ty.insert("k".into(), json!({ "expr": "1" }));
+            }
+            if conductor_kind == ConductorKind::HeatPipe {
+                ty.insert("fluid".into(), json!("water"));
+                ty.insert("wickType".into(), json!("screen"));
             }
             let mut doc = doc_with_component(json!({"type": "pump", "curve": []}));
             doc["solidNodes"] = json!([]);

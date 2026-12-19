@@ -47,12 +47,64 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../examples/lox-rp-1-thruster-transient-startup.fn"),
     ),
     (
+        "messenger-dual-mode-propulsion-mercury-orbit-insertion.fn",
+        include_str!("../../../examples/messenger-dual-mode-propulsion-mercury-orbit-insertion.fn"),
+    ),
+    (
+        "cubesat-cold-gas-thruster.fn",
+        include_str!("../../../examples/cubesat-cold-gas-thruster.fn"),
+    ),
+    (
+        "n2o-self-pressurizing-feed.fn",
+        include_str!("../../../examples/n2o-self-pressurizing-feed.fn"),
+    ),
+    (
+        "electric-pump-feed-speed-ramp.fn",
+        include_str!("../../../examples/electric-pump-feed-speed-ramp.fn"),
+    ),
+    (
+        "cold-gas-turbopump-startup.fn",
+        include_str!("../../../examples/cold-gas-turbopump-startup.fn"),
+    ),
+    (
+        "single-spool-gas-turbine-nasa-t-mats-maps.fn",
+        include_str!("../../../examples/single-spool-gas-turbine-nasa-t-mats-maps.fn"),
+    ),
+    (
         "capillary-circuit-stop-plus-trigger-valve.fn",
         include_str!("../../../examples/capillary-circuit-stop-plus-trigger-valve.fn"),
     ),
     (
         "glycol-coolant-loop.fn",
         include_str!("../../../examples/glycol-coolant-loop.fn"),
+    ),
+    (
+        "coolant-distribution-unit-plate-heat-exchanger.fn",
+        include_str!("../../../examples/coolant-distribution-unit-plate-heat-exchanger.fn"),
+    ),
+    (
+        "ln2-cooled-gas-precooler.fn",
+        include_str!("../../../examples/ln2-cooled-gas-precooler.fn"),
+    ),
+    (
+        "heat-pipe-cold-plate.fn",
+        include_str!("../../../examples/heat-pipe-cold-plate.fn"),
+    ),
+    (
+        "thermoelectric-detector-cooler.fn",
+        include_str!("../../../examples/thermoelectric-detector-cooler.fn"),
+    ),
+    (
+        "phase-change-battery-buffer.fn",
+        include_str!("../../../examples/phase-change-battery-buffer.fn"),
+    ),
+    (
+        "water-hammer-accumulator.fn",
+        include_str!("../../../examples/water-hammer-accumulator.fn"),
+    ),
+    (
+        "piston-tank-blowdown.fn",
+        include_str!("../../../examples/piston-tank-blowdown.fn"),
     ),
     (
         "water-water-counterflow-heat-exchanger.fn",

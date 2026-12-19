@@ -35,7 +35,7 @@ fn every_built_in_component_is_a_part_in_exactly_one_flow_section() {
             .iter()
             .filter(|p| matches!(p.kind, PartKind::Conductor(_)))
             .count(),
-        3
+        5
     );
 }
 
@@ -61,7 +61,7 @@ fn a_search_for_valve_lists_the_valves_and_nothing_else() {
         hits.iter()
             .all(|p| matches!(p.kind, PartKind::Conductor(_)))
     );
-    assert_eq!(hits.len(), 3);
+    assert_eq!(hits.len(), 5);
     assert_eq!(filter_parts(&parts, "").len(), parts.len());
     assert!(filter_parts(&parts, "zzzz").is_empty());
 }

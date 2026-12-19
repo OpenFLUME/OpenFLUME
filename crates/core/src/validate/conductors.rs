@@ -8,11 +8,13 @@ use std::collections::{HashMap, HashSet};
 use super::expressions::check_expression;
 use super::issue::{EntityKind, ParamRule, ValidationIssue};
 use crate::fluid_assignment::resolve_fluid_spec;
+use crate::heat_pipe::WickModel;
 use crate::js_compat::js_number_to_string;
 use crate::schema::ConductorId;
 use crate::schema::{
-    ConductionK, ConductorKind, ConductorType, CorrelationModel, FluidModelKind, FluidNode, Param,
-    ResolvedNetworkConfig, SolidKind, SolidPropertySpec, SolveMode,
+    ConductionK, ConductorKind, ConductorType, CorrelationModel, FluidModelKind, FluidNode,
+    HeatPipeSpec, HeatPipeWick, Param, ResolvedNetworkConfig, SolidKind, SolidPropertySpec,
+    SolveMode, ThermoelectricSpec,
 };
 use crate::solid_properties::{SolidProperty, is_time_table_spec, validate_solid_property_spec};
 use crate::topology::{EndpointClass, TopologyModel, classify_endpoint};
@@ -354,8 +356,131 @@ pub fn validate_conductors(
                     });
                 }
             }
+            ConductorType::HeatPipe(hp) => {
+                errors.extend(validate_heat_pipe(id, hp));
+                if from_fluid || to_fluid {
+                    errors.push(ValidationIssue::ConductorEndpointsNotSolid {
+                        id: id.clone(),
+                        kind: ConductorKind::HeatPipe,
+                    });
+                }
+            }
+            ConductorType::Thermoelectric(te) => {
+                errors.extend(validate_thermoelectric(id, te, transient));
+                if from_fluid || to_fluid {
+                    errors.push(ValidationIssue::ConductorEndpointsNotSolid {
+                        id: id.clone(),
+                        kind: ConductorKind::Thermoelectric,
+                    });
+                }
+            }
         }
     }
 
+    errors
+}
+
+fn conductor_param(id: &ConductorId, field: &'static str, rule: ParamRule) -> ValidationIssue {
+    ValidationIssue::ConductorParam {
+        id: id.clone(),
+        field,
+        rule,
+    }
+}
+
+fn validate_heat_pipe(id: &ConductorId, hp: &HeatPipeSpec) -> Vec<ValidationIssue> {
+    let mut errors = Vec::new();
+    let required = hp.wick_type.required_fields();
+    for (field, p) in hp.params() {
+        let Some(p) = p else {
+            if required.contains(&field) {
+                errors.push(ValidationIssue::HeatPipeWickField {
+                    id: id.clone(),
+                    field,
+                    wick: hp.wick_type.as_str(),
+                });
+            }
+            continue;
+        };
+        let v = pos(p);
+        let rule = match field {
+            "adiabaticLength" => {
+                (!(v.is_finite() && v >= 0.0)).then_some(ParamRule::NonNegativeFinite)
+            }
+            "tiltAngle" => (!(v >= -90.0 && v <= 90.0)).then_some(ParamRule::ElevationDegrees),
+            "porosity" => (!(v > 0.0 && v < 1.0)).then_some(ParamRule::UnitOpen),
+            _ => (!(v.is_finite() && v > 0.0)).then_some(ParamRule::PositiveFinite),
+        };
+        if let Some(rule) = rule {
+            errors.push(conductor_param(id, field, rule));
+        }
+    }
+    let r_vapor = 0.5 * pos(&hp.outer_diameter) - pos(&hp.wall_thickness) - pos(&hp.wick_thickness);
+    if !(r_vapor > 0.0) {
+        errors.push(ValidationIssue::HeatPipeNoVaporCore { id: id.clone() });
+    }
+    if hp.wick_type == HeatPipeWick::Screen
+        && let (Some(n), Some(d)) = (&hp.mesh_number, &hp.wire_diameter)
+        && !(WickModel::screen_porosity(pos(n), pos(d)) > 0.0 && pos(d) < 1.0 / pos(n))
+    {
+        errors.push(ValidationIssue::HeatPipeScreenGeometry { id: id.clone() });
+    }
+    errors
+}
+
+fn validate_thermoelectric(
+    id: &ConductorId,
+    te: &ThermoelectricSpec,
+    transient: bool,
+) -> Vec<ValidationIssue> {
+    let mut errors = Vec::new();
+    let lumped = [&te.seebeck, &te.resistance, &te.conductance];
+    let ratings = [
+        &te.imax,
+        &te.vmax,
+        &te.delta_tmax,
+        &te.rated_hot_temperature,
+    ];
+    let lumped_complete = lumped.iter().all(|p| p.is_some());
+    let ratings_complete = ratings.iter().all(|p| p.is_some());
+    let any_lumped = lumped.iter().any(|p| p.is_some());
+    let any_ratings = ratings.iter().any(|p| p.is_some());
+    if !((lumped_complete && !any_ratings) || (ratings_complete && !any_lumped)) {
+        errors.push(ValidationIssue::ThermoelectricParameterSet { id: id.clone() });
+    }
+    for (field, p) in te.params() {
+        let Some(p) = p else { continue };
+        let v = pos(p);
+        let ok = if field == "current" {
+            v.is_finite()
+        } else {
+            v.is_finite() && v > 0.0
+        };
+        if !ok {
+            let rule = if field == "current" {
+                ParamRule::Finite
+            } else {
+                ParamRule::PositiveFinite
+            };
+            errors.push(conductor_param(id, field, rule));
+        }
+    }
+    if let (Some(dt), Some(th)) = (&te.delta_tmax, &te.rated_hot_temperature)
+        && !(pos(dt) < pos(th))
+    {
+        errors.push(ValidationIssue::ThermoelectricRatings { id: id.clone() });
+    }
+    if let Some(schedule) = &te.current_schedule {
+        if !transient {
+            errors.push(ValidationIssue::ThermoelectricScheduleSteady { id: id.clone() });
+        }
+        let increasing = schedule.windows(2).all(|w| w[1][0] > w[0][0]);
+        let finite = schedule
+            .iter()
+            .all(|p| p[0].is_finite() && p[1].is_finite());
+        if schedule.len() < 2 || !increasing || !finite {
+            errors.push(ValidationIssue::ThermoelectricScheduleOrder { id: id.clone() });
+        }
+    }
     errors
 }

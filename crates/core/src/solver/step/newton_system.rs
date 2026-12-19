@@ -132,6 +132,8 @@ impl Newton<'_> {
                 // Absolute temperature is its own characteristic scale.
                 DofKind::T => js_max(1.0, self.x[k].abs()),
                 DofKind::Mdot => js_max(js_max(1e-6, self.x[k].abs()), COLUMN_SCALE_FLOOR_MDOT),
+                // Interface displacement: its stroke length.
+                DofKind::Position => js_max(dof.stroke_of(k), self.x[k].abs()),
             };
         }
         for i in 0..n_var {
@@ -150,8 +152,10 @@ impl Newton<'_> {
                         js_max(js_max(1.0, self.r[i].abs()), CERTIFY_FLOOR_POWER)
                     }
                 }
-                // Momentum rows [Pa].
-                DofKind::Mdot => js_max(js_max(1.0, self.r[i].abs()), CERTIFY_FLOOR_POWER),
+                // Momentum rows and interface force balances [Pa].
+                DofKind::Mdot | DofKind::Position => {
+                    js_max(js_max(1.0, self.r[i].abs()), CERTIFY_FLOOR_POWER)
+                }
             };
         }
         self.r_scaled = self

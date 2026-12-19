@@ -5,18 +5,43 @@ use indexmap::IndexMap;
 use openflume_core::combustion::list_combustion_propellants;
 use openflume_core::schema::{
     CombustionGasState, CombustionPropellants, FluidModelKind, JunctionConfig, JunctionInletConfig,
-    JunctionModelConfig, JunctionSummary, JunctionSummaryHistory, NetworkConfig,
+    JunctionModelConfig, JunctionModelKind, JunctionSummary, JunctionSummaryHistory, NetworkConfig,
+    Param,
 };
 
 use super::solve::SolveOutput;
 
-/// Roles each thermochemistry model's junction inlets must be mapped to
-/// (validation rejects a junction missing any of them).
-pub const CEA_TABLE_ROLES: [&str; 2] = ["oxidizer", "fuel"];
-
+/// Roles each junction model's inlets must be mapped to (validation rejects
+/// a junction missing any of them).
 pub fn model_roles(model: &JunctionModelConfig) -> &'static [&'static str] {
-    match model {
-        JunctionModelConfig::CeaTable { .. } => &CEA_TABLE_ROLES,
+    model.kind().roles()
+}
+
+/// Lower heating value a new burner starts from \[J/kg\]: Jet-A, 43.2 MJ/kg
+/// (typical; ASTM D1655 sets a 42.8 MJ/kg minimum).
+pub const DEFAULT_JET_A_LHV: f64 = 43.2e6;
+
+/// The model a junction starts from when switched to `kind`.
+pub fn default_model(kind: JunctionModelKind) -> JunctionModelConfig {
+    match kind {
+        JunctionModelKind::CeaTable => JunctionModelConfig::CeaTable {
+            propellants: propellant_choices()[0],
+            efficiency: None,
+        },
+        JunctionModelKind::FuelAir => JunctionModelConfig::FuelAir {
+            fuel_flow: Param::Value(0.0),
+            lower_heating_value: DEFAULT_JET_A_LHV,
+            efficiency: None,
+            fuel_enthalpy: None,
+        },
+    }
+}
+
+/// Editor label of each junction model.
+pub fn model_label(kind: JunctionModelKind) -> &'static str {
+    match kind {
+        JunctionModelKind::CeaTable => "NASA CEA equilibrium table",
+        JunctionModelKind::FuelAir => "Fuel–air burner (thermally perfect gas)",
     }
 }
 
@@ -26,20 +51,19 @@ pub fn propellant_choices() -> Vec<CombustionPropellants> {
 
 /// The persisted name of a propellant pair (`lox-rp1`).
 pub fn propellant_name(p: CombustionPropellants) -> &'static str {
-    match p {
-        CombustionPropellants::LoxRp1 => "lox-rp1",
-        CombustionPropellants::LoxCh4 => "lox-ch4",
-    }
+    p.as_str()
 }
 
-/// The product fluid must be a NAMED idealGas entry: its parameters are
-/// rewritten from the thermochemistry lookup between outer iterations.
-pub fn product_fluid_choices(config: &NetworkConfig) -> Vec<String> {
+/// The product fluid must be a NAMED entry of the model's product fluid
+/// model (idealGas for the CEA table, thermallyPerfectGas for a burner): its
+/// parameters are rewritten between outer iterations.
+pub fn product_fluid_choices(config: &NetworkConfig, kind: JunctionModelKind) -> Vec<String> {
+    let want = kind.product_fluid_model();
     config
         .fluids
         .iter()
         .flatten()
-        .filter(|(_, f)| f.model == FluidModelKind::IdealGas)
+        .filter(|(_, f)| f.model == want)
         .map(|(name, _)| name.clone())
         .collect()
 }
@@ -63,20 +87,35 @@ pub fn inbound_branches(config: &NetworkConfig, node: &str) -> Vec<(String, Stri
         .collect()
 }
 
-/// A junction can only be declared when a named idealGas fluid exists to point
-/// `productFluid` at (it is required by the schema).
+/// A junction can only be declared when a named idealGas or
+/// thermallyPerfectGas fluid exists to point `productFluid` at (it is
+/// required by the schema).
 pub fn can_declare_junction(config: &NetworkConfig) -> bool {
-    !product_fluid_choices(config).is_empty()
+    JunctionModelKind::ALL
+        .iter()
+        .any(|k| !product_fluid_choices(config, *k).is_empty())
 }
 
 /// The junction the toggle creates on `node`: unique id `<node>Combustor`
-/// (`…Combustor2`, …), the first propellant pair, no inlets yet (which feed
-/// carries which role is the user's call) and the node's own fluid as the
-/// product fluid when that is an idealGas entry.  `None` without a product fluid.
+/// (`…Combustor2`, …), no inlets yet (which feed carries which role is the
+/// user's call) and the node's own fluid as the product fluid when it is a
+/// product-fluid entry.  A node on a thermallyPerfectGas fluid gets a
+/// burner, else the CEA table with the first propellant pair.  `None`
+/// without a product fluid.
 pub fn new_junction(config: &NetworkConfig, node_id: &str) -> Option<JunctionConfig> {
-    let choices = product_fluid_choices(config);
-    let first = choices.first()?.clone();
     let node = config.nodes.iter().find(|n| n.id == node_id)?;
+    let on_tpg = node
+        .fluid
+        .as_ref()
+        .and_then(|f| config.fluids.as_ref()?.get(f))
+        .is_some_and(|f| f.model == FluidModelKind::ThermallyPerfectGas);
+    let kind = if on_tpg || product_fluid_choices(config, JunctionModelKind::CeaTable).is_empty() {
+        JunctionModelKind::FuelAir
+    } else {
+        JunctionModelKind::CeaTable
+    };
+    let choices = product_fluid_choices(config, kind);
+    let first = choices.first()?.clone();
     let taken: Vec<&str> = config
         .junctions
         .iter()
@@ -94,10 +133,7 @@ pub fn new_junction(config: &NetworkConfig, node_id: &str) -> Option<JunctionCon
         label: None,
         node: node_id.into(),
         inlets: Vec::new(),
-        model: JunctionModelConfig::CeaTable {
-            propellants: propellant_choices()[0],
-            efficiency: None,
-        },
+        model: default_model(kind),
         product_fluid: node
             .fluid
             .clone()
@@ -139,6 +175,7 @@ fn at(h: &JunctionSummaryHistory, idx: usize) -> JunctionSummary {
             .collect::<IndexMap<_, _>>(),
         mdot_total: h.mdot_total[idx],
         of: h.of.as_ref().map(|o| o[idx]),
+        fuel_air_ratio: h.fuel_air_ratio.as_ref().map(|f| f[idx]),
         gas: CombustionGasState {
             t0: h.gas.t0[idx],
             mw: h.gas.mw[idx],

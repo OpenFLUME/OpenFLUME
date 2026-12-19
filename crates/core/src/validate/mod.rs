@@ -16,9 +16,11 @@
 //! | [`branches`]          | branch endpoints and per-component-type ranges            |
 //! | [`capillary`]         | capillary-channel ranges and wetting rules                |
 //! | [`conductors`]        | conductor endpoints and per-kind checks                   |
+//! | [`interfaces`]        | interface ranges, stroke and chambers; wall compliance    |
 //! | [`logic`]             | register + `LogicRule` expression checks                  |
 //! | [`controllers`]       | PID/register controller reference and range checks        |
 //! | [`junctions`]         | reacting-junction reference / type / fluid checks         |
+//! | [`shafts`]            | shaft ids, members, rotor parameters, pumpSpeed conflicts |
 //! | [`component_library`] | declarative component-library syntax checks               |
 //! | [`external_transport`]| consumers of fluids declared `params.transport = "external"` |
 //! | [`expressions`]       | shared parse-only `check_expression` helper               |
@@ -55,12 +57,15 @@ pub mod expressions;
 pub mod external_transport;
 pub mod fluid_spec;
 pub mod incomp;
+pub mod interfaces;
 pub mod issue;
 pub mod junctions;
 pub mod logic;
 pub mod nodes;
 pub mod references;
+pub mod shafts;
 pub mod solid_nodes;
+pub mod solver_settings;
 pub mod species;
 pub mod transient_settings;
 
@@ -171,6 +176,7 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
     ));
 
     errors.extend(conductors::validate_conductors(config, &topology));
+    errors.extend(interfaces::validate_interfaces(config));
 
     errors.extend(logic::validate_registers_and_logic(config));
 
@@ -195,6 +201,8 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
     ));
 
     errors.extend(component_library::validate_component_library(config));
+
+    errors.extend(shafts::validate_shafts(config));
 
     errors.extend(ValidationIssue::others(
         external_transport::validate_external_transport(config),

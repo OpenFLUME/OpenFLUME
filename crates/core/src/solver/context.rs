@@ -10,14 +10,15 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 
 use super::types::{
-    ConductorEntry, ConductorKind, MomentumClosure, SolverBranch, SolverContext, SolverError,
-    SolverJunctionEntry, SolverNode, SolverResult, SolverSolidNode, StepState, TempRef,
+    ConductorEntry, ConductorKind, FuelAirSource, JunctionClosure, MomentumClosure, SolverBranch,
+    SolverContext, SolverError, SolverHeatExchanger, SolverJunctionEntry, SolverNode, SolverResult,
+    SolverSolidNode, StepState, TempRef,
 };
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
 use crate::combustion::model::create_combustion_model;
-use crate::components::SharedFluid;
 use crate::components::factory::build_branch_components;
+use crate::components::{HeatExchanger, Pump, SharedFluid};
 use crate::correlations::{
     CorrelationBranch, CorrelationConductor, CorrelationCtx, CorrelationNodeKind,
     CustomExpressionCache, DarrHartwigSharedState, TtWfSharedState, TtWfWall,
@@ -25,17 +26,20 @@ use crate::correlations::{
 use crate::fluid_assignment::{FluidAssignment, FluidAssignmentMaps, create_fluid_assignment};
 use crate::fluid_front::FluidFrontSharedState;
 use crate::fluids::{FluidModelExt, IdealGasMixture, MassFractions, create_fluid_model};
+use crate::heat_pipe::HeatPipeModel;
 use crate::logic_runtime::{LogicStateScope, StateRecord};
 use crate::param_bindings::resolve_network_parameters_or_err;
+use crate::phase_change::PhaseChangeModel;
 use crate::schema::{
     BranchComponent as BranchSpec, BranchId, ConductionK, ConductorType, CorrelationModel,
-    FluidModelKind, MomentumFluxScheme, NetworkConfig, NodeId, NodeKind, OptParamExt,
-    ResolvedNetworkConfig, SolidKind, SolidPropertySpec,
+    FluidModelKind, JunctionModelConfig, MomentumFluxScheme, NetworkConfig, NodeId, NodeKind,
+    OptParamExt, ResolvedNetworkConfig, SolidKind, SolidPropertySpec,
 };
 use crate::solid_properties::{
     PiecewiseLinearProperty, ResolvedSolidProperty, SolidProperty, resolve_solid_property,
     resolve_solid_time_property,
 };
+use crate::thermoelectric::{ModuleProperties, ThermoelectricModel};
 use crate::usercode::expression::{CompiledExpression, ExpressionError, compile_expression};
 
 /// Resolve static parameter bindings (`resolveNetworkParametersOrThrow`).
@@ -91,6 +95,26 @@ pub fn build_solver_context_resolved(
     } = build_fluid_assignment(config, &fluid, &nodes, &branches)?;
 
     let junctions = build_junctions(config, &branch_index, &node_index)?;
+    let heat_exchangers = build_heat_exchangers(&branches, &branch_index)?;
+    let turbomachines: Vec<usize> = branches
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| {
+            matches!(
+                b.closure,
+                MomentumClosure::Turbine | MomentumClosure::Compressor
+            )
+        })
+        .map(|(j, _)| j)
+        .collect();
+    let pumps: Vec<usize> = branches
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.component.as_any().is::<Pump>())
+        .map(|(j, _)| j)
+        .collect();
+    let shafts =
+        super::turbomachinery::build_shafts(config.shafts.as_ref(), &branch_index, &branches)?;
 
     let SolidTables {
         solid_nodes,
@@ -133,6 +157,14 @@ pub fn build_solver_context_resolved(
 
     let (incident_branches, convection_conductors) =
         build_incidence_tables(&node_index, &nodes, &branches, &conductors);
+
+    let (interfaces, volume_laws) = super::interfaces::build_interfaces(
+        config.interfaces.as_deref().unwrap_or(&[]),
+        &nodes,
+        &node_index,
+        &node_fluid,
+        &incident_branches,
+    )?;
 
     let corr = build_correlation_ctx(
         &fluid,
@@ -196,8 +228,17 @@ pub fn build_solver_context_resolved(
         boundary_temperature_override: HashMap::new(),
         heat_input_override: HashMap::new(),
         junctions,
+        heat_exchangers,
+        turbomachines,
+        pumps,
+        shafts,
         has_named_fluids,
+        interfaces,
+        volume_laws,
     };
+    if !ctx.shafts.is_empty() {
+        super::turbomachinery::apply_shaft_speeds(&mut ctx);
+    }
     if config
         .branches
         .iter()
@@ -461,10 +502,23 @@ fn build_junctions(
                 .or_default()
                 .push(idx);
         }
-        let efficiency = match &jn.model {
-            crate::schema::JunctionModelConfig::CeaTable { efficiency, .. } => {
-                efficiency.unwrap_or(1.0)
-            }
+        let closure = match &jn.model {
+            JunctionModelConfig::CeaTable { efficiency, .. } => JunctionClosure::Thermochemistry {
+                model: create_combustion_model(&jn.model)
+                    .expect("ceaTable has a thermochemistry model"),
+                efficiency: efficiency.unwrap_or(1.0),
+            },
+            JunctionModelConfig::FuelAir {
+                fuel_flow,
+                lower_heating_value,
+                efficiency,
+                fuel_enthalpy,
+            } => JunctionClosure::FuelAir(FuelAirSource {
+                fuel_flow: fuel_flow.resolved(),
+                lower_heating_value: *lower_heating_value,
+                efficiency: efficiency.unwrap_or(1.0),
+                fuel_enthalpy: fuel_enthalpy.unwrap_or(0.0),
+            }),
         };
         let node_idx =
             *node_index
@@ -479,8 +533,7 @@ fn build_junctions(
             node_idx,
             role_branches,
             inlet_branch_idx,
-            model: create_combustion_model(&jn.model),
-            efficiency,
+            closure,
             product_fluid_name: jn.product_fluid.clone(),
         });
     }
@@ -522,6 +575,11 @@ fn build_solid_nodes(config: &NetworkConfig) -> SolidTables {
                 _ => None,
             },
             heat_input: s.heat_input.resolved(),
+            phase_change: s.phase_change.as_ref().map(|pc| PhaseChangeModel {
+                melting_temperature: pc.melting_temperature.resolved(),
+                latent_heat: pc.latent_heat.resolved(),
+                melting_range: pc.melting_range.resolved(),
+            }),
             config: s.clone(),
         });
     }
@@ -604,6 +662,42 @@ fn build_conductors(
                 area: area.resolved(),
                 view_factor: view_factor.resolved(),
             },
+            ConductorType::HeatPipe(spec) => ConductorKind::HeatPipe(Box::new(
+                HeatPipeModel::from_spec(spec).map_err(|source| SolverError::HeatPipe {
+                    conductor: c.id.clone(),
+                    source,
+                })?,
+            )),
+            ConductorType::Thermoelectric(spec) => {
+                let props = match (
+                    spec.seebeck.resolved(),
+                    spec.resistance.resolved(),
+                    spec.conductance.resolved(),
+                ) {
+                    (Some(seebeck), Some(resistance), Some(conductance)) => ModuleProperties {
+                        seebeck,
+                        resistance,
+                        conductance,
+                    },
+                    // Validation requires one complete set.
+                    _ => ModuleProperties::from_ratings(
+                        spec.imax.resolved().unwrap_or(f64::NAN),
+                        spec.vmax.resolved().unwrap_or(f64::NAN),
+                        spec.delta_tmax.resolved().unwrap_or(f64::NAN),
+                        spec.rated_hot_temperature.resolved().unwrap_or(f64::NAN),
+                    ),
+                };
+                let current_schedule = match &spec.current_schedule {
+                    Some(knots) => Some(PiecewiseLinearProperty::new(knots)?),
+                    None => None,
+                };
+                ConductorKind::Thermoelectric(Box::new(ThermoelectricModel {
+                    props,
+                    current: spec.current.resolved(),
+                    current_schedule,
+                    count: spec.count.resolved().unwrap_or(1.0),
+                }))
+            }
         };
         conductors.push(ConductorEntry {
             id: c.id.clone(),
@@ -902,13 +996,35 @@ fn build_correlation_ctx(
     corr
 }
 
+/// Heat exchangers by branch index.  The validator guarantees that each
+/// `otherBranch` exists; an unresolvable one here is an invariant violation
+/// of an unvalidated config and is reported rather than ignored.
+fn build_heat_exchangers(
+    branches: &[SolverBranch],
+    branch_index: &HashMap<BranchId, usize>,
+) -> SolverResult<Vec<SolverHeatExchanger>> {
+    let mut out = Vec::new();
+    for (j, b) in branches.iter().enumerate() {
+        let Some(hx) = b.component.as_any().downcast_ref::<HeatExchanger>() else {
+            continue;
+        };
+        let other = *branch_index
+            .get(&hx.spec.other_branch)
+            .ok_or(SolverError::Invariant(
+                "heat exchanger otherBranch does not resolve to a branch",
+            ))?;
+        out.push(SolverHeatExchanger { branch: j, other });
+    }
+    Ok(out)
+}
+
 /// Initial state from the config (`createInitialState`).
 pub fn create_initial_state(
     ctx: &SolverContext,
     config: &NetworkConfig,
 ) -> SolverResult<StepState> {
     let n = config.nodes.len();
-    let use_h = ctx.is_real_fluid || ctx.kinetic_energy;
+    let use_h = ctx.is_real_fluid || ctx.coupled_energy();
     let mut node_p = vec![0.0; n];
     let mut node_t = vec![0.0; n];
     let mut node_rho = vec![0.0; n];
@@ -1014,6 +1130,8 @@ pub fn create_initial_state(
         node_y,
         mdots,
         solid_t,
+        iface_x: ctx.interfaces.iter().map(|k| k.x0).collect(),
+        iface_v: ctx.interfaces.iter().map(|k| k.v0).collect(),
     })
 }
 

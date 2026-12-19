@@ -35,7 +35,7 @@ updates:
         patterns:
           - "*"
 
-  # Only the VitePress docs site is a Node project now.
+  # The VitePress docs site is the only Node project.
   - package-ecosystem: npm
     directory: /site
     schedule:

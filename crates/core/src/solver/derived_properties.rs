@@ -16,9 +16,14 @@ use super::pressure_drop::component_pressure_drop;
 use super::types::{
     ConductorEntry, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
 };
-use crate::components::{CapillaryChannel, DropContext, orifice_kappa};
+use crate::components::nozzle::STANDARD_GRAVITY;
+use crate::components::{
+    CapillaryChannel, DropContext, IdealChamber, NozzleOperatingPoint, orifice_kappa,
+};
 use crate::fluids::{FluidModelExt, MixtureFluidModel};
-use crate::schema::NodeStateProperties;
+use crate::schema::{
+    NodeStateProperties, NozzlePerformance, NozzleRegime, TurbomachinePerformance,
+};
 
 /// Finite value or `None` (`attempt`).
 fn finite(v: Option<f64>) -> Option<f64> {
@@ -115,6 +120,10 @@ pub struct BranchDerivedProperties {
     pub volumetric_flow: Option<f64>,
     pub mass_flux: Option<f64>,
     pub dynamic_pressure: Option<f64>,
+    /// Thrust and exit state of a `nozzle` branch.
+    pub nozzle: Option<NozzlePerformance>,
+    /// Power, torque and map state of a `turbine` or `compressor` branch.
+    pub turbomachine: Option<TurbomachinePerformance>,
 }
 
 /// Flow quantities of branch `j` at the given solver state.
@@ -181,7 +190,13 @@ pub fn branch_derived_properties(
     let p_to = state.node_p[b.to_idx];
     let d_p = if matches!(
         b.closure,
-        MomentumClosure::FlowSource | MomentumClosure::CavitatingVenturi | MomentumClosure::Regulator
+        MomentumClosure::FlowSource
+            | MomentumClosure::CavitatingVenturi
+            | MomentumClosure::Regulator
+            | MomentumClosure::Injector
+            | MomentumClosure::Nozzle
+            | MomentumClosure::Turbine
+            | MomentumClosure::Compressor
     ) || orifice_uses_y
         // State-dependent closure (fill / pinned status): at convergence the
         // momentum row IS P_from − P_to.
@@ -235,7 +250,142 @@ pub fn branch_derived_properties(
         out.mass_flux = Some(mdot / fa);
         out.dynamic_pressure = Some(0.5 * rho * v * v);
     }
+    // The transient seed (t = 0, no previous step) records the initial
+    // conditions: node states and shaft speeds are given, but the branch flow
+    // is the `initialMdot` guess, not a solved one.  Performance built from
+    // it would be a number no solve produced, so the seed keeps the
+    // state-only quantities and leaves the flow-dependent ones NaN.
+    let unsolved_flow = t == Some(0.0) && prev.is_none();
+    if b.closure == MomentumClosure::Nozzle {
+        out.nozzle = nozzle_performance(ctx, state, j).ok().map(|p| {
+            if unsolved_flow {
+                flowless_nozzle(p.regime)
+            } else {
+                p
+            }
+        });
+    }
+    if matches!(
+        b.closure,
+        MomentumClosure::Turbine | MomentumClosure::Compressor
+    ) {
+        out.turbomachine = super::turbomachinery::performance(ctx, state, j)
+            .ok()
+            .map(|p| {
+                if unsolved_flow {
+                    flowless_machine(&p)
+                } else {
+                    p
+                }
+            });
+    }
     Ok(out)
+}
+
+/// A nozzle sample without thrust: the regime alone, which the chamber and
+/// back pressures fix.
+fn flowless_nozzle(regime: NozzleRegime) -> NozzlePerformance {
+    NozzlePerformance {
+        regime,
+        thrust: None,
+        specific_impulse: None,
+        characteristic_velocity: None,
+        thrust_coefficient: None,
+        exit_mach: None,
+        exit_pressure: None,
+        exit_velocity: None,
+    }
+}
+
+/// A turbomachine sample without a solved flow: speed, corrected speed and
+/// pressure ratio, which the node states and the shaft speed fix.
+fn flowless_machine(p: &TurbomachinePerformance) -> TurbomachinePerformance {
+    TurbomachinePerformance {
+        speed: p.speed,
+        corrected_speed: p.corrected_speed,
+        corrected_flow: f64::NAN,
+        pressure_ratio: p.pressure_ratio,
+        efficiency: f64::NAN,
+        power: f64::NAN,
+        torque: f64::NAN,
+        isentropic_enthalpy_change: p.isentropic_enthalpy_change,
+        outlet_temperature: f64::NAN,
+        surge_margin: None,
+        surge: false,
+        choke: false,
+        outside_map: false,
+    }
+}
+
+/// Thrust and exit state of nozzle branch `j` at `state`.
+fn nozzle_performance(
+    ctx: &SolverContext,
+    state: &StepState,
+    j: usize,
+) -> SolverResult<NozzlePerformance> {
+    let b = &ctx.branches[j];
+    let mdot = state.mdots[j];
+    let p0 = state.node_p[b.from_idx];
+    let pb = state.node_p[b.to_idx];
+    let Some(op) = nozzle_operating_point(ctx, state, j)? else {
+        // No operating point: the back pressure is at or above the chamber
+        // pressure.  Equal pressures pass no flow (the subsonic limit);
+        // anything else runs backwards.
+        let regime = if pb > p0 || mdot < 0.0 {
+            NozzleRegime::Reverse
+        } else {
+            NozzleRegime::Subsonic
+        };
+        return Ok(flowless_nozzle(regime));
+    };
+    let nozzle = b.nozzle()?;
+    if op.regime == NozzleRegime::ShockInNozzle || !(mdot > 0.0) {
+        return Ok(flowless_nozzle(op.regime));
+    }
+    // Performance from the converged flow (the closure's own ṁ at the root).
+    let thrust = nozzle.thrust_efficiency
+        * (mdot * op.exit_velocity + (op.exit_pressure - pb) * nozzle.exit_area());
+    Ok(NozzlePerformance {
+        regime: op.regime,
+        thrust: Some(thrust),
+        specific_impulse: Some(thrust / (mdot * STANDARD_GRAVITY)),
+        characteristic_velocity: Some(p0 * nozzle.throat_area / mdot),
+        thrust_coefficient: Some(thrust / (p0 * nozzle.throat_area)),
+        exit_mach: op.exit_mach,
+        exit_pressure: Some(op.exit_pressure),
+        exit_velocity: Some(op.exit_velocity),
+    })
+}
+
+/// The nozzle operating point of branch `j` with its upstream node as the
+/// chamber; `None` when the flow runs backwards (P_to ≥ P_from).
+pub fn nozzle_operating_point(
+    ctx: &SolverContext,
+    state: &StepState,
+    j: usize,
+) -> SolverResult<Option<NozzleOperatingPoint>> {
+    let b = &ctx.branches[j];
+    let nozzle = b.nozzle()?;
+    let (up, down) = (b.from_idx, b.to_idx);
+    let p0 = state.node_p[up];
+    let pb = state.node_p[down];
+    if !(pb < p0) {
+        return Ok(None);
+    }
+    let fluid = &ctx.node_fluid[up];
+    if let (Some(r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma()) {
+        let c = IdealChamber {
+            t0: state.node_t[up],
+            gamma,
+            r,
+        };
+        return Ok(Some(nozzle.ideal_operating_point(&c, p0, pb)));
+    }
+    let h0 = match state.node_h.as_ref() {
+        Some(h) => h[up],
+        None => fluid.enthalpy(p0, state.node_t[up])?,
+    };
+    Ok(Some(nozzle.real_operating_point(&**fluid, p0, h0, pb)?))
 }
 
 /// Sound speed of the branch fluid at the upstream endpoint, or `None`.

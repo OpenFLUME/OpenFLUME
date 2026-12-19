@@ -22,7 +22,7 @@
 //! fieldLine    ::= fieldKey ": " jsonValue
 //! fieldKey     ::= "settings" | "fluid" | "fluids" | "closureParams" | "species"
 //!                | "registers" | "logic" | "controllers" | "junctions"
-//!                | "componentLibrary" | "variants"
+//!                | "shafts" | "componentLibrary" | "variants"
 //! markerLine   ::= markerKey ": []"
 //! markerKey    ::= "solidNodes" | "conductors" | "groups" | "notes"
 //! nodeRec      ::= "node " jsonString " " nodeType
@@ -35,7 +35,8 @@
 //!                  " " componentType " data: " jsonObject
 //! conductorRec ::= "conductor " jsonString ": " jsonString " -> " jsonString
 //!                  " " conductorKind " data: " jsonObject
-//! conductorKind::= "conduction" | "convection" | "radiation"
+//! conductorKind::= "conduction" | "convection" | "radiation" | "heatPipe"
+//!                | "thermoelectric"
 //! groupRec     ::= "group " jsonString " @ (" num ", " num ") data: " jsonObject
 //! noteRec      ::= "note " jsonString " @ (" num ", " num ") data: " jsonObject
 //! closeBrace   ::= "}"

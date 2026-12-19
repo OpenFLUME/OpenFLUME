@@ -80,6 +80,18 @@ fn identifiers<'a>(node: &'a ExprNode, out: &mut HashSet<&'a str>) {
     }
 }
 
+/// The `names` that the expression `source` reads as identifiers, in the
+/// order of `names`.  An expression that does not parse reads nothing: the
+/// conductor validator reports the parse error.
+pub(crate) fn expression_reads<'n>(source: &str, names: &[&'n str]) -> Vec<&'n str> {
+    let Ok(ast) = parse_expression(source) else {
+        return Vec::new();
+    };
+    let mut ids = HashSet::new();
+    identifiers(&ast, &mut ids);
+    names.iter().copied().filter(|n| ids.contains(n)).collect()
+}
+
 pub fn validate_external_transport(config: &ResolvedNetworkConfig) -> Vec<String> {
     let is_external = |node: &FluidNode| {
         let spec = resolve_fluid_spec(config, node);
@@ -140,16 +152,10 @@ pub fn validate_external_transport(config: &ResolvedNetworkConfig) -> Vec<String
             ));
             continue;
         }
-        // Parse errors are reported by the conductor validator.
-        let mut found: Vec<&str> = Vec::new();
-        if let Ok(ast) = parse_expression(corr.expression.as_deref().unwrap_or("")) {
-            let mut ids = HashSet::new();
-            identifiers(&ast, &mut ids);
-            found = BUILTIN_TRANSPORT_IDENTIFIERS
-                .into_iter()
-                .filter(|n| ids.contains(n))
-                .collect();
-        }
+        let found = expression_reads(
+            corr.expression.as_deref().unwrap_or(""),
+            &BUILTIN_TRANSPORT_IDENTIFIERS,
+        );
         if !found.is_empty() {
             errors.push(format!(
                 "Conductor {}: the custom h expression reads {}, which is not available for fluid node {} \

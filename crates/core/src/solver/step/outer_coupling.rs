@@ -7,9 +7,11 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 
-use crate::fluids::{FluidModelExt, IdealGas};
+use crate::components::SharedFluid;
+use crate::fluids::{FluidModelExt, IdealGas, ThermallyPerfectGas};
 use crate::js_compat::js_max;
 use crate::solver::conductor_h::compute_conductor_h_map;
+use crate::solver::interfaces::InterfaceHistory;
 use crate::solver::kernel::KernelIo;
 use crate::solver::thermal::{ThermalOptions, solve_thermal_subsystem};
 use crate::solver::types::{SolverContext, SolverResult, StepState};
@@ -95,7 +97,35 @@ impl OuterLoop<'_> {
         for i in 0..n_int {
             state.node_p[ctx.internal_nodes[i]] = self.x[i];
         }
+        if !ctx.interfaces.is_empty() {
+            self.publish_interfaces(ctx, state);
+        }
         Ok(deltas)
+    }
+
+    /// Publish the interface displacements and end-of-step velocities (zero
+    /// on a stop).  Runs after the node pressures are published.
+    fn publish_interfaces(&self, ctx: &SolverContext, state: &mut StepState) {
+        let dof = &self.kernel.dof;
+        let history = |k: usize| match (self.cfg.dt, self.cfg.prev_state) {
+            (Some(dt), Some(prev)) => Some(InterfaceHistory {
+                dt,
+                x_prev: prev.iface_x[k],
+                v_prev: prev.iface_v[k],
+            }),
+            _ => None,
+        };
+        for (k, itf) in ctx.interfaces.iter().enumerate() {
+            let x = self.x[dof.position_col(k)];
+            let eval = itf.evaluate(
+                x,
+                state.node_p[itf.from_idx],
+                state.node_p[itf.to_idx],
+                history(k),
+            );
+            state.iface_x[k] = x;
+            state.iface_v[k] = itf.end_velocity(&eval);
+        }
     }
 
     /// Energy update of one internal node at the inner Newton's pressure
@@ -173,8 +203,37 @@ impl OuterLoop<'_> {
         let mut max_param_delta = 0.0;
         let mut swapped: Vec<String> = Vec::new();
         if !ctx.junctions.is_empty() && ctx.has_named_fluids {
-            let mut swaps: Vec<(String, IdealGas)> = Vec::new();
+            let mut swaps: Vec<(String, SharedFluid)> = Vec::new();
             for jn in &ctx.junctions {
+                let Some(current) = named_model(ctx, &jn.product_fluid_name) else {
+                    continue;
+                };
+                let rel = |next: f64, prev: f64| (next - prev).abs() / js_max(prev.abs(), 1e-12);
+                if let Some(fuel) = jn.fuel_source() {
+                    let Some(tpg) = current.as_any().downcast_ref::<ThermallyPerfectGas>() else {
+                        continue; // validated upstream
+                    };
+                    let Some(far) = ctx.burner_fuel_air_ratio(jn, fuel, |jb| self.x[n_int + jb])
+                    else {
+                        continue;
+                    };
+                    // Relative to the ratio, floored at 1e-4 (a lean
+                    // burner's FAR is O(1e-2)) so a cold start from air
+                    // does not divide by zero.
+                    let prev = tpg.fuel_air_ratio();
+                    let delta = (far - prev).abs() / js_max(prev, 1e-4);
+                    max_param_delta = js_max(max_param_delta, delta);
+                    if delta > 0.0 {
+                        swaps.push((
+                            jn.product_fluid_name.clone(),
+                            Arc::new(ThermallyPerfectGas::combustion_products(tpg.fuel(), far)),
+                        ));
+                    }
+                    continue;
+                }
+                let Some((model, _)) = jn.thermochemistry() else {
+                    continue;
+                };
                 let mut by_role = IndexMap::new();
                 for (role, idxs) in &jn.role_branches {
                     let mut sum = 0.0;
@@ -184,14 +243,10 @@ impl OuterLoop<'_> {
                     by_role.insert(role.clone(), sum);
                 }
                 let pc = state.node_p[jn.node_idx];
-                let gas = jn.model.evaluate(pc, &by_role)?.gas;
-                let Some(current) = named_model(ctx, &jn.product_fluid_name) else {
-                    continue;
-                };
+                let gas = model.evaluate(pc, &by_role)?.gas;
                 let Some(ig) = current.as_any().downcast_ref::<IdealGas>() else {
                     continue; // validated upstream
                 };
-                let rel = |next: f64, prev: f64| (next - prev).abs() / js_max(prev.abs(), 1e-12);
                 let delta = js_max(
                     js_max(rel(gas.r, ig.r), rel(gas.gamma, ig.gamma)),
                     js_max(rel(gas.mu, ig.mu), rel(gas.cp, ig.cp(pc, gas.t0)?)),
@@ -200,12 +255,12 @@ impl OuterLoop<'_> {
                 if delta > 0.0 {
                     swaps.push((
                         jn.product_fluid_name.clone(),
-                        IdealGas::new(gas.r, gas.gamma, gas.mu, gas.cp),
+                        Arc::new(IdealGas::new(gas.r, gas.gamma, gas.mu, gas.cp)),
                     ));
                 }
             }
             for (name, next) in swaps {
-                ctx.fluid_assignment.set_named(&name, Arc::new(next));
+                ctx.fluid_assignment.set_named(&name, next);
                 swapped.push(name);
             }
             if !swapped.is_empty() {
@@ -267,7 +322,18 @@ impl OuterLoop<'_> {
                 self.cfg.tol,
                 Some(&self.kernel.conductor_h_map),
             )?;
-            max_delta_solid_t = res.max_delta_t;
+            // Steady: the fluid energy update of this outer read the solid
+            // temperatures from before this wall solve, so the state has
+            // settled only when the wall solve itself moved the solids by
+            // less than the bar.  The last Newton step alone is below
+            // tol·100 whenever the wall solve converges, and would certify
+            // a fluid state that never received the new wall heat (a solid
+            // heat input into fluid that starts at the solid's temperature).
+            max_delta_solid_t = if self.cfg.dt.is_none() {
+                js_max(res.max_delta_t, res.max_change_t)
+            } else {
+                res.max_delta_t
+            };
         }
         Ok(max_delta_solid_t)
     }

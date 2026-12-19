@@ -3,6 +3,7 @@
 | path | what |
 | ---- | ---- |
 | `build-cea-tables.py` | generates `crates/core/src/combustion/cea_tables.rs` from NASA CEA (`pip install cea==3.3.2 numpy`; `--check` byte-compares the committed file, run in CI) |
+| `build-nasa-species.py` | generates `crates/core/src/fluids/nasa_species.rs`, the NASA Glenn coefficients of the thermally perfect gas species, from CEA's `data/thermo.inp` (`git clone https://github.com/nasa/cea`; `--check` byte-compares the committed file) |
 | `build-docs-redirects.py` | redirect stubs from `/OpenFLUME/docs/` to the docs site (run by `deploy.yml`) |
 | `render-app-icon.py` | renders the "O" mark of `docs/public/favicon.svg` on a tile to the window icon `crates/app/assets/icon-256.png` and the package icons in `crates/app/packaging/icons` (`.icns`, `.ico`, PNGs) (`uv run tools/render-app-icon.py`; needs the Cairo library) |
 | `heos-incomp-pack.py` | packs CoolProp's incompressible liquids into `crates/heos/data/incomp.bin` (provenance in `crates/heos/data/README.md`) |

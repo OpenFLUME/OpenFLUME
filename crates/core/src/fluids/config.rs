@@ -28,7 +28,8 @@ use indexmap::IndexMap;
 
 use super::{
     ExpandableLiquid, FluidError, FluidModel, FluidResult, IdealGas, IncompCoolant,
-    IncompressibleLiquid, PropertyBackend, RealFluid, TabularRealFluid, unknown_backend,
+    IncompressibleLiquid, PropertyBackend, RealFluid, TabularRealFluid, ThermallyPerfectGas,
+    TpgFuel, unknown_backend,
 };
 use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, FluidParamValue, FluidPreset, FluidSpec};
@@ -38,6 +39,10 @@ pub type FluidParams<'a> = Option<&'a IndexMap<String, FluidParamValue>>;
 
 /// `params` key of a `realFluid` / `incompCoolant` substance name.
 pub const FLUID_NAME_PARAM: &str = "fluidName";
+/// `params` key of a `thermallyPerfectGas` fuel–air mass ratio.
+pub const FUEL_AIR_RATIO_PARAM: &str = "fuelAirRatio";
+/// `params` key of a `thermallyPerfectGas` fuel.
+pub const FUEL_PARAM: &str = "fuel";
 /// `params` key declaring user-supplied transport properties.
 pub const TRANSPORT_PARAM: &str = "transport";
 /// `params` value of [`TRANSPORT_PARAM`] that declares them.
@@ -189,6 +194,61 @@ pub enum IdealGasConfig {
     },
 }
 
+/// The `params` of a `thermallyPerfectGas` spec, read without judging them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TpgParams<'a> {
+    /// `params.fuelAirRatio` as persisted.
+    pub fuel_air_ratio: Option<&'a FluidParamValue>,
+    /// `params.fuel` as persisted.
+    pub fuel: Option<&'a FluidParamValue>,
+}
+
+impl<'a> TpgParams<'a> {
+    /// Every `params` key the model takes.  Validation rejects any other
+    /// key, so a misspelt one cannot leave the fuel–air ratio at its default.
+    pub const KEYS: [&'static str; 2] = [FUEL_AIR_RATIO_PARAM, FUEL_PARAM];
+
+    pub fn read(params: FluidParams<'a>) -> Self {
+        TpgParams {
+            fuel_air_ratio: params.and_then(|p| p.get(FUEL_AIR_RATIO_PARAM)),
+            fuel: params.and_then(|p| p.get(FUEL_PARAM)),
+        }
+    }
+
+    /// The fuel–air ratio (0 when absent; a string is an error).
+    pub fn far(&self) -> FluidResult<f64> {
+        match self.fuel_air_ratio {
+            None => Ok(0.0),
+            Some(FluidParamValue::Number(x)) => Ok(*x),
+            Some(FluidParamValue::Text(_)) => Err(FluidError::unsupported(
+                "thermallyPerfectGas: params.fuelAirRatio must be a number",
+            )),
+        }
+    }
+
+    /// The fuel (Jet-A when absent).
+    pub fn fuel(&self) -> FluidResult<TpgFuel> {
+        match self.fuel {
+            None => Ok(TpgFuel::JetA),
+            Some(FluidParamValue::Text(name)) => {
+                TpgFuel::from_name(name).ok_or_else(|| unknown_fuel(name))
+            }
+            Some(FluidParamValue::Number(n)) => Err(unknown_fuel(&js_number_to_string(*n))),
+        }
+    }
+}
+
+fn unknown_fuel(name: &str) -> FluidError {
+    FluidError::unsupported(format!(
+        "thermallyPerfectGas: unknown fuel \"{name}\"; expected one of {}",
+        TpgFuel::ALL
+            .iter()
+            .map(|f| format!("\"{}\"", f.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+}
+
 /// A fluid spec with its parameters parsed and defaulted: everything
 /// [`FluidConfig::build`] needs to construct the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -205,6 +265,11 @@ pub enum FluidConfig {
     IncompCoolant {
         name: String,
         concentration: Option<f64>,
+    },
+    /// Dry air (`far = 0`) or the lean products of `fuel` at `far`.
+    ThermallyPerfectGas {
+        fuel: TpgFuel,
+        far: f64,
     },
 }
 
@@ -266,6 +331,13 @@ impl FluidConfig {
                     concentration,
                 }
             }
+            FluidModelKind::ThermallyPerfectGas => {
+                let tpg = TpgParams::read(params);
+                FluidConfig::ThermallyPerfectGas {
+                    fuel: tpg.fuel()?,
+                    far: tpg.far()?,
+                }
+            }
         })
     }
 
@@ -301,6 +373,9 @@ impl FluidConfig {
                 name,
                 concentration,
             } => Ok(Arc::new(IncompCoolant::new(name, *concentration)?)),
+            FluidConfig::ThermallyPerfectGas { fuel, far } => Ok(Arc::new(
+                ThermallyPerfectGas::combustion_products(*fuel, *far),
+            )),
         }
     }
 }

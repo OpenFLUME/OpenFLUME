@@ -353,6 +353,9 @@ pub mod color {
     pub const DIAGRAM_FLUID: Color32 = TEAL_50;
     pub const DIAGRAM_BOUNDARY: Color32 = TEAL_30;
     pub const DIAGRAM_BRANCH: Color32 = COOL_GRAY_40;
+    /// Shafts belong to the fluid network's machinery: the branch hue, told
+    /// apart by the badge and the long dashes.
+    pub const DIAGRAM_SHAFT: Color32 = COOL_GRAY_40;
     pub const DIAGRAM_SOLID: Color32 = ORANGE_50;
     pub const DIAGRAM_AMBIENT: Color32 = ORANGE_70;
     pub const DIAGRAM_CONDUCTOR: Color32 = ORANGE_30;

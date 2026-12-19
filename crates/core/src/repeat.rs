@@ -603,6 +603,13 @@ fn clone_branch(
     }
     clone.from = from.into();
     clone.to = to.into();
+    // A copied heat exchanger pairs with the copy of its other stream when
+    // that branch is copied too.
+    if let BranchComponent::HeatExchanger { other_branch, .. } = &mut clone.component
+        && let Some(mapped) = ctx.id_map.map.get(other_branch.as_str())
+    {
+        *other_branch = mapped.as_str().into();
+    }
     let kind = branch.component.kind();
     let accessor = branch_accessor(kind);
     let allowlist = kind.bindable_fields();
@@ -1502,6 +1509,7 @@ pub fn split_pipe_branch(
         pressure_schedule: None,
         temperature_schedule: None,
         gas_cushion: None,
+        compliance: None,
         mass_fractions: None,
         fluid: None,
         fluid_front_inlet: None,

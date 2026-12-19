@@ -19,7 +19,10 @@ use std::fmt;
 
 use thiserror::Error;
 
-use crate::schema::{BranchId, ComponentKind, ConductorId, ConductorKind, FluidModelKind, NodeId};
+use crate::schema::{
+    BranchId, ComponentKind, ConductorId, ConductorKind, FluidModelKind, InterfaceId,
+    InterfaceKind, NodeId,
+};
 
 /// The kind of document entity an issue can be attributed to.  Each kind has
 /// a record line in the `.fn` text (`LineMap` key `"<line_key>:<id>"`).
@@ -31,6 +34,7 @@ pub enum EntityKind {
     Conductor,
     Group,
     Note,
+    Interface,
 }
 
 impl EntityKind {
@@ -43,6 +47,7 @@ impl EntityKind {
             EntityKind::Conductor => "conductor",
             EntityKind::Group => "group",
             EntityKind::Note => "note",
+            EntityKind::Interface => "interface",
         }
     }
 
@@ -68,6 +73,7 @@ pub enum IssueField {
     Registers,
     Species,
     Fluids,
+    Shafts,
 }
 
 impl IssueField {
@@ -82,6 +88,7 @@ impl IssueField {
             IssueField::Registers => "registers",
             IssueField::Species => "species",
             IssueField::Fluids => "fluids",
+            IssueField::Shafts => "shafts",
         }
     }
 }
@@ -102,6 +109,12 @@ pub enum ParamRule {
     UnitHalfOpen,
     /// `(0,180]`
     AngleDegrees,
+    /// `[1,∞)`
+    AtLeastOne,
+    /// `(0,1)`
+    UnitOpen,
+    /// `[-90,90]`
+    ElevationDegrees,
 }
 
 impl fmt::Display for ParamRule {
@@ -117,6 +130,9 @@ impl fmt::Display for ParamRule {
             ParamRule::UnitClosed => "must be in [0,1]",
             ParamRule::UnitHalfOpen => "must be in (0,1]",
             ParamRule::AngleDegrees => "must be in (0,180]",
+            ParamRule::AtLeastOne => "must be a finite number of at least 1",
+            ParamRule::UnitOpen => "must be in (0,1)",
+            ParamRule::ElevationDegrees => "must be in [-90,90]",
         })
     }
 }
@@ -144,6 +160,18 @@ pub enum ComponentProblem {
     PumpCurveRiseIncreases,
     #[error("curve flow points must be strictly increasing")]
     PumpCurveFlowNotIncreasing,
+    #[error("speed requires ratedSpeed (the speed the curve was measured at)")]
+    PumpSpeedNeedsRatedSpeed,
+    #[error("lockedRotorK and lockedRotorArea must be given together, with ratedSpeed")]
+    PumpLockedRotorIncomplete,
+    #[error(
+        "speed 0 requires lockedRotorK and lockedRotorArea (a stopped pump is a flow resistance, not an open pipe)"
+    )]
+    PumpStoppedNeedsLockedRotor,
+    #[error(
+        "requires an idealGas, thermallyPerfectGas or realFluid fluid model (a compressible expansion)"
+    )]
+    NeedsCompressibleFluid,
     #[error("points must be an array of at least 2 [mdot, dP] points")]
     DpTableTooShort,
     #[error("points must be finite numbers")]
@@ -162,6 +190,42 @@ pub enum ComponentProblem {
     LibraryNameEmpty,
     #[error("param \"{key}\" must be a finite number")]
     NonFiniteParam { key: String },
+    #[error("otherBranch {other} is not a branch of the network")]
+    HxOtherBranchMissing { other: BranchId },
+    #[error("otherBranch must name a different branch")]
+    HxOtherBranchSelf,
+    #[error("otherBranch is empty; name the branch that carries the other stream")]
+    HxOtherBranchUnset,
+    #[error("otherBranch {other} is itself a heat exchanger")]
+    HxOtherBranchIsExchanger { other: BranchId },
+    #[error("otherBranch {other} is already the other stream of heat exchanger {by}")]
+    HxOtherBranchShared { other: BranchId, by: BranchId },
+    #[error("segments must be an integer in [1, {max}]")]
+    HxSegmentsRange { max: u32 },
+    #[error("segments requires the counterflow or parallelFlow arrangement")]
+    HxSegmentsArrangement,
+    #[error(
+        "outlet node {node} of branch {stream} is a boundary node; the duty needs an internal outlet node"
+    )]
+    HxOutletBoundary { stream: BranchId, node: NodeId },
+    #[error("does not support networks with species transport")]
+    HxSpecies,
+    #[error("map {detail}")]
+    MapInvalid { detail: String },
+    #[error("requires a map or a flowModel (ellipse or nozzle)")]
+    TurbineNeedsFlowModel,
+    #[error(
+        "flowModel ellipse requires positive designMassFlow, designInletPressure and designInletTemperature and a designPressureRatio above 1"
+    )]
+    TurbineEllipseDesign,
+    #[error("flowModel nozzle requires a positive nozzleArea")]
+    TurbineNozzleArea,
+    #[error("requires an efficiency in (0,1] without a map")]
+    TurbineEfficiency,
+    #[error(
+        "meanDiameter and designVelocityRatio must be given together, both positive, without a map"
+    )]
+    TurbineVelocityRatio,
 }
 
 /// One semantic validation problem.  `Display` is the user-facing message.
@@ -287,6 +351,92 @@ pub enum ValidationIssue {
     TtWfWallEndpoint { id: ConductorId },
     #[error("Conductor {id}: fluidFront gate is only supported for the ttWf correlation model")]
     FluidFrontNotTtWf { id: ConductorId },
+    #[error("Conductor {id} {field} is required for wick type {wick}")]
+    HeatPipeWickField {
+        id: ConductorId,
+        field: &'static str,
+        wick: &'static str,
+    },
+    #[error(
+        "Conductor {id} wallThickness plus wickThickness must leave a vapor core inside outerDiameter"
+    )]
+    HeatPipeNoVaporCore { id: ConductorId },
+    #[error("Conductor {id} wireDiameter must be smaller than the mesh spacing 1/meshNumber")]
+    HeatPipeScreenGeometry { id: ConductorId },
+    #[error(
+        "Conductor {id} thermoelectric needs either seebeck, resistance and conductance, or imax, vmax, deltaTmax and ratedHotTemperature"
+    )]
+    ThermoelectricParameterSet { id: ConductorId },
+    #[error("Conductor {id} deltaTmax must be below ratedHotTemperature")]
+    ThermoelectricRatings { id: ConductorId },
+    #[error(
+        "Conductor {id}: currentSchedule is only supported in transient mode (a time-varying current has no steady-state meaning)"
+    )]
+    ThermoelectricScheduleSteady { id: ConductorId },
+    #[error(
+        "Conductor {id} currentSchedule needs at least 2 points with strictly increasing times"
+    )]
+    ThermoelectricScheduleOrder { id: ConductorId },
+    #[error("Solid node {node} phaseChange {field} {rule}")]
+    PhaseChangeParam {
+        node: NodeId,
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error("Ambient node {node} cannot have a phaseChange")]
+    PhaseChangeOnAmbient { node: NodeId },
+
+    // ---- interfaces and variable-volume nodes ----
+    #[error("Interface {interface} references missing node: {node}")]
+    InterfaceMissingNode {
+        interface: InterfaceId,
+        node: NodeId,
+    },
+    #[error("Interface {id} must connect two different fluid nodes")]
+    InterfaceSelfLoop { id: InterfaceId },
+    #[error("Interface {id} needs at least one internal node")]
+    InterfaceBothBoundary { id: InterfaceId },
+    #[error("Interface {id} {field} {rule}")]
+    InterfaceParam {
+        id: InterfaceId,
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error("Interface {id}: {field} does not apply to a {} interface", .kind.as_str())]
+    InterfaceFieldNotApplicable {
+        id: InterfaceId,
+        field: &'static str,
+        kind: InterfaceKind,
+    },
+    #[error("Interface {id} needs minPosition < maxPosition with initialPosition between them")]
+    InterfaceStroke { id: InterfaceId },
+    /// `got` is the value as JavaScript would print it.
+    #[error(
+        "Interface {id}: node {node} volume must stay positive over the stroke (got {got} m³ at a stop)"
+    )]
+    InterfaceChamberVolume {
+        id: InterfaceId,
+        node: NodeId,
+        got: String,
+    },
+    #[error("Interface {id}: internal node {node} must have a positive volume")]
+    InterfaceNodeVolume { id: InterfaceId, node: NodeId },
+    #[error("Interface {id}: node {node} has a gasCushion; model the gas as its own node instead")]
+    InterfaceGasCushion { id: InterfaceId, node: NodeId },
+    #[error(
+        "Interface {id}: a steady solve needs a springRate or a sealed internal chamber (a node with no branch) to fix the position"
+    )]
+    InterfaceSteadyUndetermined { id: InterfaceId },
+    #[error("Node {node} compliance must be a non-negative finite number")]
+    NodeComplianceValue { node: NodeId },
+    #[error("Node {node}: compliance is only supported on internal nodes")]
+    NodeComplianceBoundary { node: NodeId },
+    #[error("Node {node}: compliance and gasCushion cannot be combined")]
+    NodeComplianceGasCushion { node: NodeId },
+    #[error(
+        "Interfaces and wall compliance do not support species transport or the ttWf fluidFront model"
+    )]
+    VariableVolumeUnsupported,
 
     // ---- controllers ----
     #[error(
@@ -340,6 +490,24 @@ pub enum ValidationIssue {
     ControllerBoundaryLimits { id: String, kind: &'static str },
     #[error("Controller {id} initialOutput must be a finite number")]
     ControllerInitialOutputNotFinite { id: String },
+    #[error("Controller {id} output pump \"{target}\" needs a ratedSpeed to take a speed")]
+    ControllerPumpWithoutRatedSpeed { id: String, target: BranchId },
+    /// A warning, not an error: see [`super::controllers::controller_warnings`].
+    #[error(
+        "Controller {id} can drive pump \"{target}\" to zero speed, and the pump has no lockedRotorK and lockedRotorArea: stopped, it will pass flow freely like an open pipe. Set lockedRotorK and lockedRotorArea, or a limits.min above 0"
+    )]
+    ControllerPumpCanStopWithoutLockedRotor { id: String, target: BranchId },
+
+    // ---- settings ----
+    /// A warning, not an error: see
+    /// [`super::solver_settings::solver_settings_warnings`].
+    #[error(
+        "settings.tolerance {tolerance} is below rounding on the real-fluid solve path this model takes (realFluid, incompCoolant or thermallyPerfectGas): its steady residuals are in Pa, where 1e-9 is the smallest tolerance that can be met. Use 1e-9 or larger"
+    )]
+    ToleranceBelowRealFluidRounding {
+        /// As written, e.g. `1e-10`.
+        tolerance: String,
+    },
 
     // ---- everything else ----
     /// A message attributed to the singleton field `field` rather than to an
@@ -372,9 +540,9 @@ impl ValidationIssue {
 
     /// The document entity this issue is attributed to, with its id.
     ///
-    /// Only dangling references name their referencing entity here; every
-    /// other message is attributed to a field ([`field`](Self::field)) or to
-    /// no line at all.
+    /// Dangling references and the interface and compliance checks name
+    /// their entity here; every other message is attributed to a field
+    /// ([`field`](Self::field)) or to no line at all.
     pub fn subject(&self) -> Option<(EntityKind, &str)> {
         match self {
             ValidationIssue::BranchMissingNode { branch, .. } => {
@@ -391,6 +559,25 @@ impl ValidationIssue {
             }
             ValidationIssue::UnknownLibraryEntry { branch, .. } => {
                 Some((EntityKind::Branch, branch.as_str()))
+            }
+            ValidationIssue::InterfaceMissingNode { interface, .. } => {
+                Some((EntityKind::Interface, interface.as_str()))
+            }
+            ValidationIssue::InterfaceSelfLoop { id }
+            | ValidationIssue::InterfaceBothBoundary { id }
+            | ValidationIssue::InterfaceParam { id, .. }
+            | ValidationIssue::InterfaceFieldNotApplicable { id, .. }
+            | ValidationIssue::InterfaceStroke { id }
+            | ValidationIssue::InterfaceChamberVolume { id, .. }
+            | ValidationIssue::InterfaceNodeVolume { id, .. }
+            | ValidationIssue::InterfaceGasCushion { id, .. }
+            | ValidationIssue::InterfaceSteadyUndetermined { id } => {
+                Some((EntityKind::Interface, id.as_str()))
+            }
+            ValidationIssue::NodeComplianceValue { node }
+            | ValidationIssue::NodeComplianceBoundary { node }
+            | ValidationIssue::NodeComplianceGasCushion { node } => {
+                Some((EntityKind::Node, node.as_str()))
             }
             _ => None,
         }
@@ -415,9 +602,12 @@ impl ValidationIssue {
             | ValidationIssue::ControllerLimitsOrder { .. }
             | ValidationIssue::ControllerValveLimits { .. }
             | ValidationIssue::ControllerBoundaryLimits { .. }
-            | ValidationIssue::ControllerInitialOutputNotFinite { .. } => {
+            | ValidationIssue::ControllerInitialOutputNotFinite { .. }
+            | ValidationIssue::ControllerPumpWithoutRatedSpeed { .. }
+            | ValidationIssue::ControllerPumpCanStopWithoutLockedRotor { .. } => {
                 Some(IssueField::Controllers)
             }
+            ValidationIssue::ToleranceBelowRealFluidRounding { .. } => Some(IssueField::Settings),
             ValidationIssue::Field { field, .. } => Some(*field),
             _ => None,
         }
@@ -447,6 +637,11 @@ impl ComponentKind {
             ComponentKind::CustomResistance => "Custom resistance",
             ComponentKind::RectChannel => "Rect channel",
             ComponentKind::CapillaryChannel => "Capillary channel",
+            ComponentKind::Injector => "Injector",
+            ComponentKind::Nozzle => "Nozzle",
+            ComponentKind::HeatExchanger => "Heat exchanger",
+            ComponentKind::Turbine => "Turbine",
+            ComponentKind::Compressor => "Compressor",
             ComponentKind::UserComponent => "User component",
         }
     }

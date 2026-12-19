@@ -128,6 +128,12 @@ fn coordinate_of(
             let e = config.conductors.iter().flatten().find(|c| c.id == id)?;
             Some((node_pos(e.from.as_str())? + node_pos(e.to.as_str())?) / 2.0)
         }
+        ChannelEntity::Interface => {
+            let e = config.interfaces.iter().flatten().find(|c| c.id == id)?;
+            Some((node_pos(e.from.as_str())? + node_pos(e.to.as_str())?) / 2.0)
+        }
+        // A shaft has no place of its own.
+        ChannelEntity::Shaft => None,
     }
 }
 

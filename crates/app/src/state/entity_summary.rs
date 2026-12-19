@@ -8,7 +8,7 @@
 use openflume_core::schema::NetworkConfig;
 use serde_json::{Map, Value};
 
-use super::component_registry::{component_label, conductor_label};
+use super::component_registry::{component_label, conductor_label, interface_label};
 use super::fluids_ui::fluid_spec_label;
 use super::format::{DEFAULT_SIG_FIGS, format_sig, format_with_unit};
 use super::selection::EntityKind;
@@ -27,6 +27,8 @@ pub enum GlyphSpec {
     Branch { component: String },
     SolidNode { ambient: bool },
     Conductor { kind: String },
+    Interface { kind: String },
+    Shaft,
     Group,
     Note,
 }
@@ -119,6 +121,23 @@ fn branch_parameter_rows(
             push(r, "Throat area", c.get("throatArea"), Q::Area, prefs);
             push_plain(r, "Cd", c.get("cd"), "");
         }
+        "injector" => {
+            push(r, "Area", c.get("area"), Q::Area, prefs);
+            push_plain(r, "Cd", c.get("cd"), "");
+            push_plain(r, "Model", c.get("model"), "");
+        }
+        "turbine" => {
+            push_plain(r, "Speed", c.get("speed"), " rpm");
+            push_plain(r, "Flow model", c.get("flowModel"), "");
+            push_plain(r, "Efficiency", c.get("efficiency"), "");
+        }
+        "compressor" => {
+            push_plain(r, "Speed", c.get("speed"), " rpm");
+        }
+        "nozzle" => {
+            push(r, "Throat area", c.get("throatArea"), Q::Area, prefs);
+            push_plain(r, "Area ratio", c.get("areaRatio"), "");
+        }
         "valve" => {
             push(r, "Area", c.get("area"), Q::Area, prefs);
             push_plain(r, "Cd", c.get("cd"), "");
@@ -150,6 +169,9 @@ fn branch_parameter_rows(
                     value: format!("{} points", curve.len()),
                 });
             }
+            push_plain(r, "Rated speed", c.get("ratedSpeed"), " rpm");
+            push_plain(r, "Speed", c.get("speed"), " rpm");
+            push_plain(r, "Locked-rotor K", c.get("lockedRotorK"), "");
         }
         "bend" => {
             push(r, "Diameter", c.get("diameter"), Q::Length, prefs);
@@ -174,6 +196,12 @@ fn branch_parameter_rows(
             }
         }
         "userComponent" => push_plain(r, "Component", c.get("component"), ""),
+        "heatExchanger" => {
+            push_plain(r, "Other stream", c.get("otherBranch"), "");
+            push_plain(r, "Arrangement", c.get("arrangement"), "");
+            push_plain(r, "UA", c.get("ua"), " W/K");
+            push_plain(r, "Zones", c.get("segments"), "");
+        }
         "rectChannel" | "capillaryChannel" => {
             push(r, "Width", c.get("width"), Q::Length, prefs);
             push(r, "Height", c.get("height"), Q::Length, prefs);
@@ -226,7 +254,50 @@ fn conductor_parameter_rows(
             push(r, "Area", t.get("area"), Q::Area, prefs);
             push_plain(r, "View factor", t.get("viewFactor"), "");
         }
+        "heatPipe" => {
+            if let Some(Value::String(fluid)) = t.get("fluid") {
+                r.push(SummaryRow {
+                    label: "Fluid".into(),
+                    value: fluid.clone(),
+                });
+            }
+            push(r, "Diameter", t.get("outerDiameter"), Q::Length, prefs);
+            push_plain(r, "Pipes", t.get("count"), "");
+        }
+        "thermoelectric" => {
+            push_plain(r, "Current", t.get("current"), "A");
+            push_plain(r, "Modules", t.get("count"), "");
+        }
         _ => {}
+    }
+    rows
+}
+
+fn interface_parameter_rows(
+    i: &Map<String, Value>,
+    prefs: Option<&UnitPreferences>,
+) -> Vec<SummaryRow> {
+    use QuantityKind as Q;
+    let mut rows = Vec::new();
+    let r = &mut rows;
+    push(r, "Area", i.get("area"), Q::Area, prefs);
+    push_plain(r, "Mass", i.get("mass"), " kg");
+    push_plain(r, "Spring rate", i.get("springRate"), " N/m");
+    push(
+        r,
+        "ΔP held",
+        i.get("pressureDifference"),
+        Q::Pressure,
+        prefs,
+    );
+    if let (Some(lo), Some(hi)) = (
+        scalar_text(i.get("minPosition"), Q::Length, prefs),
+        scalar_text(i.get("maxPosition"), Q::Length, prefs),
+    ) {
+        r.push(SummaryRow {
+            label: "Stroke".into(),
+            value: format!("{lo} to {hi}"),
+        });
     }
     rows
 }
@@ -275,6 +346,16 @@ pub fn entity_glyph(config: &NetworkConfig, kind: EntityKind, id: &str) -> Optio
             GlyphSpec::Conductor {
                 kind: c.spec.kind().into(),
             }
+        }
+        EntityKind::Interface => {
+            let i = config.interfaces.iter().flatten().find(|i| i.id == id)?;
+            GlyphSpec::Interface {
+                kind: i.kind.as_str().into(),
+            }
+        }
+        EntityKind::Shaft => {
+            config.shafts.iter().flatten().find(|s| s.id == id)?;
+            GlyphSpec::Shaft
         }
         EntityKind::Group => {
             config.groups.iter().flatten().find(|g| g.id == id)?;
@@ -359,6 +440,22 @@ pub fn summarize_entity(
                 &as_map(serde_json::to_value(&branch.component).ok()?),
                 prefs,
             ));
+            if let Some(shaft) = crate::state::shaft_ui::shaft_of(config, id) {
+                rows.push(SummaryRow {
+                    label: "Shaft".into(),
+                    value: shaft
+                        .label
+                        .clone()
+                        .filter(|l| !l.is_empty())
+                        .unwrap_or_else(|| shaft.id.clone()),
+                });
+            }
+            if let Some(hx) = crate::state::hx_ui::exchanger_of(config, id) {
+                rows.push(SummaryRow {
+                    label: "Exchanger pass of".into(),
+                    value: hx.to_string(),
+                });
+            }
             Some(EntitySummary {
                 title: branch.id.to_string(),
                 subtitle: component_label(branch.component.type_name()).into(),
@@ -419,6 +516,71 @@ pub fn summarize_entity(
                 glyph: GlyphSpec::Conductor {
                     kind: c.spec.kind().into(),
                 },
+                rows,
+            })
+        }
+        EntityKind::Interface => {
+            let i = config.interfaces.iter().flatten().find(|i| i.id == id)?;
+            let j = as_map(serde_json::to_value(i).ok()?);
+            let mut rows = Vec::new();
+            labelled(&i.label, i.id.as_str(), &mut rows);
+            rows.push(SummaryRow {
+                label: "From → to".into(),
+                value: format!("{} → {}", i.from, i.to),
+            });
+            rows.extend(interface_parameter_rows(&j, prefs));
+            Some(EntitySummary {
+                title: i.id.to_string(),
+                subtitle: interface_label(i.kind).into(),
+                glyph: GlyphSpec::Interface {
+                    kind: i.kind.as_str().into(),
+                },
+                rows,
+            })
+        }
+        EntityKind::Shaft => {
+            let shaft = config.shafts.iter().flatten().find(|s| s.id == id)?;
+            let j = as_map(serde_json::to_value(shaft).ok()?);
+            let mut rows = Vec::new();
+            labelled(&shaft.label, &shaft.id, &mut rows);
+            rows.push(SummaryRow {
+                label: "Members".into(),
+                value: if shaft.members.is_empty() {
+                    "none".into()
+                } else {
+                    shaft
+                        .members
+                        .iter()
+                        .map(|m| match m.gear_ratio {
+                            Some(g) if g != 1.0 => {
+                                format!("{} (×{})", m.branch, format_sig(g, DEFAULT_SIG_FIGS))
+                            }
+                            _ => m.branch.to_string(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+            });
+            push_plain(&mut rows, "Speed", j.get("speed"), " rpm");
+            push_plain(&mut rows, "Inertia", j.get("inertia"), " kg·m²");
+            push_plain(
+                &mut rows,
+                "Bearing friction",
+                j.get("frictionTorque"),
+                " N·m",
+            );
+            push_plain(&mut rows, "Damping", j.get("damping"), " N·m·s/rad");
+            push_plain(&mut rows, "Motor torque", j.get("motorTorque"), " N·m");
+            if shaft.motor_torque_schedule.is_some() {
+                rows.push(SummaryRow {
+                    label: "Motor torque".into(),
+                    value: "scheduled".into(),
+                });
+            }
+            Some(EntitySummary {
+                title: shaft.id.clone(),
+                subtitle: "Shaft".into(),
+                glyph: GlyphSpec::Shaft,
                 rows,
             })
         }

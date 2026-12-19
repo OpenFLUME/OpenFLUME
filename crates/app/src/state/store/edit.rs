@@ -7,14 +7,16 @@
 //! entry is pushed and the result is committed.
 
 use openflume_core::schema::{
-    Branch, Conductor, FluidNode, FluidSpec, Group, JunctionConfig, NetworkConfig, Note, SolidNode,
-    SpeciesConfig, UserComponentLibraryEntry,
+    Branch, Conductor, FluidNode, FluidSpec, Group, Interface, JunctionConfig, NetworkConfig, Note,
+    ShaftConfig, SolidNode, SpeciesConfig, UserComponentLibraryEntry,
 };
 
 use std::sync::Arc;
 
 use super::{SaveSnapshot, Store, resolve_active};
+use crate::state::hx_ui::prune_hx_partners;
 use crate::state::selection::{MultiItem, Selection};
+use crate::state::shaft_ui::prune_shafts;
 
 impl Store {
     /// The edit primitive: apply `f` to a clone of the resolved config and, if
@@ -305,8 +307,9 @@ impl Store {
         })
     }
 
-    /// Removing a node cascades to the branches, conductors (and reacting
-    /// junction) that touch it.
+    /// Removing a node cascades to the branches, conductors, interfaces (and
+    /// reacting junction) that touch it, and to the shaft membership of those
+    /// branches.
     pub fn remove_node(&mut self, id: &str) -> bool {
         if !self.config.nodes.iter().any(|n| n.id == id) {
             return false;
@@ -317,12 +320,17 @@ impl Store {
             if let Some(conductors) = c.conductors.as_mut() {
                 conductors.retain(|k| k.from != id && k.to != id);
             }
+            if let Some(interfaces) = c.interfaces.as_mut() {
+                interfaces.retain(|i| i.from != id && i.to != id);
+            }
             if let Some(junctions) = c.junctions.as_mut() {
                 junctions.retain(|j| j.node != id);
                 if junctions.is_empty() {
                     c.junctions = None;
                 }
             }
+            prune_shafts(c);
+            prune_hx_partners(c);
         })
     }
 
@@ -387,8 +395,14 @@ impl Store {
         })
     }
 
+    /// Removing a branch takes it off its shaft (and removes a shaft left
+    /// without members).
     pub fn remove_branch(&mut self, id: &str) -> bool {
-        self.edit(|c| c.branches.retain(|b| b.id != id))
+        self.edit(|c| {
+            c.branches.retain(|b| b.id != id);
+            prune_shafts(c);
+            prune_hx_partners(c);
+        })
     }
 
     // ── solid nodes and conductors ──────────────────────────────────────
@@ -436,6 +450,54 @@ impl Store {
         self.edit(|c| {
             if let Some(k) = c.conductors.as_mut() {
                 k.retain(|k| k.id != id);
+            }
+        })
+    }
+
+    // ── interfaces ──────────────────────────────────────────────────────
+
+    pub fn add_interface(&mut self, interface: Interface) -> bool {
+        self.edit(|c| c.interfaces.get_or_insert_with(Vec::new).push(interface))
+    }
+
+    pub fn update_interface(&mut self, id: &str, f: impl FnOnce(&mut Interface)) -> bool {
+        self.edit(|c| {
+            if let Some(i) = c.interfaces.iter_mut().flatten().find(|i| i.id == id) {
+                f(i);
+            }
+        })
+    }
+
+    pub fn remove_interface(&mut self, id: &str) -> bool {
+        self.edit(|c| {
+            if let Some(i) = c.interfaces.as_mut() {
+                i.retain(|i| i.id != id);
+            }
+        })
+    }
+
+    // ── shafts ──────────────────────────────────────────────────────────
+
+    pub fn add_shaft(&mut self, shaft: ShaftConfig) -> bool {
+        self.edit(|c| c.shafts.get_or_insert_with(Vec::new).push(shaft))
+    }
+
+    pub fn update_shaft(&mut self, id: &str, f: impl FnOnce(&mut ShaftConfig)) -> bool {
+        self.edit(|c| {
+            if let Some(s) = c.shafts.iter_mut().flatten().find(|s| s.id == id) {
+                f(s);
+            }
+        })
+    }
+
+    /// Remove a shaft; its machines stay, at their own speed fields.
+    pub fn remove_shaft(&mut self, id: &str) -> bool {
+        self.edit(|c| {
+            if let Some(s) = c.shafts.as_mut() {
+                s.retain(|s| s.id != id);
+                if s.is_empty() {
+                    c.shafts = None;
+                }
             }
         })
     }

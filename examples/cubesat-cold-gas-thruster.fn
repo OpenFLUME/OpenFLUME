@@ -1,0 +1,13 @@
+// Fluid Network config v2
+network "CubeSat cold-gas thruster" {
+settings: {"mode":"transient","dt":1,"endTime":150,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"idealGas","params":{"R":296.8,"gamma":1.4,"mu":0.0000178,"cp":1038.8}}
+node "tank" internal @ (4, 4) data: {"pressure":2000000,"temperature":300,"volume":0.0005,"label":"N2 tank (0.5 L)","position":{"x":0,"y":0,"z":0}}
+node "regOut" internal @ (244, 4) data: {"pressure":500000,"temperature":300,"volume":0.000002,"label":"Regulated line","position":{"x":0.05,"y":0,"z":0}}
+node "chamber" internal @ (484, 4) data: {"pressure":500000,"temperature":300,"volume":0.000001,"label":"Thruster plenum","position":{"x":0.1,"y":0,"z":0}}
+node "space" boundary @ (724, 4) data: {"pressure":10,"temperature":300,"label":"Space (10 Pa)","position":{"x":0.15,"y":0,"z":0}}
+branch "regulator": "tank" -> "regOut" regulator data: {"label":"Regulator (5 bar)","initialMdot":0.00005,"setPressure":500000,"maxCdA":0.000001}
+branch "valve": "regOut" -> "chamber" valve data: {"label":"Thruster valve","initialMdot":0.00005,"area":0.000001,"cd":0.7,"position":1}
+branch "nozzle": "chamber" -> "space" nozzle data: {"label":"Nozzle (0.3 mm throat, area ratio 50)","initialMdot":0.00005,"throatArea":7.0686e-8,"areaRatio":50}
+note "overview" @ (-15, 75) data: {"text":"A 0.5 L nitrogen tank at 20 bar feeds a cold-gas thruster through a 5 bar regulator and an open valve.\nThe nozzle has a 0.3 mm throat and an area ratio of 50, and it exhausts to 10 Pa.\nWhile the tank stays above 5 bar, the regulator holds the plenum pressure and the thrust stays near 61 mN.\nAfter about 80 s the tank falls below the set pressure. The regulator opens fully and the thrust decays with the tank pressure.\nThe tank gas expands without heat from the walls, so it cools from 300 K to about 115 K and the specific impulse falls from 74 s to 48 s.\nClick Run and plot the nozzle thrust and the tank pressure.","width":330}
+}

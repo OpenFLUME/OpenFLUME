@@ -171,8 +171,10 @@ fn water_loop() -> SteadyResult {
 /// the per-outer Δh < 10⁴·fluid_tol) this loop certified at outer 13 with
 /// 43.8 W unaccounted for at the pump suction — closure 2.2e-3 of the 20 kW
 /// throughput, 0.9 % of the 5 kW duty, loop temperatures 0.12 K low against
-/// the fully settled state (measured, docs/dev/verification-record.md).  Gated, it
-/// iterates on to outer 33 and closes to 8.8e-5 (1.76 W).
+/// the fully settled state (measured without pump work,
+/// docs/dev/verification-record.md).  Gated, it iterates on and closes to
+/// 8.8e-5 (1.76 W) without pump work and 9.1e-5 (1.82 W) with the pump's
+/// 12 W of shaft power in the balance.
 #[test]
 fn closed_real_fluid_loop_converges_to_the_closure_bound() {
     let r = water_loop();
@@ -212,4 +214,66 @@ fn closed_real_fluid_loop_converges_to_the_closure_bound() {
         plate.abs() <= ENERGY_CLOSURE_REL_BOUND * s,
         "plate {plate} W"
     );
+}
+
+/// A solid with a heat input cooled by an air stream whose every node
+/// starts at the solid's temperature.  The first outer's fluid update sees
+/// no wall heat; the wall solve then lifts the solid, and the outer loop must
+/// not certify before the fluid has received that heat.
+#[test]
+fn steady_solid_heat_reaches_fluid_that_starts_at_the_solid_temperature() {
+    let v = json!({
+        "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 200, "relaxation": 0.9 },
+        "fluid": { "model": "incompressible", "params": { "rho": 1.16, "mu": 1.85e-5, "cp": 1007.0 } },
+        "nodes": [
+            { "id": "inlet", "type": "boundary", "pressure": 101325.0, "temperature": 303.15 },
+            { "id": "duct", "type": "internal", "pressure": 101325.0, "temperature": 303.15, "volume": 0.002 },
+            { "id": "outlet", "type": "boundary", "pressure": 101300.0, "temperature": 303.15 }
+        ],
+        "branches": [
+            { "id": "fan", "from": "inlet", "to": "duct", "component": { "type": "flowSource", "massFlow": 0.05 } },
+            { "id": "vent", "from": "duct", "to": "outlet", "component": { "type": "orifice", "area": 0.01, "cd": 0.6 } }
+        ],
+        "solidNodes": [{ "id": "pack", "type": "solid", "temperature": 303.15, "mass": 1.0, "cp": 900.0, "heatInput": 80.0 }],
+        "conductors": [{ "id": "cool", "from": "pack", "to": "duct", "type": { "kind": "convection", "h": 70.0, "area": 0.5 } }]
+    });
+    let r = steady(&cfg(v));
+    assert!(r.converged);
+    // Energy balance of the duct, closed form: T = T_in + Q/(ṁ cp) and the
+    // solid sits Q/(hA) above it.  The settle bar is tol·1e3 = 1e-5 K.
+    let t_duct = 303.15 + 80.0 / (0.05 * 1007.0);
+    assert!(
+        (r.nodes["duct"].temperature - t_duct).abs() < 1e-4,
+        "{}",
+        r.nodes["duct"].temperature
+    );
+    let t_pack = t_duct + 80.0 / 35.0;
+    let pack = &r.solid_nodes.as_ref().unwrap()["pack"];
+    assert!((pack.temperature - t_pack).abs() < 1e-4);
+    let c = r.energy_closure.as_ref().unwrap();
+    assert!(c.global_relative < ENERGY_CLOSURE_REL_BOUND, "{c:?}");
+    assert!(r.warnings.is_none(), "{:?}", r.warnings);
+}
+
+/// The shipped examples whose solids start at their coolant's temperature
+/// close their energy balance when run steady.
+#[test]
+fn steady_runs_of_solid_heat_examples_close_their_energy_balance() {
+    for slug in [
+        "phase-change-battery-buffer",
+        "thermoelectric-detector-cooler",
+    ] {
+        let mut config = example(slug);
+        let mut v = to_json(&config);
+        v["settings"]["mode"] = json!("steady");
+        config = cfg(v);
+        let r = steady(&config);
+        assert!(r.converged, "{slug}");
+        let c = r.energy_closure.as_ref().unwrap();
+        assert!(
+            c.global_relative < ENERGY_CLOSURE_REL_BOUND
+                && c.worst_node_relative < ENERGY_CLOSURE_REL_BOUND,
+            "{slug}: {c:?}"
+        );
+    }
 }

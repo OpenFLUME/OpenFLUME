@@ -212,7 +212,7 @@ displayed in the units used above.
 
 1. Open the example:
    **[Three-pipe junction](https://openflume.github.io/OpenFLUME/#example=three-pipe-junction)**.
-   (Or choose it from **Examples** → _Applications_.) Opening an example
+   (Or choose it from **Examples** → _Fluid systems_.) Opening an example
    replaces the current model.
 2. Click each pipe and check its **Length**, **Diameter**, and **Roughness** in
    the inspector against the table in Part A. Click each boundary node

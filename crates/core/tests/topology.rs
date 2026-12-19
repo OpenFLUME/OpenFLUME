@@ -3,7 +3,7 @@
 //! The "topology consistency with validateNetwork" block compares these rules
 //! with the structural errors of network validation.
 
-use ConductorKind::{Conduction, Convection, Radiation};
+use ConductorKind::{Conduction, Convection, HeatPipe, Radiation, Thermoelectric};
 use openflume_core::topology::{
     CONDUCTOR_KINDS, ConductorKind, EndpointClass, TopologyModel, can_start_conductor,
     can_start_fluid_branch, classify_endpoint, compatible_conductor_kinds,
@@ -157,10 +157,13 @@ mod core_topology_connection_rules {
         assert_eq!(compatible_conductor_kinds(&model, "f1", "s1"), [Convection]);
         assert_eq!(
             compatible_conductor_kinds(&model, "s1", "a1"),
-            [Conduction, Radiation]
+            [Conduction, Radiation, HeatPipe, Thermoelectric]
         );
         assert_eq!(compatible_conductor_kinds(&model, "f1", "f2"), []);
-        assert_eq!(CONDUCTOR_KINDS, [Conduction, Convection, Radiation]);
+        assert_eq!(
+            CONDUCTOR_KINDS,
+            [Conduction, Convection, Radiation, HeatPipe, Thermoelectric]
+        );
     }
 
     #[test]
@@ -210,6 +213,17 @@ mod topology_consistency_with_validate_network {
             Radiation => {
                 json!({ "kind": "radiation", "emissivity": 0.8, "area": 0.01, "viewFactor": 0.5 })
             }
+            HeatPipe => json!({
+                "kind": "heatPipe", "fluid": "water", "wickType": "custom",
+                "evaporatorLength": 0.05, "adiabaticLength": 0.1, "condenserLength": 0.05,
+                "outerDiameter": 0.006, "wallThickness": 0.0003, "wallConductivity": 390,
+                "wickThickness": 0.0005, "permeability": 1e-10, "poreRadius": 5e-5,
+                "wickEffectiveConductivity": 40
+            }),
+            Thermoelectric => json!({
+                "kind": "thermoelectric", "seebeck": 0.05, "resistance": 2, "conductance": 0.5,
+                "current": 2
+            }),
         }
     }
 
@@ -224,6 +238,8 @@ mod topology_consistency_with_validate_network {
             || e.contains("conduction endpoints must be")
             || e.contains("convection must have exactly one fluid endpoint")
             || e.contains("radiation endpoints must be")
+            || e.contains("heatPipe endpoints must be")
+            || e.contains("thermoelectric endpoints must be")
     }
 
     /// `/Branch b1 (references missing node|must connect two different fluid

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use indexmap::IndexMap;
 
-use crate::components::{FlowSource, Valve};
+use crate::components::{FlowSource, Pump, Valve};
 use crate::js_compat::{js_max, js_min, js_number_to_string};
 use crate::logic_runtime::LogicRuntime;
 use crate::schema::{BranchId, NodeId};
@@ -32,6 +32,7 @@ enum OutputKind {
     BoundaryPressure,
     BoundaryTemperature,
     HeatInput,
+    PumpSpeed,
 }
 
 #[derive(Debug, Clone)]
@@ -41,6 +42,7 @@ enum Target {
     BoundaryPressure(NodeId),
     BoundaryTemperature(NodeId),
     HeatInput(NodeId),
+    Pump(usize),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -104,6 +106,13 @@ pub enum ControllerError {
         controller: String,
         target: BranchId,
     },
+    #[error(
+        "Controller {controller}: output target \"{target}\" is not a pump branch with a ratedSpeed"
+    )]
+    OutputTargetNotSpeedPump {
+        controller: String,
+        target: BranchId,
+    },
     #[error("Controller {controller}: unknown sense node \"{node}\"")]
     UnknownSenseNode { controller: String, node: NodeId },
     #[error("Controller {controller}: unknown sense branch \"{branch}\"")]
@@ -142,6 +151,7 @@ fn sanitize(c: &Actuator, v: f64) -> SolverResult<f64> {
     }
     Ok(match c.output_kind {
         OutputKind::ValvePosition => js_min(1.0, js_max(0.0, v)),
+        OutputKind::PumpSpeed => js_max(0.0, v),
         OutputKind::BoundaryPressure if v <= 0.0 => {
             return Err(ControllerError::NonPositiveBoundaryPressure {
                 controller: c.id.clone(),
@@ -178,6 +188,15 @@ fn actuate(ctx: &mut SolverContext, target: &Target, v: f64) {
                 .downcast_mut::<FlowSource>()
             {
                 fs.mass_flow_override = Some(v);
+            }
+        }
+        Target::Pump(j) => {
+            if let Some(pump) = ctx.branches[*j]
+                .component
+                .as_any_mut()
+                .downcast_mut::<Pump>()
+            {
+                pump.set_speed(v);
             }
         }
         Target::BoundaryPressure(id) => {
@@ -221,6 +240,26 @@ fn build_target(
                 }
                 _ => {
                     return Err(ControllerError::OutputTargetNotFlowSource {
+                        controller: cid.to_string(),
+                        target: id.clone(),
+                    }
+                    .into());
+                }
+            }
+        }
+        ControllerOutputTarget::PumpSpeed { id } => {
+            let j = ctx.branch_index.get(id).copied();
+            let speed_pump = |j: usize| {
+                ctx.branches[j]
+                    .component
+                    .as_any()
+                    .downcast_ref::<Pump>()
+                    .is_some_and(|p| p.speed.is_some())
+            };
+            match j {
+                Some(j) if speed_pump(j) => (OutputKind::PumpSpeed, Target::Pump(j)),
+                _ => {
+                    return Err(ControllerError::OutputTargetNotSpeedPump {
                         controller: cid.to_string(),
                         target: id.clone(),
                     }
@@ -327,6 +366,7 @@ impl ControllerRuntime {
                 ControllerOutputTarget::BoundaryPressure { .. } => "boundaryPressure",
                 ControllerOutputTarget::BoundaryTemperature { .. } => "boundaryTemperature",
                 ControllerOutputTarget::HeatInput { .. } => "heatInput",
+                ControllerOutputTarget::PumpSpeed { .. } => "pumpSpeed",
             };
             let key = format!("{kind}:{}", out.id());
             if let Some(o) = owner.get(&key) {

@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use super::ids::{BranchId, ConductorId, NodeId};
+use super::ids::{BranchId, ConductorId, InterfaceId, NodeId};
 
 /// NaN-tolerant numeric deserialisation.
 ///
@@ -242,14 +242,25 @@ pub struct JunctionSummary {
         deserialize_with = "nan::opt_scalar"
     )]
     pub of: Option<f64>,
+    /// Fuel–air mass ratio of the products — present for a `fuelAir` burner.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub fuel_air_ratio: Option<f64>,
     /// Product gas state from the thermochemistry model at the solved
-    /// (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.
+    /// (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.  For a
+    /// `fuelAir` burner: the thermally perfect products at the solved
+    /// product temperature (T0 is that temperature, cp and γ are local, c*
+    /// is the constant-γ value at that γ).
     pub gas: CombustionGasState,
     /// True when the solved pc fell outside the model's tabulated pressure
     /// range and was clamped to the nearest edge.
     pub clamped_pc: bool,
     /// True when the solved mixture ratio fell outside the tabulated range and
-    /// was clamped to the nearest edge.
+    /// was clamped to the nearest edge (a `fuelAir` burner: the flows ask for
+    /// a richer than stoichiometric mixture; the products are held there).
     pub clamped_of: bool,
 }
 
@@ -300,6 +311,13 @@ pub struct JunctionSummaryHistory {
         deserialize_with = "nan::opt_vec"
     )]
     pub of: Option<Vec<f64>>,
+    /// Fuel–air mass ratio of the products — present for a `fuelAir` burner.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub fuel_air_ratio: Option<Vec<f64>>,
     /// Product gas state trajectory from the thermochemistry model at each
     /// step's (pc, inlet flows): adiabatic T0, mw, R, gamma, cp, mu, cstar.
     pub gas: JunctionGasHistory,
@@ -431,6 +449,102 @@ pub struct SteadyNodeResult {
     pub mass_fractions: Option<IndexMap<String, f64>>,
 }
 
+/// Flow regime of a `nozzle` at its back pressure (`components::nozzle`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NozzleRegime {
+    /// Back pressure above the first critical pressure: subsonic throughout.
+    Subsonic,
+    /// A normal shock stands inside the divergent section.  No performance
+    /// is reported.
+    ShockInNozzle,
+    /// Supersonic exit, exit pressure below the back pressure.
+    OverExpanded,
+    /// Supersonic exit, exit pressure at or above the back pressure.
+    UnderExpanded,
+    /// The flow runs backwards, from the exit into the chamber (back
+    /// pressure above the chamber pressure).  No performance is reported.
+    Reverse,
+}
+
+impl NozzleRegime {
+    pub const ALL: [NozzleRegime; 5] = [
+        NozzleRegime::Subsonic,
+        NozzleRegime::ShockInNozzle,
+        NozzleRegime::OverExpanded,
+        NozzleRegime::UnderExpanded,
+        NozzleRegime::Reverse,
+    ];
+
+    /// The persisted name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NozzleRegime::Subsonic => "subsonic",
+            NozzleRegime::ShockInNozzle => "shockInNozzle",
+            NozzleRegime::OverExpanded => "overExpanded",
+            NozzleRegime::UnderExpanded => "underExpanded",
+            NozzleRegime::Reverse => "reverse",
+        }
+    }
+}
+
+/// Performance of a `nozzle` branch at one state.  Every number is absent
+/// when a normal shock stands inside the nozzle (`regime: shockInNozzle`)
+/// or the flow runs backwards.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NozzlePerformance {
+    pub regime: NozzleRegime,
+    /// Thrust \[N\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub thrust: Option<f64>,
+    /// Specific impulse F/(ṁ g₀) \[s\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub specific_impulse: Option<f64>,
+    /// Characteristic velocity c* = p₀ A_t/ṁ \[m/s\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub characteristic_velocity: Option<f64>,
+    /// Thrust coefficient C_F = F/(p₀ A_t).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub thrust_coefficient: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub exit_mach: Option<f64>,
+    /// Exit-plane static pressure \[Pa\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub exit_pressure: Option<f64>,
+    /// Exit velocity \[m/s\].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub exit_velocity: Option<f64>,
+}
+
 /// Steady state of one branch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -473,12 +587,165 @@ pub struct SteadyBranchResult {
         deserialize_with = "nan::opt_scalar"
     )]
     pub dynamic_pressure: Option<f64>,
+    /// Thrust and exit state — `nozzle` branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nozzle: Option<NozzlePerformance>,
+    /// Power, torque and map state — `turbine` and `compressor` branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbomachine: Option<TurbomachinePerformance>,
+}
+
+/// Performance of a `turbine` or `compressor` branch at one state.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurbomachinePerformance {
+    /// Shaft speed \[rpm\].
+    pub speed: f64,
+    /// N/√θ \[rpm\].
+    pub corrected_speed: f64,
+    /// ṁ√θ/δ \[kg/s\].
+    pub corrected_flow: f64,
+    /// Total-pressure ratio, inlet over exhaust (turbine) or delivery over
+    /// inlet (compressor).
+    pub pressure_ratio: f64,
+    /// Isentropic efficiency (power over ṁ Δh_s).
+    pub efficiency: f64,
+    /// Power exchanged with the fluid \[W\]: extracted (turbine) or absorbed
+    /// (compressor).
+    pub power: f64,
+    /// Shaft torque \[N·m\]: delivered (turbine) or drawn (compressor).
+    pub torque: f64,
+    /// Isentropic enthalpy change magnitude |Δh_s| \[J/kg\].
+    pub isentropic_enthalpy_change: f64,
+    /// Exhaust or delivery total temperature \[K\].
+    pub outlet_temperature: f64,
+    /// Constant-speed surge margin (PR_surge − PR)/PR — compressors only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surge_margin: Option<f64>,
+    /// Left of the surge line.
+    pub surge: bool,
+    /// Choked: beyond the choke end of a compressor speed line, or a
+    /// nozzle-flow turbine at or above the critical pressure ratio.
+    pub choke: bool,
+    /// Corrected speed or pressure ratio outside the map.
+    pub outside_map: bool,
+}
+
+/// [`TurbomachinePerformance`] per recorded sample.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurbomachinePerformanceHistory {
+    #[serde(deserialize_with = "nan::vec")]
+    pub speed: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub corrected_speed: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub corrected_flow: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub pressure_ratio: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub efficiency: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub power: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub torque: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub outlet_temperature: Vec<f64>,
+    pub surge: Vec<bool>,
+    pub choke: Vec<bool>,
+    pub outside_map: Vec<bool>,
+}
+
+impl TurbomachinePerformanceHistory {
+    /// Append one sample.
+    pub fn push(&mut self, p: &TurbomachinePerformance) {
+        self.speed.push(p.speed);
+        self.corrected_speed.push(p.corrected_speed);
+        self.corrected_flow.push(p.corrected_flow);
+        self.pressure_ratio.push(p.pressure_ratio);
+        self.efficiency.push(p.efficiency);
+        self.power.push(p.power);
+        self.torque.push(p.torque);
+        self.outlet_temperature.push(p.outlet_temperature);
+        self.surge.push(p.surge);
+        self.choke.push(p.choke);
+        self.outside_map.push(p.outside_map);
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        let cutb = |v: &Vec<bool>| v[..n.min(v.len())].to_vec();
+        Self {
+            speed: cut(&self.speed),
+            corrected_speed: cut(&self.corrected_speed),
+            corrected_flow: cut(&self.corrected_flow),
+            pressure_ratio: cut(&self.pressure_ratio),
+            efficiency: cut(&self.efficiency),
+            power: cut(&self.power),
+            torque: cut(&self.torque),
+            outlet_temperature: cut(&self.outlet_temperature),
+            surge: cutb(&self.surge),
+            choke: cutb(&self.choke),
+            outside_map: cutb(&self.outside_map),
+        }
+    }
+}
+
+/// The state of one shaft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShaftResult {
+    /// Shaft speed \[rpm\].
+    pub speed: f64,
+    /// Torque each member applies to the shaft \[N·m\] (gear ratio
+    /// included; positive drives the shaft).
+    pub member_torques: IndexMap<BranchId, f64>,
+    /// Motor torque \[N·m\].
+    pub motor_torque: f64,
+    /// Bearing friction plus viscous loss torque \[N·m\].
+    pub loss_torque: f64,
+    /// Σ member torques + motor − losses \[N·m\]; zero in a steady balance.
+    pub net_torque: f64,
+    /// Steady speed iterations (each a full network solve).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iterations: Option<u32>,
+}
+
+/// Shaft trajectories.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShaftHistory {
+    #[serde(deserialize_with = "nan::vec")]
+    pub speed: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub motor_torque: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub loss_torque: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub net_torque: Vec<f64>,
+    /// Torque each member applies to the shaft \[N·m\] (gear ratio
+    /// included), keyed by branch id.
+    #[serde(
+        default,
+        skip_serializing_if = "IndexMap::is_empty",
+        deserialize_with = "nan::map_vec"
+    )]
+    pub member_torques: IndexMap<String, Vec<f64>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SolidSteadyResult {
     #[serde(deserialize_with = "nan::scalar")]
     pub temperature: f64,
+    /// Melt fraction of a phase-change node, 0 solid to 1 liquid.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_scalar"
+    )]
+    pub melt_fraction: Option<f64>,
 }
 
 /// Steady heat transfer of one conductor.
@@ -501,6 +768,67 @@ pub struct ConductorSteadyResult {
         deserialize_with = "nan::opt_scalar"
     )]
     pub heat_flux: Option<f64>,
+    /// Transport limits of a heat-pipe conductor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_pipe: Option<HeatPipeSteadyResult>,
+    /// Electrical side of a thermoelectric conductor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermoelectric: Option<ThermoelectricSteadyResult>,
+}
+
+/// Heat-pipe state at the converged point.  Limits are for all pipes of
+/// the conductor together \[W\].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatPipeSteadyResult {
+    /// The smallest limit: `capillary`, `sonic`, `entrainment`, `boiling`
+    /// or `viscous`.
+    pub governing_limit: String,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub limit_heat_rate: f64,
+    /// 1 − |Q| / Q_max: the unused fraction of the governing limit, 0 when
+    /// the limit caps the heat rate.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub limit_margin: f64,
+    pub at_limit: bool,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub capillary_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub sonic_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub entrainment_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub boiling_limit: f64,
+    #[serde(deserialize_with = "nan::scalar")]
+    pub viscous_limit: f64,
+    /// Conductance of the resistance network \[W/K\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub conductance: f64,
+    /// Vapor temperature the properties are evaluated at \[K\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub vapor_temperature: f64,
+}
+
+/// Thermoelectric state at the converged point (all modules together).
+/// The conductor's `heatRate` is the heat absorbed at the cold side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThermoelectricSteadyResult {
+    /// Drive current \[A\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub current: f64,
+    /// Heat rejected at the hot side \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub heat_rejected: f64,
+    /// Electrical power \[W\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub power: f64,
+    /// Voltage across one module \[V\].
+    #[serde(deserialize_with = "nan::scalar")]
+    pub voltage: f64,
+    /// Coefficient of performance Q_c / P; NaN at zero power.
+    #[serde(deserialize_with = "nan::scalar")]
+    pub cop: f64,
 }
 
 /// `SteadyResult.energyClosure`: how well the returned steady state closes
@@ -553,7 +881,14 @@ pub enum PtcDeltaTau {
 #[serde(rename_all = "camelCase")]
 pub struct SteadyResult {
     pub converged: bool,
+    /// Zero-based index of the last inner Newton iteration that stopped on
+    /// tolerance: 0 when the final outer iteration started converged.
     pub iterations: u32,
+    /// Newton iterations (Jacobian evaluations) of the whole solve: every
+    /// outer iteration and, with shafts, every network solve of the speed
+    /// search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newton_iterations: Option<u32>,
     #[serde(deserialize_with = "nan::scalar")]
     pub residual: f64,
     /// Per-junction coupling summary, keyed by `JunctionConfig.id` — present
@@ -606,6 +941,115 @@ pub struct SteadyResult {
     /// in results written by other tools).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub energy_closure: Option<EnergyClosureResult>,
+    /// Heat-exchanger duties and effectiveness, keyed by the exchanger
+    /// branch — present only when the network has heat exchangers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_exchangers: Option<IndexMap<BranchId, HeatExchangerResult>>,
+    /// Shaft speeds and torques, keyed by shaft id — present only when the
+    /// network has shafts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shafts: Option<IndexMap<String, ShaftResult>>,
+    /// Moving-boundary interface states — present only when the network
+    /// has interfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interfaces: Option<IndexMap<InterfaceId, InterfaceSteadyResult>>,
+}
+
+/// The state of one moving-boundary interface.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceSteadyResult {
+    /// Displacement x \[m\] (positive into the `to` node).
+    pub position: f64,
+    /// Velocity dx/dt \[m/s\]; 0 in a steady solve and on a stop.
+    pub velocity: f64,
+    /// Volume of the `from` node \[m³\]; absent for a boundary node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_from: Option<f64>,
+    /// Volume of the `to` node \[m³\]; absent for a boundary node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_to: Option<f64>,
+    /// Pressure force (P_from − P_to)·A on the boundary \[N\].
+    pub force: f64,
+    /// Force the hard stop exerts on the boundary in +x \[N\]; 0 when free.
+    pub stop_force: f64,
+    /// The boundary rests on a hard stop.
+    pub bottomed_out: bool,
+}
+
+/// [`InterfaceSteadyResult`] per accepted step; a volume of a boundary node
+/// is NaN (`null` in JSON).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub position: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub velocity: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub volume_from: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub volume_to: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub force: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub stop_force: Vec<f64>,
+    pub bottomed_out: Vec<bool>,
+}
+
+impl InterfaceTransientResult {
+    /// Append one sample.
+    pub fn push(&mut self, r: &InterfaceSteadyResult) {
+        self.position.push(r.position);
+        self.velocity.push(r.velocity);
+        self.volume_from.push(r.volume_from.unwrap_or(f64::NAN));
+        self.volume_to.push(r.volume_to.unwrap_or(f64::NAN));
+        self.force.push(r.force);
+        self.stop_force.push(r.stop_force);
+        self.bottomed_out.push(r.bottomed_out);
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        Self {
+            position: cut(&self.position),
+            velocity: cut(&self.velocity),
+            volume_from: cut(&self.volume_from),
+            volume_to: cut(&self.volume_to),
+            force: cut(&self.force),
+            stop_force: cut(&self.stop_force),
+            bottomed_out: self.bottomed_out[..n.min(self.bottomed_out.len())].to_vec(),
+        }
+    }
+}
+
+/// The thermal state of one heat exchanger (`heatExchanger` branch).  "This"
+/// stream is the exchanger branch, "other" its `otherBranch`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatExchangerResult {
+    /// Heat rate from the hot to the cold stream \[W\].
+    pub duty: f64,
+    /// Heat rate into this stream \[W\] (negative when it is the hot one).
+    pub this_heat_rate: f64,
+    /// `Q/Q_max`.
+    pub effectiveness: f64,
+    /// `UA/C_min` at the inlet specific heats.
+    pub ntu: f64,
+    /// `C_min/C_max` at the inlet specific heats.
+    pub capacity_ratio: f64,
+    pub this_inlet_temperature: f64,
+    pub this_outlet_temperature: f64,
+    pub other_inlet_temperature: f64,
+    pub other_outlet_temperature: f64,
+    /// Smallest hot-minus-cold temperature difference along the exchanger
+    /// \[K\]: the terminal approach (lumped mode) or the zone pinch
+    /// (segmented mode).  Absent without flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approach_temperature: Option<f64>,
+    /// The cold outlet is hotter than the hot outlet.
+    pub temperature_cross: bool,
 }
 
 /// Area-dominant un-blended regime label of the two-side flux map.
@@ -707,6 +1151,66 @@ pub struct BranchFlowHistories {
         deserialize_with = "nan::opt_vec"
     )]
     pub dynamic_pressure: Option<Vec<f64>>,
+    /// Nozzle performance per sample — `nozzle` branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nozzle: Option<NozzlePerformanceHistory>,
+    /// Turbomachine performance per sample — `turbine` and `compressor`
+    /// branches only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbomachine: Option<TurbomachinePerformanceHistory>,
+}
+
+/// [`NozzlePerformance`] per recorded sample; a number absent at a sample
+/// is NaN (`null` in JSON).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NozzlePerformanceHistory {
+    pub regime: Vec<NozzleRegime>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub thrust: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub specific_impulse: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub characteristic_velocity: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub thrust_coefficient: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub exit_mach: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub exit_pressure: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub exit_velocity: Vec<f64>,
+}
+
+impl NozzlePerformanceHistory {
+    /// Append one sample.
+    pub fn push(&mut self, p: &NozzlePerformance) {
+        let nan = |v: Option<f64>| v.unwrap_or(f64::NAN);
+        self.regime.push(p.regime);
+        self.thrust.push(nan(p.thrust));
+        self.specific_impulse.push(nan(p.specific_impulse));
+        self.characteristic_velocity
+            .push(nan(p.characteristic_velocity));
+        self.thrust_coefficient.push(nan(p.thrust_coefficient));
+        self.exit_mach.push(nan(p.exit_mach));
+        self.exit_pressure.push(nan(p.exit_pressure));
+        self.exit_velocity.push(nan(p.exit_velocity));
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        Self {
+            regime: self.regime[..n.min(self.regime.len())].to_vec(),
+            thrust: cut(&self.thrust),
+            specific_impulse: cut(&self.specific_impulse),
+            characteristic_velocity: cut(&self.characteristic_velocity),
+            thrust_coefficient: cut(&self.thrust_coefficient),
+            exit_mach: cut(&self.exit_mach),
+            exit_pressure: cut(&self.exit_pressure),
+            exit_velocity: cut(&self.exit_velocity),
+        }
+    }
 }
 
 /// Trajectories of one fluid node.
@@ -727,6 +1231,14 @@ pub struct TransientNodeResult {
         deserialize_with = "nan::opt_vec"
     )]
     pub gas_volume: Option<Vec<f64>>,
+    /// Fluid volume \[m³\] of a variable-volume node (wall compliance or an
+    /// interface).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub volume: Option<Vec<f64>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -755,9 +1267,17 @@ pub struct TransientBranchResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SolidTransientResult {
     #[serde(deserialize_with = "nan::vec")]
     pub temperature: Vec<f64>,
+    /// Melt fraction of a phase-change node per accepted step.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub melt_fraction: Option<Vec<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -778,6 +1298,42 @@ pub struct ConductorTransientResult {
         deserialize_with = "nan::opt_vec"
     )]
     pub heat_flux: Option<Vec<f64>>,
+    /// Heat-pipe limit histories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_pipe: Option<HeatPipeTransientResult>,
+    /// Thermoelectric electrical histories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermoelectric: Option<ThermoelectricTransientResult>,
+}
+
+/// Per accepted step: the fields of [`HeatPipeSteadyResult`] that change
+/// with the operating point.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatPipeTransientResult {
+    pub governing_limit: Vec<String>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub limit_heat_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub limit_margin: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub vapor_temperature: Vec<f64>,
+}
+
+/// Per accepted step: the fields of [`ThermoelectricSteadyResult`].
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThermoelectricTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub current: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub heat_rejected: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub power: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub voltage: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub cop: Vec<f64>,
 }
 
 /// Adaptive-stepping statistics.
@@ -867,6 +1423,14 @@ pub struct TransientResult {
     /// when the network has capillaryChannel branches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capillary: Option<CapillaryHistory>,
+    /// Shaft trajectories, keyed by shaft id — present only when the network
+    /// has shafts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shafts: Option<IndexMap<String, ShaftHistory>>,
+    /// Moving-boundary interface trajectories — present only when the
+    /// network has interfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interfaces: Option<IndexMap<InterfaceId, InterfaceTransientResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aborted: Option<bool>,
     /// User-logic termination flag (`logic_runtime`): present and true only

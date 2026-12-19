@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::issue::{EntityKind, IssueList, ValidationIssue};
+use super::issue::{EntityKind, IssueList, ParamRule, ValidationIssue};
 use super::times_non_decreasing;
 use crate::schema::NodeId;
 use crate::schema::{ResolvedNetworkConfig, SolidKind, SolidPropertySpec, SolveMode};
@@ -39,6 +39,28 @@ pub fn validate_solid_nodes(
                 node: s_node.id.clone(),
                 group: group.clone(),
             });
+        }
+        if let Some(pc) = &s_node.phase_change {
+            if s_node.solid_type == SolidKind::Ambient {
+                errors.push(ValidationIssue::PhaseChangeOnAmbient {
+                    node: s_node.id.clone(),
+                });
+            }
+            let checks = [
+                ("meltingTemperature", &pc.melting_temperature),
+                ("latentHeat", &pc.latent_heat),
+                ("meltingRange", &pc.melting_range),
+            ];
+            for (field, p) in checks {
+                let v = p.resolved();
+                if !(v.is_finite() && v > 0.0) {
+                    errors.push(ValidationIssue::PhaseChangeParam {
+                        node: s_node.id.clone(),
+                        field,
+                        rule: ParamRule::PositiveFinite,
+                    });
+                }
+            }
         }
         match s_node.solid_type {
             SolidKind::Ambient => {

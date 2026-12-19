@@ -1,0 +1,17 @@
+// Fluid Network config v2
+network "Thermoelectric detector cooler" {
+settings: {"mode":"transient","tolerance":1e-8,"maxIterations":200,"relaxation":0.9,"dt":5,"endTime":1500}
+fluid: {"model":"incompressible","preset":"water"}
+node "supply" boundary @ (402, 2) data: {"pressure":120000,"temperature":293.15,"label":"Chiller supply","position":{"x":0,"y":0,"z":0}}
+node "channel" internal @ (602, 2) data: {"pressure":110000,"temperature":293.15,"volume":0.00002,"label":"Cold-plate channel","position":{"x":0.05,"y":0,"z":0}}
+node "return" boundary @ (802, 2) data: {"pressure":100000,"temperature":293.15,"label":"Chiller return","position":{"x":0.1,"y":0,"z":0}}
+branch "in": "supply" -> "channel" pipe data: {"label":"Supply tube","length":0.5,"diameter":0.006,"roughness":0.0000015}
+branch "out": "channel" -> "return" pipe data: {"label":"Return tube","length":0.5,"diameter":0.006,"roughness":0.0000015}
+solid "stage" solid @ (2, 302) data: {"position":{"x":0.05,"y":0,"z":0.02},"temperature":293.15,"mass":0.02,"cp":900,"heatInput":2,"label":"Detector stage"}
+solid "base" solid @ (402, 302) data: {"position":{"x":0.05,"y":0,"z":0.01},"temperature":293.15,"mass":0.15,"cp":900,"label":"Water-cooled base"}
+solid "housing" ambient @ (2, 152) data: {"position":{"x":0.05,"y":0,"z":0.04},"temperature":298.15,"label":"Housing"}
+conductor "tec": "stage" -> "base" thermoelectric data: {"label":"Peltier module","imax":6.1,"vmax":16,"deltaTmax":70,"ratedHotTemperature":300.15,"current":0,"currentSchedule":[[0,0],[1200,6.1],[1500,6.1]]}
+conductor "leak": "housing" -> "stage" conduction data: {"label":"Supports and wiring","k":0.05,"area":1,"length":1}
+conductor "plate": "base" -> "channel" convection data: {"label":"Base to coolant","h":2000,"area":0.004}
+note "overview" @ (2, 452) data: {"text":"A detector stage with a 2 W load sits on a 40 mm Peltier module. The module rejects heat into a water-cooled base.\nThe drive current ramps from 0 to the rated 6.1 A over 20 minutes, slow enough to trace the steady curve.\nPlot the stage temperature and the module's heat pumped, power and COP against time. The stage is coldest near 4.5 A; above that the Joule heat wins.","width":420}
+}

@@ -8,11 +8,12 @@ use super::capillary::capillary_channel_param_errors;
 use super::issue::{ComponentProblem, EntityKind, ParamRule, ValidationIssue};
 use super::junctions::junction_inlet_branch_nodes;
 use super::times_non_decreasing;
+use crate::components::heat_exchanger::MAX_SEGMENTS;
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::schema::BranchId;
 use crate::schema::{
-    BranchComponent, ComponentKind, FluidModelKind, FluidNode, Param, ResistanceK,
-    ResolvedNetworkConfig,
+    BranchComponent, ComponentKind, FluidModelKind, FluidNode, NodeKind, Param, ResistanceK,
+    ResolvedNetworkConfig, TurbineFlowModel,
 };
 use crate::topology::{TopologyModel, is_fluid_node};
 
@@ -52,12 +53,126 @@ fn pos(p: &Param) -> f64 {
     p.resolved()
 }
 
+fn strictly_increasing(v: &[f64]) -> bool {
+    v.iter().all(|x| x.is_finite()) && v.windows(2).all(|w| w[1] > w[0])
+}
+
+/// Shape and value checks shared by both map kinds.
+fn map_table_errors(
+    out: &mut Vec<String>,
+    speeds: &[f64],
+    cols: &[f64],
+    cols_name: &str,
+    tables: &[(&str, &[Vec<f64>])],
+    scales: &[(&str, Option<f64>)],
+) {
+    if speeds.is_empty() || !strictly_increasing(speeds) || !speeds.iter().all(|s| *s > 0.0) {
+        out.push("speeds must be positive and strictly increasing".into());
+    }
+    if cols.len() < 2 || !strictly_increasing(cols) {
+        out.push(format!(
+            "{cols_name} must have at least 2 strictly increasing values"
+        ));
+    }
+    for (name, table) in tables {
+        if table.len() != speeds.len() || table.iter().any(|row| row.len() != cols.len()) {
+            out.push(format!(
+                "{name} must have one row per speed and one value per {cols_name} entry"
+            ));
+        } else if table.iter().flatten().any(|v| !v.is_finite()) {
+            out.push(format!("{name} values must be finite"));
+        }
+    }
+    for (name, v) in scales {
+        if v.is_some_and(|v| !(v.is_finite() && v > 0.0)) {
+            out.push(format!("{name} must be a positive finite number"));
+        }
+    }
+}
+
+fn efficiency_ok(table: &[Vec<f64>]) -> bool {
+    table.iter().flatten().all(|e| *e > 0.0 && *e <= 1.0)
+}
+
+/// Problems of a compressor map, as `map …` detail texts.
+pub fn compressor_map_errors(m: &crate::schema::CompressorMap) -> Vec<String> {
+    let mut out = Vec::new();
+    map_table_errors(
+        &mut out,
+        &m.speeds,
+        &m.betas,
+        "betas",
+        &[
+            ("flow", &m.flow),
+            ("pressureRatio", &m.pressure_ratio),
+            ("efficiency", &m.efficiency),
+        ],
+        &[
+            ("speedScale", m.speed_scale),
+            ("flowScale", m.flow_scale),
+            ("pressureRatioScale", m.pressure_ratio_scale),
+            ("efficiencyScale", m.efficiency_scale),
+            ("referenceTemperature", m.reference_temperature),
+            ("referencePressure", m.reference_pressure),
+        ],
+    );
+    if out.is_empty() {
+        if m.pressure_ratio
+            .iter()
+            .any(|row| row.windows(2).any(|w| w[1] >= w[0]))
+        {
+            out.push(
+                "pressureRatio must fall strictly along each speed line (increasing beta)".into(),
+            );
+        }
+        if m.flow.iter().flatten().any(|w| *w < 0.0) {
+            out.push("flow values must be non-negative".into());
+        }
+        if !efficiency_ok(&m.efficiency) {
+            out.push("efficiency values must be in (0,1]".into());
+        }
+    }
+    out
+}
+
+/// Problems of a turbine map, as `map …` detail texts.
+pub fn turbine_map_errors(m: &crate::schema::TurbineMap) -> Vec<String> {
+    let mut out = Vec::new();
+    map_table_errors(
+        &mut out,
+        &m.speeds,
+        &m.pressure_ratios,
+        "pressureRatios",
+        &[("flow", &m.flow), ("efficiency", &m.efficiency)],
+        &[
+            ("speedScale", m.speed_scale),
+            ("flowScale", m.flow_scale),
+            ("pressureRatioScale", m.pressure_ratio_scale),
+            ("efficiencyScale", m.efficiency_scale),
+            ("referenceTemperature", m.reference_temperature),
+            ("referencePressure", m.reference_pressure),
+        ],
+    );
+    if out.is_empty() {
+        if m.pressure_ratios[0] <= 1.0 {
+            out.push("pressureRatios must exceed 1".into());
+        }
+        if m.flow.iter().flatten().any(|w| *w <= 0.0) {
+            out.push("flow values must be positive".into());
+        }
+        if !efficiency_ok(&m.efficiency) {
+            out.push("efficiency values must be in (0,1]".into());
+        }
+    }
+    out
+}
+
 pub fn validate_branches(
     config: &ResolvedNetworkConfig,
     topology: &TopologyModel,
 ) -> BranchValidation {
     let mut errors: Vec<ValidationIssue> = Vec::new();
-    if config.branches.is_empty() {
+    if config.branches.is_empty() && config.interfaces.as_ref().is_none_or(Vec::is_empty) {
         errors.push(ValidationIssue::NoBranches);
     }
 
@@ -71,6 +186,17 @@ pub fn validate_branches(
     for n in &config.nodes {
         first_node.entry(n.id.as_str()).or_insert(n);
     }
+
+    // Heat exchangers: the other-stream branch each one claims, and the first
+    // claimant of every claimed branch.
+    let branch_by_id: HashMap<&str, &crate::schema::Branch> = config
+        .branches
+        .iter()
+        .rev()
+        .map(|b| (b.id.as_str(), b))
+        .collect();
+    let mut hx_claims: HashMap<&str, &BranchId> = HashMap::new();
+    let has_species = config.species.as_ref().is_some_and(|s| !s.names.is_empty());
 
     let mut branch_ids: HashSet<BranchId> = HashSet::new();
     for branch in &config.branches {
@@ -292,7 +418,53 @@ pub fn validate_branches(
                     sink.problem(ComponentProblem::FullOpenNotAboveCrack);
                 }
             }
-            BranchComponent::Pump { curve } => {
+            BranchComponent::Pump {
+                curve,
+                rated_speed,
+                speed,
+                efficiency,
+                locked_rotor_k,
+                locked_rotor_area,
+            } => {
+                if let Some(k) = locked_rotor_k
+                    && !(pos(k).is_finite() && pos(k) > 0.0)
+                {
+                    sink.problem(param("lockedRotorK", ParamRule::PositiveFinite));
+                }
+                if let Some(a) = locked_rotor_area
+                    && !(pos(a).is_finite() && pos(a) > 0.0)
+                {
+                    sink.problem(param("lockedRotorArea", ParamRule::PositiveFinite));
+                }
+                let locked = locked_rotor_k.is_some() && locked_rotor_area.is_some();
+                if (locked_rotor_k.is_some() || locked_rotor_area.is_some())
+                    && !(locked && rated_speed.is_some())
+                {
+                    sink.problem(ComponentProblem::PumpLockedRotorIncomplete);
+                }
+                if speed.as_ref().is_some_and(|n| pos(n) == 0.0) && !locked {
+                    sink.problem(ComponentProblem::PumpStoppedNeedsLockedRotor);
+                }
+                if efficiency
+                    .as_ref()
+                    .is_some_and(|e| !(pos(e) > 0.0 && pos(e) <= 1.0))
+                {
+                    sink.problem(param("efficiency", ParamRule::UnitHalfOpen));
+                }
+                if rated_speed
+                    .as_ref()
+                    .is_some_and(|n| !(pos(n).is_finite() && pos(n) > 0.0))
+                {
+                    sink.problem(param("ratedSpeed", ParamRule::PositiveFinite));
+                }
+                if let Some(n) = speed {
+                    if !(pos(n).is_finite() && pos(n) >= 0.0) {
+                        sink.problem(param("speed", ParamRule::NonNegativeFinite));
+                    }
+                    if rated_speed.is_none() {
+                        sink.problem(ComponentProblem::PumpSpeedNeedsRatedSpeed);
+                    }
+                }
                 if curve.is_empty() {
                     sink.problem(ComponentProblem::PumpCurveEmpty);
                 } else {
@@ -455,6 +627,192 @@ pub fn validate_branches(
                         id: id.clone(),
                         model: branch_fluid_model,
                     });
+                }
+            }
+            BranchComponent::Injector { area, cd, .. } => {
+                if !(pos(area).is_finite() && pos(area) > 0.0) {
+                    sink.problem(param("area", ParamRule::PositiveFinite));
+                }
+                if !(pos(cd).is_finite() && pos(cd) > 0.0) {
+                    sink.problem(param("cd", ParamRule::PositiveFinite));
+                }
+                if branch_fluid_model != FluidModelKind::RealFluid {
+                    sink.problem(ComponentProblem::NeedsRealFluid);
+                }
+            }
+            BranchComponent::Nozzle {
+                throat_area,
+                area_ratio,
+                discharge_coefficient,
+                thrust_efficiency,
+            } => {
+                if !(pos(throat_area).is_finite() && pos(throat_area) > 0.0) {
+                    sink.problem(param("throatArea", ParamRule::PositiveFinite));
+                }
+                if !(pos(area_ratio).is_finite() && pos(area_ratio) >= 1.0) {
+                    sink.problem(param("areaRatio", ParamRule::AtLeastOne));
+                }
+                for (field, v) in [
+                    ("dischargeCoefficient", discharge_coefficient),
+                    ("thrustEfficiency", thrust_efficiency),
+                ] {
+                    if v.as_ref().is_some_and(|v| !(pos(v) > 0.0 && pos(v) <= 1.0)) {
+                        sink.problem(param(field, ParamRule::UnitHalfOpen));
+                    }
+                }
+                if !branch_fluid_model.is_compressible_gas() {
+                    sink.problem(ComponentProblem::NeedsCompressibleFluid);
+                }
+            }
+            BranchComponent::HeatExchanger {
+                other_branch,
+                arrangement,
+                ua,
+                k,
+                area,
+                segments,
+            } => {
+                let ua = pos(ua);
+                if !(ua.is_finite() && ua >= 0.0) {
+                    sink.problem(param("ua", ParamRule::NonNegativeFinite));
+                }
+                let k = pos(k);
+                if !(k.is_finite() && k >= 0.0) {
+                    sink.problem(param("k", ParamRule::NonNegativeFinite));
+                }
+                if !(pos(area) > 0.0) {
+                    sink.problem(param("area", ParamRule::Positive));
+                }
+                if let Some(n) = segments {
+                    if *n < 1 || *n > MAX_SEGMENTS {
+                        sink.problem(ComponentProblem::HxSegmentsRange { max: MAX_SEGMENTS });
+                    }
+                    if !arrangement.supports_segments() {
+                        sink.problem(ComponentProblem::HxSegmentsArrangement);
+                    }
+                }
+                if has_species {
+                    sink.problem(ComponentProblem::HxSpecies);
+                }
+                let mut outlets = vec![(id.clone(), branch.to.clone())];
+                if other_branch.as_str().is_empty() {
+                    sink.problem(ComponentProblem::HxOtherBranchUnset);
+                } else if other_branch == id {
+                    sink.problem(ComponentProblem::HxOtherBranchSelf);
+                } else if let Some(other) = branch_by_id.get(other_branch.as_str()) {
+                    if other.component.kind() == ComponentKind::HeatExchanger {
+                        sink.problem(ComponentProblem::HxOtherBranchIsExchanger {
+                            other: other_branch.clone(),
+                        });
+                    }
+                    if let Some(by) = hx_claims.get(other_branch.as_str()) {
+                        sink.problem(ComponentProblem::HxOtherBranchShared {
+                            other: other_branch.clone(),
+                            by: (*by).clone(),
+                        });
+                    } else {
+                        hx_claims.insert(other_branch.as_str(), id);
+                    }
+                    outlets.push((other.id.clone(), other.to.clone()));
+                } else {
+                    sink.problem(ComponentProblem::HxOtherBranchMissing {
+                        other: other_branch.clone(),
+                    });
+                }
+                for (stream, node) in outlets {
+                    if first_node
+                        .get(node.as_str())
+                        .is_some_and(|n| n.node_type == NodeKind::Boundary)
+                    {
+                        sink.problem(ComponentProblem::HxOutletBoundary { stream, node });
+                    }
+                }
+            }
+            BranchComponent::Turbine {
+                speed,
+                map,
+                flow_model,
+                design_mass_flow,
+                design_inlet_pressure,
+                design_inlet_temperature,
+                design_pressure_ratio,
+                nozzle_area,
+                discharge_coefficient,
+                efficiency,
+                mean_diameter,
+                design_velocity_ratio,
+            } => {
+                if !(pos(speed).is_finite() && pos(speed) >= 0.0) {
+                    sink.problem(param("speed", ParamRule::NonNegativeFinite));
+                }
+                let positive = |p: &Option<Param>| {
+                    p.as_ref()
+                        .is_some_and(|v| pos(v).is_finite() && pos(v) > 0.0)
+                };
+                match (map, flow_model) {
+                    (Some(m), _) => {
+                        for detail in turbine_map_errors(m) {
+                            sink.problem(ComponentProblem::MapInvalid { detail });
+                        }
+                    }
+                    (None, None) => sink.problem(ComponentProblem::TurbineNeedsFlowModel),
+                    (None, Some(TurbineFlowModel::Ellipse)) => {
+                        let pr_ok = design_pressure_ratio
+                            .as_ref()
+                            .is_some_and(|v| pos(v).is_finite() && pos(v) > 1.0);
+                        if !(positive(design_mass_flow)
+                            && positive(design_inlet_pressure)
+                            && positive(design_inlet_temperature)
+                            && pr_ok)
+                        {
+                            sink.problem(ComponentProblem::TurbineEllipseDesign);
+                        }
+                    }
+                    (None, Some(TurbineFlowModel::Nozzle)) => {
+                        if !positive(nozzle_area) {
+                            sink.problem(ComponentProblem::TurbineNozzleArea);
+                        }
+                    }
+                }
+                if discharge_coefficient
+                    .as_ref()
+                    .is_some_and(|v| !(pos(v) > 0.0 && pos(v) <= 1.0))
+                {
+                    sink.problem(param("dischargeCoefficient", ParamRule::UnitHalfOpen));
+                }
+                if map.is_none()
+                    && !efficiency
+                        .as_ref()
+                        .is_some_and(|e| pos(e) > 0.0 && pos(e) <= 1.0)
+                {
+                    sink.problem(ComponentProblem::TurbineEfficiency);
+                }
+                if mean_diameter.is_some() || design_velocity_ratio.is_some() {
+                    let ok =
+                        map.is_none() && positive(mean_diameter) && positive(design_velocity_ratio);
+                    if !ok {
+                        sink.problem(ComponentProblem::TurbineVelocityRatio);
+                    }
+                }
+                if !branch_fluid_model.is_compressible_gas() {
+                    sink.problem(ComponentProblem::NeedsCompressibleFluid);
+                }
+                if has_species {
+                    sink.problem(ComponentProblem::HxSpecies);
+                }
+            }
+            BranchComponent::Compressor { speed, map } => {
+                if !(pos(speed).is_finite() && pos(speed) >= 0.0) {
+                    sink.problem(param("speed", ParamRule::NonNegativeFinite));
+                }
+                for detail in compressor_map_errors(map) {
+                    sink.problem(ComponentProblem::MapInvalid { detail });
+                }
+                if !branch_fluid_model.is_compressible_gas() {
+                    sink.problem(ComponentProblem::NeedsCompressibleFluid);
+                }
+                if has_species {
+                    sink.problem(ComponentProblem::HxSpecies);
                 }
             }
             BranchComponent::UserComponent {

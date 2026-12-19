@@ -75,6 +75,24 @@ fn ids(r: &SolveOutput, entity: ChannelEntity) -> Vec<String> {
             .flatten()
             .map(|(k, _)| k.to_string())
             .collect(),
+        (SolveOutput::Steady(s), ChannelEntity::Interface) => s
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|(k, _)| k.to_string())
+            .collect(),
+        (SolveOutput::Transient(t), ChannelEntity::Interface) => t
+            .interfaces
+            .iter()
+            .flatten()
+            .map(|(k, _)| k.to_string())
+            .collect(),
+        (SolveOutput::Steady(s), ChannelEntity::Shaft) => {
+            s.shafts.iter().flatten().map(|(k, _)| k.clone()).collect()
+        }
+        (SolveOutput::Transient(t), ChannelEntity::Shaft) => {
+            t.shafts.iter().flatten().map(|(k, _)| k.clone()).collect()
+        }
     }
 }
 

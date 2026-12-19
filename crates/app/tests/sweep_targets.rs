@@ -129,7 +129,16 @@ fn every_registered_component_and_conductor_has_a_field_table() {
             def.id
         );
     }
-    assert_eq!(sweepable_component_fields("pump"), Some(vec![]));
+    assert_eq!(
+        sweepable_component_fields("pump"),
+        Some(vec![
+            "ratedSpeed",
+            "speed",
+            "efficiency",
+            "lockedRotorK",
+            "lockedRotorArea"
+        ])
+    );
     assert_eq!(sweepable_component_fields("banana"), None);
 }
 
@@ -469,7 +478,10 @@ fn fails_with_useful_errors_for_unknown_ids_unknown_fields_and_non_scalars() {
             "no thermal-mass field",
         ),
         (SweepTarget::branch("bpipe", "area"), "no sweepable field"),
-        (SweepTarget::branch("bpump", "curve"), "no sweepable fields"),
+        (
+            SweepTarget::branch("bpump", "curve"),
+            "no sweepable field \"curve\"",
+        ),
         (SweepTarget::branch("bcustomT", "k"), "not a plain number"),
         (
             SweepTarget::conductor("crad", "correlation.diameter"),

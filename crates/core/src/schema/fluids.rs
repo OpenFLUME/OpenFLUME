@@ -4,12 +4,13 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Equation-of-state class for a fluid specification.
-pub const FLUID_MODELS: [FluidModelKind; 5] = [
+pub const FLUID_MODELS: [FluidModelKind; 6] = [
     FluidModelKind::Incompressible,
     FluidModelKind::IdealGas,
     FluidModelKind::ExpandableLiquid,
     FluidModelKind::RealFluid,
     FluidModelKind::IncompCoolant,
+    FluidModelKind::ThermallyPerfectGas,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -26,6 +27,11 @@ pub enum FluidModelKind {
     /// for solutions, `concentration` (fraction in the fluid's mass or
     /// volume basis).
     IncompCoolant,
+    /// An ideal gas with temperature-dependent cp from the NASA Glenn
+    /// polynomials (`fluids::ThermallyPerfectGas`): dry air or the lean
+    /// combustion products of a fuel.  Params: `fuelAirRatio` (fuel–air
+    /// mass ratio, default 0 = air) and `fuel` (`"jetA"`, the default).
+    ThermallyPerfectGas,
 }
 
 impl FluidModelKind {
@@ -37,12 +43,26 @@ impl FluidModelKind {
             FluidModelKind::ExpandableLiquid => "expandableLiquid",
             FluidModelKind::RealFluid => "realFluid",
             FluidModelKind::IncompCoolant => "incompCoolant",
+            FluidModelKind::ThermallyPerfectGas => "thermallyPerfectGas",
         }
     }
 
     /// The model kind with persisted name `name`.
     pub fn from_name(name: &str) -> Option<FluidModelKind> {
         FLUID_MODELS.into_iter().find(|k| k.as_str() == name)
+    }
+
+    /// Whether the kind is a gas with an isentrope: the compressible
+    /// components (nozzle, turbine, compressor) require one.
+    pub fn is_compressible_gas(self) -> bool {
+        match self {
+            FluidModelKind::IdealGas
+            | FluidModelKind::RealFluid
+            | FluidModelKind::ThermallyPerfectGas => true,
+            FluidModelKind::Incompressible
+            | FluidModelKind::ExpandableLiquid
+            | FluidModelKind::IncompCoolant => false,
+        }
     }
 
     /// Whether the model this kind builds carries specific enthalpy as its
@@ -53,7 +73,9 @@ impl FluidModelKind {
     /// constructed model for every kind.
     pub fn enthalpy_state(self) -> bool {
         match self {
-            FluidModelKind::RealFluid | FluidModelKind::IncompCoolant => true,
+            FluidModelKind::RealFluid
+            | FluidModelKind::IncompCoolant
+            | FluidModelKind::ThermallyPerfectGas => true,
             FluidModelKind::Incompressible
             | FluidModelKind::IdealGas
             | FluidModelKind::ExpandableLiquid => false,

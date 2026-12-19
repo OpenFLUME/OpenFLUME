@@ -116,13 +116,15 @@ impl CombustionModel for CeaTableModel {
     }
 }
 
-/// Build the combustion model for a junction's `model` config. The schema
-/// union has one member; the match is exhaustive so a new model type fails to
-/// compile here rather than silently acting like CEA.
-pub fn create_combustion_model(config: &JunctionModelConfig) -> Box<dyn CombustionModel> {
+/// Build the thermochemistry model for a junction's `model` config, or
+/// `None` for a model that closes the node without one (`fuelAir`, a mass and
+/// enthalpy source on the ordinary rows).  The match is exhaustive so a new
+/// model type fails to compile here rather than silently acting like CEA.
+pub fn create_combustion_model(config: &JunctionModelConfig) -> Option<Box<dyn CombustionModel>> {
     match config {
-        JunctionModelConfig::CeaTable { propellants, .. } => Box::new(CeaTableModel {
+        JunctionModelConfig::CeaTable { propellants, .. } => Some(Box::new(CeaTableModel {
             propellants: *propellants,
-        }),
+        })),
+        JunctionModelConfig::FuelAir { .. } => None,
     }
 }

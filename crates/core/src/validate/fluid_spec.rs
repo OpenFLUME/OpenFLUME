@@ -9,6 +9,7 @@ use crate::fluids::{
     FLUID_CATALOGUE_COUNT, SUPPORTED_REAL_FLUIDS, canonicalize_fluid_name,
     fluid_has_conductivity_model, fluid_has_viscosity_model,
 };
+use crate::fluids::{FUEL_AIR_RATIO_PARAM, TpgFuel, TpgParams};
 use crate::fluids::{
     PropertyBackend, RealFluidParams, get_fluid_catalogue_entry, is_curated_real_fluid,
 };
@@ -25,6 +26,9 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     };
     if spec.model == FluidModelKind::IncompCoolant {
         return super::incomp::incomp_spec_errors(spec, named);
+    }
+    if spec.model == FluidModelKind::ThermallyPerfectGas {
+        return tpg_spec_errors(spec, &label);
     }
     if spec.model != FluidModelKind::RealFluid {
         return errors;
@@ -98,6 +102,43 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     }
     if let Err(e) = &real.backend {
         errors.push(format!("{label}: params.{}: {e}", PropertyBackend::PARAM));
+    }
+    errors
+}
+
+/// `thermallyPerfectGas`: only its own parameters, a known fuel and a
+/// fuel–air ratio in `[0, f_stoich]` (lean products of complete combustion).
+fn tpg_spec_errors(spec: &FluidSpec, label: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    for key in spec.params.iter().flat_map(|p| p.keys()) {
+        if !TpgParams::KEYS.contains(&key.as_str()) {
+            errors.push(format!(
+                "{label}: params.{key} is not a thermallyPerfectGas parameter (expected {})",
+                TpgParams::KEYS.join(", ")
+            ));
+        }
+    }
+    let tpg = TpgParams::read(spec.params.as_ref());
+    let fuel = match tpg.fuel() {
+        Ok(f) => Some(f),
+        Err(e) => {
+            errors.push(format!("{label}: {e}"));
+            None
+        }
+    };
+    match tpg.far() {
+        Err(e) => errors.push(format!("{label}: {e}")),
+        Ok(far) => {
+            let stoich = fuel.map_or(f64::INFINITY, TpgFuel::stoichiometric_far);
+            if !(far >= 0.0 && far <= stoich) {
+                errors.push(format!(
+                    "{label}: params.{FUEL_AIR_RATIO_PARAM} must be in [0, {}] (lean products; {} is stoichiometric), got {}",
+                    js_number_to_string(stoich),
+                    js_number_to_string(stoich),
+                    js_number_to_string(far)
+                ));
+            }
+        }
     }
     errors
 }

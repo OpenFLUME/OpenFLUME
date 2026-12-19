@@ -10,13 +10,15 @@
 
 use super::capillary_channel::CapillaryChannelOptions;
 use super::heated_pipe::MiropolskiiPipeH;
+use super::turbomachinery::{Compressor, MapScaling, Turbine, TurbineFlow, VelocityRatioLaw};
 use super::{
     AreaChange, Bend, BranchComponent, CapillaryChannel, CavitatingVenturi, CheckValve,
-    CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatedPipe, Orifice,
-    Pipe, Pump, RectChannel, Regulator, ReliefValve, UserDefinedComponent, Valve,
+    CustomResistance, DpTable, DynamicCheckValve, FlowResistance, FlowSource, HeatExchanger,
+    HeatExchangerSpec, HeatedPipe, Injector, Nozzle, Orifice, Pipe, Pump, RectChannel, Regulator,
+    ReliefValve, UserDefinedComponent, Valve,
 };
 use crate::closure_params::ResolvedClosureParams;
-use crate::schema::{self, Extrapolate, OptParamExt};
+use crate::schema::{self, Extrapolate, InjectorModel, OptParamExt, TurbineFlowModel};
 use crate::usercode::sandbox::{UserCodeError, UserComponentDefinition};
 
 /// What a constructor may need beyond its own config.
@@ -136,7 +138,22 @@ pub fn construct_branch_component(
             area.resolved(),
             cd.resolved(),
         )),
-        C::Pump { curve } => Box::new(Pump::new(curve.clone())),
+        C::Pump {
+            curve,
+            rated_speed,
+            speed,
+            efficiency,
+            locked_rotor_k,
+            locked_rotor_area,
+        } => {
+            let pump = Pump::new(curve.clone())
+                .with_efficiency(efficiency.resolved())
+                .with_locked_rotor(locked_rotor_k.resolved(), locked_rotor_area.resolved());
+            Box::new(match rated_speed.resolved() {
+                Some(rated) => pump.with_speed(rated, speed.resolved().unwrap_or(rated)),
+                None => pump,
+            })
+        }
         C::Bend {
             diameter,
             angle,
@@ -240,6 +257,88 @@ pub fn construct_branch_component(
             stop_valve: stop_valve.clone(),
             friction_params: Some(sj),
         })),
+        C::Injector { area, cd, model } => Box::new(Injector::new(
+            area.resolved(),
+            cd.resolved(),
+            model.unwrap_or(InjectorModel::Dyer),
+        )),
+        C::Nozzle {
+            throat_area,
+            area_ratio,
+            discharge_coefficient,
+            thrust_efficiency,
+        } => Box::new(Nozzle::new(
+            throat_area.resolved(),
+            area_ratio.resolved(),
+            discharge_coefficient.resolved().unwrap_or(1.0),
+            thrust_efficiency.resolved().unwrap_or(1.0),
+        )),
+        C::HeatExchanger {
+            other_branch,
+            arrangement,
+            ua,
+            k,
+            area,
+            segments,
+        } => Box::new(HeatExchanger::new(
+            k.resolved(),
+            area.resolved(),
+            HeatExchangerSpec {
+                other_branch: other_branch.clone(),
+                arrangement: *arrangement,
+                ua: ua.resolved(),
+                segments: *segments,
+            },
+        )),
+        C::Turbine {
+            speed,
+            map,
+            flow_model,
+            design_mass_flow,
+            design_inlet_pressure,
+            design_inlet_temperature,
+            design_pressure_ratio,
+            nozzle_area,
+            discharge_coefficient,
+            efficiency,
+            mean_diameter,
+            design_velocity_ratio,
+        } => {
+            let flow = match (map, flow_model) {
+                (Some(m), _) => {
+                    TurbineFlow::Map(Box::new(m.clone()), MapScaling::of_turbine_map(m))
+                }
+                (None, Some(TurbineFlowModel::Nozzle)) => TurbineFlow::Nozzle(Nozzle::new(
+                    nozzle_area.resolved().unwrap_or(f64::NAN),
+                    1.0,
+                    discharge_coefficient.resolved().unwrap_or(1.0),
+                    1.0,
+                )),
+                (None, _) => TurbineFlow::Ellipse {
+                    k: Turbine::ellipse_constant(
+                        design_mass_flow.resolved().unwrap_or(f64::NAN),
+                        design_inlet_pressure.resolved().unwrap_or(f64::NAN),
+                        design_inlet_temperature.resolved().unwrap_or(f64::NAN),
+                        design_pressure_ratio.resolved().unwrap_or(f64::NAN),
+                    ),
+                },
+            };
+            let velocity_ratio = match (mean_diameter.resolved(), design_velocity_ratio.resolved())
+            {
+                (Some(d), Some(v)) if map.is_none() => Some(VelocityRatioLaw {
+                    mean_diameter: d,
+                    optimum: v,
+                }),
+                _ => None,
+            };
+            Box::new(Turbine {
+                flow,
+                efficiency: efficiency.resolved().unwrap_or(1.0),
+                velocity_ratio,
+                speed: speed.resolved(),
+            })
+        }
+        C::Compressor { speed, map } => Box::new(Compressor::new(map.clone(), speed.resolved())),
         C::UserComponent {
             component,
             params,

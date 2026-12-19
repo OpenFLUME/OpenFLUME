@@ -7,7 +7,7 @@ use super::{HEADER, LineMap, LineRange, SerializeOptions};
 use crate::schema::NetworkConfig;
 
 /// Singleton top-level field lines, in deterministic emission order.
-pub(crate) const FIELD_ORDER: [&str; 11] = [
+pub(crate) const FIELD_ORDER: [&str; 12] = [
     "settings",
     "fluid",
     "fluids",
@@ -17,6 +17,7 @@ pub(crate) const FIELD_ORDER: [&str; 11] = [
     "logic",
     "controllers",
     "junctions",
+    "shafts",
     "componentLibrary",
     // Named alternatives to this network, as sparse patches (`variants`).
     // Emitted last: they are authorship metadata about the model rather than
@@ -194,6 +195,30 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
                 js_string(conductor.id.as_str()),
                 js_string(conductor.from.as_str()),
                 js_string(conductor.to.as_str()),
+                js_stringify(&Value::Object(data))
+            ),
+        );
+    }
+    push_empty_marker(
+        &mut lines,
+        "interfaces",
+        config.interfaces.as_ref().map(Vec::len),
+    );
+    for itf in config.interfaces.iter().flatten() {
+        let mut data = object(serde_json::to_value(itf).expect("interface serializes"));
+        let ty = str_of(&data, "type").to_string();
+        for key in ["id", "from", "to", "type"] {
+            data.shift_remove(key);
+        }
+        push_entity(
+            &mut lines,
+            &mut line_map,
+            format!("interface:{}", itf.id),
+            format!(
+                "interface {}: {} -> {} {ty} data: {}",
+                js_string(itf.id.as_str()),
+                js_string(itf.from.as_str()),
+                js_string(itf.to.as_str()),
                 js_stringify(&Value::Object(data))
             ),
         );

@@ -173,6 +173,9 @@ pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &Dof
     for j in 0..ctx.n_branch {
         x[dof.mdot_col(j)] = state.mdots[j];
     }
+    for k in 0..dof.n_iface {
+        x[dof.position_col(k)] = state.iface_x[k];
+    }
     x
 }
 
@@ -229,7 +232,12 @@ impl MassRowWeights {
             for j in 0..ctx.n_branch {
                 if matches!(
                     ctx.branches[j].closure,
-                    MomentumClosure::FlowSource | MomentumClosure::CavitatingVenturi
+                    MomentumClosure::FlowSource
+                        | MomentumClosure::CavitatingVenturi
+                        | MomentumClosure::Injector
+                        | MomentumClosure::Nozzle
+                        | MomentumClosure::Turbine
+                        | MomentumClosure::Compressor
                 ) {
                     w[dof.mdot_col(j)] = weight;
                 }

@@ -6,11 +6,14 @@
 
 mod branch;
 mod conductor;
+mod hx;
+mod interface;
 mod junction;
 mod misc;
 mod multi;
 mod node;
 mod results;
+mod shaft;
 mod solid;
 mod solid_property;
 pub mod widgets;
@@ -32,6 +35,8 @@ pub fn heading_for(sel: &Selection) -> String {
         Selection::SolidNode(_) => "Solid node".into(),
         Selection::Branch(_) => "Branch".into(),
         Selection::Conductor(_) => "Conductor".into(),
+        Selection::Interface(_) => "Interface".into(),
+        Selection::Shaft(_) => "Shaft".into(),
         Selection::Group(_) => "Subnetwork".into(),
         Selection::Note(_) => "Note".into(),
         Selection::Multi(items) => format!("{} selected", items.len()),
@@ -71,6 +76,18 @@ fn title_label(store: &Store, sel: &Selection) -> Option<String> {
             .flatten()
             .find(|k| &k.id == id)
             .map(|k| pick(&k.label, id.as_str())),
+        Selection::Interface(id) => c
+            .interfaces
+            .iter()
+            .flatten()
+            .find(|i| &i.id == id)
+            .map(|i| pick(&i.label, id.as_str())),
+        Selection::Shaft(id) => c
+            .shafts
+            .iter()
+            .flatten()
+            .find(|s| &s.id == id)
+            .map(|s| pick(&s.label, id)),
         Selection::Group(id) => c
             .groups
             .iter()
@@ -117,6 +134,9 @@ pub fn show(
         None => heading_for(&sel),
     };
     c::tool_window_header(ui, &title, |_| {});
+    if let Some(path) = store.view.field_focus_request.take() {
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique(widgets::FOCUS_FIELD_KEY), path));
+    }
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
@@ -142,6 +162,8 @@ fn show_selection(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, sel: &Selectio
         Selection::SolidNode(id) => solid::show(ui, store, ctx, id.as_str()),
         Selection::Branch(id) => branch::show(ui, store, ctx, id.as_str()),
         Selection::Conductor(id) => conductor::show(ui, store, ctx, id.as_str()),
+        Selection::Interface(id) => interface::show(ui, store, ctx, id.as_str()),
+        Selection::Shaft(id) => shaft::show(ui, store, ctx, id),
         Selection::Group(id) => misc::group(ui, store, id),
         Selection::Note(id) => misc::note(ui, store, id),
         Selection::Multi(items) => multi::show(ui, store, ctx, items),

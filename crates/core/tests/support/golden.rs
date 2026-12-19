@@ -27,6 +27,15 @@ pub struct GoldenCase {
 pub fn load_case(kind: &str, id: &str) -> GoldenCase {
     let gpath = root().join(format!("tests/golden/{kind}/{id}.json"));
     let golden: Value = serde_json::from_str(&fs::read_to_string(&gpath).unwrap()).unwrap();
+    GoldenCase {
+        golden,
+        ..load_model(kind, id)
+    }
+}
+
+/// Load the config of an example or builder alone (`golden` is null), for
+/// tiers that compare two Rust solves and need no TypeScript result.
+pub fn load_model(kind: &str, id: &str) -> GoldenCase {
     let cfg_path = if kind == "examples" {
         root().join(format!("../../examples/{id}.fn"))
     } else {
@@ -38,7 +47,7 @@ pub fn load_case(kind: &str, id: &str) -> GoldenCase {
     GoldenCase {
         id: id.to_string(),
         config: parsed.config.unwrap(),
-        golden,
+        golden: Value::Null,
     }
 }
 
@@ -288,7 +297,12 @@ pub fn compare(golden_result: &Value, rust: &Value) -> Report {
 /// backends) and asserts it instead: a converged steady result closes its
 /// energy balance, globally and at every node, within the bound it reports.
 /// Prints the closure; a no-op on results without the field (transient).
+/// The Rust-only `newtonIterations` count goes too: the goldens never
+/// carried it, and it is solver work, not a result.
 pub fn take_energy_closure(id: &str, r: &mut Value) {
+    if let Some(o) = r.as_object_mut() {
+        o.remove("newtonIterations");
+    }
     let Some(c) = r.as_object_mut().and_then(|o| o.remove("energyClosure")) else {
         return;
     };

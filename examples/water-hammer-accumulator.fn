@@ -1,0 +1,33 @@
+// Fluid Network config v2
+network "Water hammer accumulator" {
+settings: {"mode":"transient","dt":0.0005,"endTime":1.5,"tolerance":0.000001,"maxIterations":100,"relaxation":1,"timeStepping":"fixed"}
+fluid: {"model":"incompressible","preset":"water"}
+fluids: {"nitrogen":{"model":"idealGas","params":{"R":296.8,"gamma":1.4,"mu":0.0000178,"cp":1038.8}}}
+variants: [{"id":"noAccumulator","name":"No accumulator","patch":{"removed":["accGas"]}}]
+node "tank" boundary @ (0, 100) data: {"label":"Supply, 20 bar","pressure":2000000,"temperature":293.15,"position":{"x":0,"y":0,"z":0}}
+node "n1" internal @ (80, 100) data: {"label":"Line 1","pressure":1997110,"temperature":293.15,"volume":{"expr":"pipe('s1').volume"},"compliance":1.20586e-12,"position":{"x":5,"y":0,"z":0}}
+node "n2" internal @ (160, 100) data: {"label":"Line 2","pressure":1994220,"temperature":293.15,"volume":{"expr":"pipe('s2').volume"},"compliance":1.20586e-12,"position":{"x":10,"y":0,"z":0}}
+node "n3" internal @ (240, 100) data: {"label":"Line 3","pressure":1991340,"temperature":293.15,"volume":{"expr":"pipe('s3').volume"},"compliance":1.20586e-12,"position":{"x":15,"y":0,"z":0}}
+node "n4" internal @ (320, 100) data: {"label":"Line 4","pressure":1988450,"temperature":293.15,"volume":{"expr":"pipe('s4').volume"},"compliance":1.20586e-12,"position":{"x":20,"y":0,"z":0}}
+node "n5" internal @ (400, 100) data: {"label":"Line 5","pressure":1985560,"temperature":293.15,"volume":{"expr":"pipe('s5').volume"},"compliance":1.20586e-12,"position":{"x":25,"y":0,"z":0}}
+node "n6" internal @ (480, 100) data: {"label":"Line 6","pressure":1982670,"temperature":293.15,"volume":{"expr":"pipe('s6').volume"},"compliance":1.20586e-12,"position":{"x":30,"y":0,"z":0}}
+node "n7" internal @ (560, 100) data: {"label":"Line 7","pressure":1979790,"temperature":293.15,"volume":{"expr":"pipe('s7').volume"},"compliance":1.20586e-12,"position":{"x":35,"y":0,"z":0}}
+node "n8" internal @ (640, 100) data: {"label":"Line 8","pressure":1976900,"temperature":293.15,"volume":{"expr":"pipe('s8').volume"},"compliance":1.20586e-12,"position":{"x":40,"y":0,"z":0}}
+node "n9" internal @ (720, 100) data: {"label":"Line 9","pressure":1974010,"temperature":293.15,"volume":{"expr":"pipe('s9').volume"},"compliance":1.20586e-12,"position":{"x":45,"y":0,"z":0}}
+node "n10" internal @ (800, 100) data: {"label":"Valve inlet","pressure":1971120,"temperature":293.15,"volume":{"expr":"pipe('s10').volume"},"compliance":1.20586e-12,"position":{"x":50,"y":0,"z":0}}
+node "out" boundary @ (960, 100) data: {"label":"Drain, 1 bar","pressure":100000,"temperature":293.15,"position":{"x":50.5,"y":0,"z":0}}
+node "accGas" internal @ (800, 0) data: {"label":"Accumulator gas (N2)","pressure":1971120,"temperature":293.15,"volume":0.0007,"fluid":"nitrogen","position":{"x":50,"y":0,"z":0.2}}
+branch "s1": "tank" -> "n1" pipe data: {"label":"Segment 1","initialMdot":0.491957,"length":5,"diameter":0.025,"roughness":0.000045,"inertia":true}
+branch "s2": "n1" -> "n2" pipe data: {"label":"Segment 2","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s3": "n2" -> "n3" pipe data: {"label":"Segment 3","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s4": "n3" -> "n4" pipe data: {"label":"Segment 4","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s5": "n4" -> "n5" pipe data: {"label":"Segment 5","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s6": "n5" -> "n6" pipe data: {"label":"Segment 6","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s7": "n6" -> "n7" pipe data: {"label":"Segment 7","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s8": "n7" -> "n8" pipe data: {"label":"Segment 8","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s9": "n8" -> "n9" pipe data: {"label":"Segment 9","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "s10": "n9" -> "n10" pipe data: {"label":"Segment 10","initialMdot":0.491957,"length":{"expr":"pipe('s1').length"},"diameter":{"expr":"pipe('s1').diameter"},"roughness":{"expr":"pipe('s1').roughness"},"inertia":true}
+branch "valve": "n10" -> "out" valve data: {"label":"Fast valve","initialMdot":0.491957,"area":0.0000115,"cd":0.7,"position":1,"positionSchedule":[[0,1],[0.1,1],[0.12,0]]}
+interface "acc": "n10" -> "accGas" diaphragm data: {"label":"Accumulator diaphragm","area":0.01,"minPosition":-0.03,"maxPosition":0.065}
+note "overview" @ (-15, 160) data: {"text":"A 50 m steel line (DN25) carries water at 1.0 m/s from a 20 bar supply to a valve that closes in 20 ms at t = 0.1 s. Each line node has a wall compliance dV/dP from the bulk modulus of water and the elastic pipe wall. It sets the wave speed to 1430 m/s (Korteweg).\nA nitrogen-charged diaphragm accumulator sits at the valve inlet. The diaphragm is an interface: it moves with the pressure difference and trades volume between the line node and the gas.\nClick Run. The valve inlet peaks at 23.2 bar, and the gas volume falls from 0.70 L to 0.62 L.\nSelect the No accumulator variant and run again. The Joukowsky surge ρ·a·Δv = 14.3 bar lifts the valve inlet to 34.2 bar.\nThe liquid model has no vapor phase. Keep the downsurge above the vapor pressure.","width":380}
+}

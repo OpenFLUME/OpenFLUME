@@ -139,6 +139,14 @@ pub fn collect_schedule_breakpoints(config: &ResolvedNetworkConfig, end_time: f6
             }
         }
     }
+    // Thermoelectric drive-current knots are events.
+    for c in config.conductors.iter().flatten() {
+        if let ConductorType::Thermoelectric(te) = &c.spec {
+            for p in te.current_schedule.iter().flatten() {
+                add(p[0]);
+            }
+        }
+    }
     for b in &config.branches {
         match &b.component {
             BranchSpec::Valve {
@@ -179,7 +187,8 @@ pub fn collect_schedule_breakpoints(config: &ResolvedNetworkConfig, end_time: f6
 
 /// Advance every stateful component by one ACCEPTED step of size `dt` ending
 /// at time `t` (exactly once per accepted step, never during the Newton
-/// solve).  The capillary network advances after the per-branch components.
+/// solve).  The capillary network advances after the per-branch components,
+/// the shafts last.
 pub fn advance_stateful_components(ctx: &mut SolverContext, state: &StepState, dt: f64, t: f64) {
     for j in 0..ctx.branches.len() {
         let b = &mut ctx.branches[j];
@@ -194,12 +203,14 @@ pub fn advance_stateful_components(ctx: &mut SolverContext, state: &StepState, d
         cap.advance(ctx, state, dt, t);
         ctx.capillary = Some(cap);
     }
+    crate::solver::turbomachinery::advance_shafts(ctx, state, dt, t);
 }
 
 /// Per-branch snapshots (None for stateless branches) plus the capillary state.
 pub struct StatefulComponentSnapshot {
     branches: Vec<Option<ComponentSnapshot>>,
     capillary: Option<CapillaryNetworkSnapshot>,
+    shafts: Vec<f64>,
 }
 
 pub fn snapshot_stateful_components(ctx: &SolverContext) -> StatefulComponentSnapshot {
@@ -216,6 +227,7 @@ pub fn snapshot_stateful_components(ctx: &SolverContext) -> StatefulComponentSna
             })
             .collect(),
         capillary: ctx.capillary.as_ref().map(|c| c.snapshot(&ctx.branches)),
+        shafts: crate::solver::turbomachinery::shaft_speeds(ctx),
     }
 }
 
@@ -233,6 +245,9 @@ pub fn restore_stateful_components(ctx: &mut SolverContext, snap: &StatefulCompo
         cap.restore(&mut ctx.branches, s);
         ctx.capillary = Some(cap);
     }
+    if !snap.shafts.is_empty() {
+        crate::solver::turbomachinery::restore_shaft_speeds(ctx, &snap.shafts);
+    }
 }
 
 /// Concatenated O(1) dynamic state of every stateful component, for the
@@ -245,6 +260,7 @@ pub fn stateful_component_state(ctx: &SolverContext) -> Vec<f64> {
     if let Some(cap) = &ctx.capillary {
         out.extend(cap.dynamic_state(&ctx.branches));
     }
+    out.extend(crate::solver::turbomachinery::shaft_dynamic_state(ctx));
     out
 }
 

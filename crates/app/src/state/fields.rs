@@ -111,6 +111,13 @@ static CAV_VENTURI: [FieldDef; 3] = [
     f("cd", "Discharge coeff", DIMLESS, 0.01),
     opt(f("recoveryFactor", "Recovery factor", DIMLESS, 0.01)),
 ];
+static INJECTOR: [FieldDef; 2] = [f("area", "Area", AREA, 1e-6), f("cd", "Cd", DIMLESS, 0.01)];
+static NOZZLE: [FieldDef; 4] = [
+    f("throatArea", "Throat area", AREA, 1e-6),
+    f("areaRatio", "Area ratio", DIMLESS, 0.5),
+    opt(f("dischargeCoefficient", "Discharge coeff", DIMLESS, 0.01)),
+    opt(f("thrustEfficiency", "Thrust efficiency", DIMLESS, 0.01)),
+];
 static RESISTANCE: [FieldDef; 2] = [
     f("k", "K factor", DIMLESS, 0.1),
     f("area", "Area", AREA, 1e-4),
@@ -138,7 +145,46 @@ static RELIEF: [FieldDef; 4] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
 ];
-static PUMP: [FieldDef; 0] = [];
+static PUMP: [FieldDef; 5] = [
+    opt(note(f("ratedSpeed", "Rated speed", DIMLESS, 100.0), "rpm")),
+    opt(note(f("speed", "Speed", DIMLESS, 100.0), "rpm")),
+    opt(f("efficiency", "Efficiency", DIMLESS, 0.01)),
+    opt(f("lockedRotorK", "Locked-rotor K", DIMLESS, 0.1)),
+    opt(f("lockedRotorArea", "Locked-rotor area", AREA, 1e-5)),
+];
+static TURBINE: [FieldDef; 10] = [
+    note(f("speed", "Speed", DIMLESS, 100.0), "rpm"),
+    opt(f("designMassFlow", "Design mass flow", Q::MassFlow, 0.001)),
+    opt(f(
+        "designInletPressure",
+        "Design inlet pressure",
+        Q::Pressure,
+        1000.0,
+    )),
+    opt(f(
+        "designInletTemperature",
+        "Design inlet temperature",
+        Q::Temperature,
+        1.0,
+    )),
+    opt(f(
+        "designPressureRatio",
+        "Design pressure ratio",
+        DIMLESS,
+        0.1,
+    )),
+    opt(f("nozzleArea", "Nozzle area", AREA, 1e-6)),
+    opt(f("dischargeCoefficient", "Discharge coeff", DIMLESS, 0.01)),
+    opt(f("efficiency", "Efficiency", DIMLESS, 0.01)),
+    opt(f("meanDiameter", "Mean diameter", LEN, 0.001)),
+    opt(f(
+        "designVelocityRatio",
+        "Design velocity ratio U/c0",
+        DIMLESS,
+        0.01,
+    )),
+];
+static COMPRESSOR: [FieldDef; 1] = [note(f("speed", "Speed", DIMLESS, 100.0), "rpm")];
 static BEND: [FieldDef; 4] = [
     f("diameter", "Diameter", LEN, 0.001),
     num({
@@ -215,6 +261,11 @@ static CAPILLARY: [FieldDef; 11] = [
     )),
     opt(f("gasViscosity", "Gas viscosity", Q::Viscosity, 1e-6)),
 ];
+static HEAT_EXCHANGER: [FieldDef; 3] = [
+    note(f("ua", "UA", DIMLESS, 10.0), "W/K"),
+    f("k", "K factor, this side", DIMLESS, 0.1),
+    f("area", "Flow area, this side", AREA, 1e-4),
+];
 static USER_COMPONENT: [FieldDef; 1] = [opt(f("area", "Area", AREA, 1e-4))];
 
 /// The scalar fields of a branch component type, in display order.
@@ -224,6 +275,10 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
         "valve" => &VALVE,
         "orifice" => &ORIFICE,
         "cavitatingVenturi" => &CAV_VENTURI,
+        "injector" => &INJECTOR,
+        "nozzle" => &NOZZLE,
+        "turbine" => &TURBINE,
+        "compressor" => &COMPRESSOR,
         "resistance" => &RESISTANCE,
         "checkValve" => &CHECK_VALVE,
         "dynamicCheckValve" => &DYNAMIC_CHECK,
@@ -238,6 +293,7 @@ pub fn branch_fields(type_name: &str) -> &'static [FieldDef] {
         "customResistance" => &CUSTOM_RESISTANCE,
         "rectChannel" => &RECT_CHANNEL,
         "capillaryChannel" => &CAPILLARY,
+        "heatExchanger" => &HEAT_EXCHANGER,
         "userComponent" => &USER_COMPONENT,
         _ => &[],
     }
@@ -254,6 +310,86 @@ static RADIATION: [FieldDef; 3] = [
     f("viewFactor", "View factor", DIMLESS, 0.01),
 ];
 
+static HEAT_PIPE: [FieldDef; 18] = [
+    f("evaporatorLength", "Evaporator length", LEN, 0.01),
+    f("adiabaticLength", "Adiabatic length", LEN, 0.01),
+    f("condenserLength", "Condenser length", LEN, 0.01),
+    f("outerDiameter", "Outer diameter", LEN, 0.001),
+    f("wallThickness", "Wall thickness", LEN, 1e-4),
+    f(
+        "wallConductivity",
+        "Wall conductivity",
+        Q::ThermalConductivity,
+        1.0,
+    ),
+    f("wickThickness", "Wick thickness", LEN, 1e-4),
+    opt(note(f("meshNumber", "Mesh number", DIMLESS, 100.0), "1/m")),
+    opt(f("wireDiameter", "Wire diameter", LEN, 1e-5)),
+    opt(f("particleDiameter", "Particle diameter", LEN, 1e-5)),
+    opt(f("porosity", "Porosity", DIMLESS, 0.01)),
+    opt(note(
+        f("permeability", "Permeability", DIMLESS, 1e-12),
+        "m²",
+    )),
+    opt(f("poreRadius", "Pore radius", LEN, 1e-5)),
+    opt(f(
+        "wickSolidConductivity",
+        "Wick solid conductivity",
+        Q::ThermalConductivity,
+        1.0,
+    )),
+    opt(f(
+        "wickEffectiveConductivity",
+        "Wick effective conductivity",
+        Q::ThermalConductivity,
+        1.0,
+    )),
+    opt(note(
+        f("tiltAngle", "Tilt (evaporator up)", DIMLESS, 1.0),
+        "deg",
+    )),
+    opt(f("nucleationRadius", "Nucleation radius", LEN, 1e-7)),
+    opt(f("count", "Number of pipes", DIMLESS, 1.0)),
+];
+static THERMOELECTRIC: [FieldDef; 9] = [
+    opt(note(
+        f("seebeck", "Seebeck coefficient", DIMLESS, 0.001),
+        "V/K",
+    )),
+    opt(note(
+        f("resistance", "Electrical resistance", DIMLESS, 0.1),
+        "Ω",
+    )),
+    opt(note(
+        f("conductance", "Thermal conductance", DIMLESS, 0.01),
+        "W/K",
+    )),
+    opt(note(f("imax", "Rated current Imax", DIMLESS, 0.1), "A")),
+    opt(note(f("vmax", "Rated voltage Vmax", DIMLESS, 0.1), "V")),
+    opt(note(f("deltaTmax", "Rated ΔTmax", DIMLESS, 1.0), "K")),
+    opt(f(
+        "ratedHotTemperature",
+        "Rated hot-side temperature",
+        Q::Temperature,
+        1.0,
+    )),
+    note(f("current", "Drive current", DIMLESS, 0.1), "A"),
+    opt(f("count", "Number of modules", DIMLESS, 1.0)),
+];
+
+/// Heat-pipe fields that belong to one wick type only; the others apply to
+/// every wick.
+pub fn heat_pipe_field_applies(wick: openflume_core::schema::HeatPipeWick, key: &str) -> bool {
+    use openflume_core::schema::HeatPipeWick as W;
+    match key {
+        "meshNumber" | "wireDiameter" => wick == W::Screen,
+        "particleDiameter" | "porosity" => wick == W::SinteredPowder,
+        "permeability" | "poreRadius" | "wickEffectiveConductivity" => wick == W::Custom,
+        "wickSolidConductivity" => wick != W::Custom,
+        _ => true,
+    }
+}
+
 /// The scalar fields of a conductor kind (conduction's `k` and convection's
 /// model editor are separate widgets).
 pub fn conductor_fields(kind: &str) -> &'static [FieldDef] {
@@ -261,8 +397,57 @@ pub fn conductor_fields(kind: &str) -> &'static [FieldDef] {
         "conduction" => &CONDUCTION,
         "convection" => &CONVECTION,
         "radiation" => &RADIATION,
+        "heatPipe" => &HEAT_PIPE,
+        "thermoelectric" => &THERMOELECTRIC,
         _ => &[],
     }
+}
+
+static INTERFACE: [FieldDef; 12] = [
+    num(f("area", "Area", AREA, 1e-4)),
+    opt(num(note(f("mass", "Mass", DIMLESS, 0.1), "kg"))),
+    opt(num(note(
+        f("springRate", "Spring rate", DIMLESS, 100.0),
+        "N/m",
+    ))),
+    opt(num(note(f("preload", "Preload", DIMLESS, 1.0), "N"))),
+    opt(num(note(f("damping", "Damping", DIMLESS, 1.0), "N·s/m"))),
+    opt(num(note(
+        f("frictionForce", "Seal friction", DIMLESS, 1.0),
+        "N",
+    ))),
+    opt(num(f(
+        "frictionVelocity",
+        "Friction velocity (blank = 1e-3 m/s)",
+        Q::Velocity,
+        1e-4,
+    ))),
+    opt(num(f(
+        "pressureDifference",
+        "Pressure difference held",
+        Q::Pressure,
+        1e3,
+    ))),
+    opt(num(f("initialPosition", "Initial position", LEN, 1e-3))),
+    opt(num(f(
+        "initialVelocity",
+        "Initial velocity",
+        Q::Velocity,
+        1e-3,
+    ))),
+    num(f("minPosition", "Lower stop", LEN, 1e-3)),
+    num(f("maxPosition", "Upper stop", LEN, 1e-3)),
+];
+
+/// The fields of an interface of `kind`, in display order: the required
+/// area and stops, and the optional fields the type accepts
+/// (`InterfaceKind::accepts`).  All are plain numbers in SI.
+pub fn interface_fields(kind: openflume_core::schema::InterfaceKind) -> Vec<FieldDef> {
+    INTERFACE
+        .iter()
+        .filter(|d| !d.optional || kind.accepts(d.key))
+        .copied()
+        .collect()
 }
 
 /// The `Param` stored under `key`, when present and a number / `{ expr }`.

@@ -33,19 +33,23 @@ use crate::combustion::combustion_gas::CombustionError;
 use crate::combustion::model::CombustionModel;
 use crate::components::factory::FactoryError;
 use crate::components::{
-    BranchComponent, CavitatingVenturi, ComponentError, FlowSource, Orifice, Regulator, SharedFluid,
+    BranchComponent, CavitatingVenturi, ComponentError, Compressor, FlowSource, Injector, Nozzle,
+    Orifice, Regulator, SharedFluid, Turbine,
 };
 use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
 use crate::fluid_assignment::{FluidAssignment, FluidAssignmentError};
-use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions};
+use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions, ThermallyPerfectGas};
+use crate::heat_pipe::{HeatPipeError, HeatPipeModel};
 use crate::js_compat::js_number_to_string;
 use crate::param_bindings::ParameterBindingsError;
+use crate::phase_change::PhaseChangeModel;
 use crate::schema::{
     ArrheniusReaction, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId, NodeKind,
     SolidNode,
 };
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
+use crate::thermoelectric::ThermoelectricModel;
 use crate::usercode::expression::ExpressionError;
 
 /// A solver failure.
@@ -130,6 +134,20 @@ pub enum SolverError {
         closure: MomentumClosure,
     },
 
+    /// A heat-exchanger stream runs into a boundary node: its duty has no
+    /// energy row to enter.  Validation rejects a drawn outlet at a boundary;
+    /// this is the flow-reversed case it cannot see.
+    #[error(
+        "heat exchanger {exchanger}: stream {stream} flows into boundary node {node} (its flow is reversed), so its duty of {} W has no internal node to enter; give the stream an internal node on that end or fix its flow direction",
+        js_number_to_string(*.duty)
+    )]
+    HxDutyIntoBoundary {
+        exchanger: BranchId,
+        stream: BranchId,
+        node: NodeId,
+        duty: f64,
+    },
+
     #[error("Transient simulation requires settings.dt > 0")]
     NonPositiveDt,
     #[error("Transient simulation requires settings.endTime > 0")]
@@ -151,6 +169,16 @@ pub enum SolverError {
     /// `conductance`, never as a linear conductance.
     #[error("conductor {conductor}: getConductance is undefined for kind \"radiation\"")]
     RadiationConductance { conductor: ConductorId },
+    /// A heat-pipe conductor cannot be resolved.
+    #[error("conductor {conductor}: {source}")]
+    HeatPipe {
+        conductor: ConductorId,
+        source: HeatPipeError,
+    },
+    /// A heat-pipe or thermoelectric conductor reached the linear-conductance
+    /// path, which only conduction and convection take.
+    #[error("conductor {conductor}: no linear conductance for this conductor kind")]
+    NoLinearConductance { conductor: ConductorId },
 
     /// Transient energy storage was evaluated without the previous step's
     /// state.
@@ -183,6 +211,14 @@ pub enum MomentumClosure {
     CavitatingVenturi,
     /// `P_down − softmin(P_set, P_up − ΔP)` (Regulator).
     Regulator,
+    /// `ṁ − sgn(ΔP)·ṁ_injector(P_hi, h_hi, P_lo)` (Injector).
+    Injector,
+    /// `ṁ − sgn(ΔP)·ṁ_nozzle(P_hi, T_hi or h_hi, P_lo)` (Nozzle).
+    Nozzle,
+    /// `ṁ − sgn(ΔP)·ṁ_turbine(P_hi, T_hi, P_lo, N)` (Turbine).
+    Turbine,
+    /// `ṁ − ṁ_map(P_from, T_from, P_to/P_from, N)` (Compressor).
+    Compressor,
     /// `P_from − P_to − ΔP − accel − inertia`.
     PressureDrop,
 }
@@ -204,6 +240,14 @@ impl MomentumClosure {
             MomentumClosure::CavitatingVenturi
         } else if any.is::<Regulator>() {
             MomentumClosure::Regulator
+        } else if any.is::<Injector>() {
+            MomentumClosure::Injector
+        } else if any.is::<Nozzle>() {
+            MomentumClosure::Nozzle
+        } else if any.is::<Turbine>() {
+            MomentumClosure::Turbine
+        } else if any.is::<Compressor>() {
+            MomentumClosure::Compressor
         } else {
             MomentumClosure::PressureDrop
         }
@@ -266,14 +310,74 @@ impl SolverBranch {
     pub fn regulator(&self) -> SolverResult<&Regulator> {
         self.typed_component(MomentumClosure::Regulator)
     }
+
+    /// The component of a [`MomentumClosure::Injector`] branch.
+    pub fn injector(&self) -> SolverResult<&Injector> {
+        self.typed_component(MomentumClosure::Injector)
+    }
+
+    /// The component of a [`MomentumClosure::Nozzle`] branch.
+    pub fn nozzle(&self) -> SolverResult<&Nozzle> {
+        self.typed_component(MomentumClosure::Nozzle)
+    }
+
+    /// The component of a [`MomentumClosure::Turbine`] branch.
+    pub fn turbine(&self) -> SolverResult<&Turbine> {
+        self.typed_component(MomentumClosure::Turbine)
+    }
+
+    /// The component of a [`MomentumClosure::Compressor`] branch.
+    pub fn compressor(&self) -> SolverResult<&Compressor> {
+        self.typed_component(MomentumClosure::Compressor)
+    }
 }
 
-/// One reacting junction resolved to solver indices.  The kernel replaces the
-/// junction node's energy row with the thermochemical closure; the step driver
-/// Picard-lags the product continuum's ideal-gas params from `model`.
+/// The closure a reacting junction installs at its node.
+pub enum JunctionClosure {
+    /// The node's energy row is replaced by `h = η·h(T0)` from the
+    /// thermochemistry model; the step driver Picard-lags the product
+    /// continuum's ideal-gas params from the model.
+    Thermochemistry {
+        model: Box<dyn CombustionModel>,
+        /// Combustion efficiency applied to the model's adiabatic T0.
+        efficiency: f64,
+    },
+    /// A burner: fuel enters the node as a source of mass and enthalpy; the
+    /// node keeps its ordinary rows, and the step driver Picard-lags the
+    /// product fluid's fuel–air ratio.
+    FuelAir(FuelAirSource),
+}
+
+/// The fuel a `fuelAir` junction adds at its node.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FuelAirSource {
+    /// Fuel mass flow \[kg/s\].
+    pub fuel_flow: f64,
+    /// Lower heating value \[J/kg\].
+    pub lower_heating_value: f64,
+    /// Combustion efficiency η.
+    pub efficiency: f64,
+    /// Sensible enthalpy of the fuel relative to 298.15 K \[J/kg\].
+    pub fuel_enthalpy: f64,
+}
+
+impl FuelAirSource {
+    /// Enthalpy the fuel carries into the node on the sensible datum of the
+    /// thermally perfect gas \[J/kg\]: `η·LHV + h_f`.
+    pub fn enthalpy(&self) -> f64 {
+        self.efficiency * self.lower_heating_value + self.fuel_enthalpy
+    }
+
+    /// Enthalpy flow into the node \[W\].
+    pub fn enthalpy_rate(&self) -> f64 {
+        self.fuel_flow * self.enthalpy()
+    }
+}
+
+/// One reacting junction resolved to solver indices.
 pub struct SolverJunctionEntry {
     pub id: String,
-    /// Internal product node whose energy row carries the closure.
+    /// Internal product node whose rows carry the closure.
     pub node_id: NodeId,
     pub node_idx: usize,
     /// Inlet branch indices per reactant role (per-role |ṁ| sums feed the
@@ -283,12 +387,30 @@ pub struct SolverJunctionEntry {
     /// kernel keeps their momentum closure on the UPSTREAM (reactant) density
     /// only.
     pub inlet_branch_idx: HashSet<usize>,
-    pub model: Box<dyn CombustionModel>,
-    /// Combustion efficiency applied to the model's adiabatic T0.
-    pub efficiency: f64,
+    pub closure: JunctionClosure,
     /// Named fluid (config.fluids key) of the product continuum, whose model
     /// instance is swapped in the fluid assignment between outer iterations.
     pub product_fluid_name: String,
+}
+
+impl SolverJunctionEntry {
+    /// The thermochemistry model and efficiency of an energy-row closure.
+    pub fn thermochemistry(&self) -> Option<(&dyn CombustionModel, f64)> {
+        match &self.closure {
+            JunctionClosure::Thermochemistry { model, efficiency } => {
+                Some((model.as_ref(), *efficiency))
+            }
+            JunctionClosure::FuelAir(_) => None,
+        }
+    }
+
+    /// The fuel source of a burner.
+    pub fn fuel_source(&self) -> Option<&FuelAirSource> {
+        match &self.closure {
+            JunctionClosure::FuelAir(f) => Some(f),
+            JunctionClosure::Thermochemistry { .. } => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for SolverJunctionEntry {
@@ -297,7 +419,7 @@ impl std::fmt::Debug for SolverJunctionEntry {
             .field("id", &self.id)
             .field("node_id", &self.node_id)
             .field("role_branches", &self.role_branches)
-            .field("efficiency", &self.efficiency)
+            .field("fuel_source", &self.fuel_source())
             .field("product_fluid_name", &self.product_fluid_name)
             .finish_non_exhaustive()
     }
@@ -345,6 +467,8 @@ pub enum ConductorKind {
         area: f64,
         view_factor: f64,
     },
+    HeatPipe(Box<HeatPipeModel>),
+    Thermoelectric(Box<ThermoelectricModel>),
 }
 
 #[derive(Debug, Clone)]
@@ -366,12 +490,16 @@ pub struct ConductorEntry {
 }
 
 impl ConductorEntry {
-    /// Transfer area \[m²\] of any conductor kind.
+    /// Transfer area \[m²\] of any conductor kind: the evaporator outer
+    /// surface of a heat pipe; NaN for a thermoelectric module, which
+    /// reports no heat flux.
     pub fn area(&self) -> f64 {
-        match self.kind {
+        match &self.kind {
             ConductorKind::Conduction { area, .. }
             | ConductorKind::Convection { area, .. }
-            | ConductorKind::Radiation { area, .. } => area,
+            | ConductorKind::Radiation { area, .. } => *area,
+            ConductorKind::HeatPipe(hp) => hp.evaporator_area(),
+            ConductorKind::Thermoelectric(_) => f64::NAN,
         }
     }
 
@@ -417,6 +545,8 @@ pub struct SolverSolidNode {
     /// Constant cp (`typeof node.cp === "number"`).
     pub cp_const: Option<f64>,
     pub heat_input: Option<f64>,
+    /// Resolved solid-liquid phase change.
+    pub phase_change: Option<PhaseChangeModel>,
     pub config: SolidNode,
 }
 
@@ -518,9 +648,25 @@ pub struct SolverContext {
     pub heat_input_override: HashMap<NodeId, f64>,
     /// Reacting junctions resolved to solver indices.
     pub junctions: Vec<SolverJunctionEntry>,
+    /// Heat exchangers resolved to branch indices, in branch order.
+    pub heat_exchangers: Vec<SolverHeatExchanger>,
+    /// Turbine and compressor branch indices, in branch order.
+    pub turbomachines: Vec<usize>,
+    /// Pump branch indices, in branch order.  Their work enters the energy
+    /// row of the node each discharges into
+    /// ([`Pump::power_into_fluid`](crate::components::Pump::power_into_fluid)).
+    pub pumps: Vec<usize>,
+    /// Shafts resolved to branch indices, in config order.
+    pub shafts: Vec<super::turbomachinery::SolverShaft>,
     /// True when the network declares named fluids (the live named-model map
     /// backing `fluid_assignment`).
     pub has_named_fluids: bool,
+    /// Moving-boundary interfaces, in config order (their displacements are
+    /// the last unknowns of the Newton vector).
+    pub interfaces: Vec<super::interfaces::SolverInterface>,
+    /// Per node index: the volume law of a variable-volume node (wall
+    /// compliance or an interface); `None` keeps the constant `volume`.
+    pub volume_laws: Vec<Option<super::interfaces::VolumeLaw>>,
 }
 
 impl std::fmt::Debug for SolverContext {
@@ -534,7 +680,73 @@ impl std::fmt::Debug for SolverContext {
     }
 }
 
+/// A heat exchanger: its own branch and the branch of the other stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SolverHeatExchanger {
+    /// The `heatExchanger` branch ("this" stream).
+    pub branch: usize,
+    /// The `otherBranch` ("other" stream).
+    pub other: usize,
+}
+
 impl SolverContext {
+    /// Whether node energies are unknowns of the Newton system in the modes
+    /// that otherwise update them segregatedly: settings.kineticEnergy, or a
+    /// heat exchanger, whose duty couples two streams' energy rows and
+    /// converges only when both are solved together, or a turbine or
+    /// compressor, whose shaft work sets its outlet enthalpy.
+    pub fn coupled_energy(&self) -> bool {
+        self.kinetic_energy
+            || !self.heat_exchangers.is_empty()
+            || !self.turbomachines.is_empty()
+            || self.junctions.iter().any(|j| j.fuel_source().is_some())
+    }
+
+    /// Fuel–air ratio of a burner's products at branch flows `mdot(j)`
+    /// \[kg/s\]: the inlet streams (air, or lean products at their own
+    /// ratio f) carry ṁ/(1+f) of air and ṁ·f/(1+f) of burnt fuel, and the
+    /// burner adds ṁ_f.  Not clamped to stoichiometric.  `None` while no
+    /// air flows in.
+    pub fn burner_fuel_air_ratio(
+        &self,
+        jn: &SolverJunctionEntry,
+        fuel: &FuelAirSource,
+        mdot: impl Fn(usize) -> f64,
+    ) -> Option<f64> {
+        let mut air = 0.0;
+        let mut burnt = fuel.fuel_flow;
+        for idxs in jn.role_branches.values() {
+            for &j in idxs {
+                let m = mdot(j).abs();
+                let up = self.branches[j].from_idx;
+                let f = self.node_fluid[up]
+                    .as_any()
+                    .downcast_ref::<ThermallyPerfectGas>()
+                    .map_or(0.0, ThermallyPerfectGas::fuel_air_ratio);
+                air += m / (1.0 + f);
+                burnt += m * f / (1.0 + f);
+            }
+        }
+        (air > 1e-12).then(|| burnt / air)
+    }
+
+    /// The fuel a burner junction adds at fluid node `node`.
+    pub fn fuel_source_of_node(&self, node: usize) -> Option<&FuelAirSource> {
+        self.junctions
+            .iter()
+            .find(|j| j.node_idx == node)
+            .and_then(SolverJunctionEntry::fuel_source)
+    }
+
+    /// The component of heat exchanger `k`.
+    pub fn heat_exchanger(&self, k: usize) -> &crate::components::HeatExchanger {
+        self.branches[self.heat_exchangers[k].branch]
+            .component
+            .as_any()
+            .downcast_ref()
+            .expect("heat_exchangers lists heatExchanger branches only")
+    }
+
     /// Node index of a fluid node id.  The lookups take a [`NodeId`] or its
     /// text; a [`BranchId`] or [`ConductorId`] does not compile.
     pub fn node_idx<Q>(&self, id: &Q) -> Option<usize>
@@ -617,6 +829,11 @@ pub struct StepState {
     /// Temperatures of every solid node (solid and ambient), `solid_nodes`
     /// order.
     pub solid_t: Vec<f64>,
+    /// Interface displacements \[m\], `interfaces` order (empty without
+    /// interfaces).
+    pub iface_x: Vec<f64>,
+    /// Interface velocities at the end of the step \[m/s\] (0 on a stop).
+    pub iface_v: Vec<f64>,
 }
 
 impl StepState {

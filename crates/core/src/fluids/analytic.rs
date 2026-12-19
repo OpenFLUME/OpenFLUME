@@ -60,6 +60,11 @@ impl FluidModel for IncompressibleLiquid {
         ANALYTIC_FLUID_CAPABILITIES
     }
 
+    /// `h = cp T`: caloric, no flow work.
+    fn enthalpy_includes_flow_work(&self) -> bool {
+        false
+    }
+
     fn state_pt(&self, _p: f64, t: f64) -> FluidResult<PTState> {
         Ok(PTState {
             rho: self.rho,
@@ -314,6 +319,11 @@ impl FluidModel for ExpandableLiquid {
 
     fn capabilities(&self) -> FluidCapabilities {
         ANALYTIC_FLUID_CAPABILITIES
+    }
+
+    /// `h = cp T`: caloric, no flow work.
+    fn enthalpy_includes_flow_work(&self) -> bool {
+        false
     }
 
     fn state_pt(&self, _p: f64, t: f64) -> FluidResult<PTState> {

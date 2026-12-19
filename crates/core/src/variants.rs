@@ -204,8 +204,8 @@ pub fn resolve_variant(
     let mut doc = to_document(&out)?;
     let mut dangling: Vec<String> = Vec::new();
 
-    // 1. Removals. A removed node takes its incident branches and conductors
-    //    with it, exactly as removeNode does in the editor — a variant must
+    // 1. Removals. A removed node takes its incident branches, conductors
+    //    and interfaces with it, exactly as removeNode does in the editor — a variant must
     //    never resolve to a network with dangling endpoints.
     if let Some(removed) = patch.removed.as_ref().filter(|r| !r.is_empty()) {
         let removed_set: std::collections::HashSet<&str> =
@@ -247,6 +247,9 @@ pub fn resolve_variant(
         }
         if let Some(conductors) = entity_list_mut(&mut doc, EntityKey::Conductors) {
             conductors.retain(&keep);
+        }
+        if let Some(Value::Array(interfaces)) = doc.get_mut("interfaces") {
+            interfaces.retain(&keep);
         }
     }
 

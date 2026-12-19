@@ -1,6 +1,7 @@
 //! The result values written under element names on the canvas: the solved
 //! (or, for a transient run, the scrubbed) state in the user's display units.
-//! Nodes show `P · T`, solid nodes `T`, branches `ṁ`, conductors `Q`.
+//! Nodes show `P · T`, solid nodes `T`, branches `ṁ`, conductors `Q`,
+//! interfaces their displacement `x`, heat-exchanger links their duty `Q`.
 
 use std::collections::HashMap;
 
@@ -14,6 +15,8 @@ use super::units::{QuantityKind, UnitPreferences};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Readouts {
     map: HashMap<(ChannelEntity, String), String>,
+    /// The duty written on a heat exchanger's link, keyed by the exchanger.
+    exchangers: HashMap<String, String>,
 }
 
 impl Readouts {
@@ -21,8 +24,13 @@ impl Readouts {
         self.map.get(&(entity, id.to_string())).map(String::as_str)
     }
 
+    /// The duty of heat exchanger `id`, for its link.
+    pub fn exchanger(&self, id: &str) -> Option<&str> {
+        self.exchangers.get(id).map(String::as_str)
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.map.is_empty() && self.exchangers.is_empty()
     }
 }
 
@@ -74,5 +82,26 @@ pub fn build_readouts(
             );
         }
     }
-    Readouts { map }
+    for i in config.interfaces.iter().flatten() {
+        if let Some(Some(x)) = snap.interfaces.get(i.id.as_str()) {
+            map.insert(
+                (ChannelEntity::Interface, i.id.to_string()),
+                format!("x = {}", f(*x, QuantityKind::Length)),
+            );
+        }
+    }
+    for s in config.shafts.iter().flatten() {
+        if let Some(Some(n)) = snap.shafts.get(&s.id) {
+            map.insert(
+                (ChannelEntity::Shaft, s.id.clone()),
+                format!("{} rpm", crate::state::format::format_sig(*n, 4)),
+            );
+        }
+    }
+    let exchangers = snap
+        .heat_exchangers
+        .iter()
+        .map(|(id, q)| (id.clone(), format!("Q = {}", f(*q, QuantityKind::Power))))
+        .collect();
+    Readouts { map, exchangers }
 }

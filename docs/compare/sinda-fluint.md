@@ -32,7 +32,8 @@ Like SINDA/FLUINT, OpenFLUME carries two coupled networks:
 | Thermal node                 | Diffusion, arithmetic, and boundary nodes | **Solid node** (lumped mass × specific heat) and **ambient node** (fixed-temperature reservoir). Transient solid nodes need positive mass, so capacitance-free arithmetic nodes are not available |
 | Thermal conductor            | Linear and radiation conductors           | **Conduction, convection, radiation** conductors ([Appendix B](../user-manual.md))                                                                                                                |
 | Fluid control volume         | Lumps (tanks, junctions, plena)           | Internal and boundary **fluid nodes**, with optional volume for transients                                                                                                                        |
-| Flow path                    | Paths (tubes, connectors)                 | **Branches** with one of 19 component types                                                                                                                                                       |
+| Flow path                    | Paths (tubes, connectors)                 | **Branches** with one of 22 component types                                                                                                                                                       |
+| Moving boundary              | Interfaces (IFACE) and compliant tanks    | **Interfaces** (piston, bellows, diaphragm) between two fluid nodes, and node wall **compliance** ([§4.5.3](../user-manual.md#_4-5-3-variable-volume-nodes-and-interfaces)). An interface has a mass, a spring, friction and hard stops; there are no heat transfer across it and no twinned tanks |
 | Fluid–wall coupling          | Ties                                      | **Convection conductors** between a fluid node and a solid or ambient node, using Dittus–Boelter, Miropolskii, Darr–Hartwig, a specified h, or an expression                                      |
 | Temperature-dependent solids | User arrays and properties                | A sourced material catalog with validity ranges ([solid properties](../solid-properties-results.md))                                                                                            |
 | User logic                   | User-written logic blocks                 | Registers, declarative logic rules, stop rules, PID controllers, and sandboxed Rhai user components ([user code](../usercode.md))                                                                     |
@@ -143,17 +144,28 @@ the thermal-specific points above:
 
 - **Alpha, no flight heritage, no commercial support.**
 - **Segregated solid–fluid coupling** does not converge at very high NTU per
-  node (see Sample F above).
+  node (see Sample F above). A two-stream exchanger built as one
+  `heatExchanger` element
+  ([§4.3.20](../user-manual.md#_4-3-20-heat-exchanger)) is solved coupled and
+  converges at any NTU; a wall with its own heat capacity still goes through
+  the segregated path.
+- **Heat pipes are lumped conductors.** A `heatPipe` conductor
+  ([§4.3.25](../user-manual.md#_4-3-25-heat-pipe-conductor)) gives the
+  conductance and the capillary, sonic, entrainment, boiling and viscous
+  limits of a constant-conductance pipe. There is no variable-conductance
+  (gas-loaded) mode and no axial temperature profile along the pipe.
 - **No view-factor computation.** Each radiation conductor takes a
   user-supplied emissivity, area, and view factor. There is no geometry, CAD,
   or ray-tracing front end.
 - **Two-phase is HEM only.** No Lockhart–Martinelli yet. Cavitation is
   modeled only at the cavitating-venturi closure.
-- **Turbomachinery is a pump curve.** In the
+- **Wick pumping is a pump curve.** In the
   [ammonia loop heat pipe radiator](https://openflume.github.io/OpenFLUME/#example=spacecraft-radiator-panel-ammonia-loop-heat-pipe)
   example, wick capillary pumping is represented by a fixed pump curve
   ([§7.6](../user-manual.md#_7-6-spacecraft-radiator-panel-ammonia-loop-heat-pipe)).
-- **No acoustic waves, no shock capture.**
+- **No distributed acoustic waves, no shock capture.** A line of inertial
+  segments with compliant nodes carries a lumped pressure wave.
+- **Interfaces are adiabatic and their stops inelastic.**
 - **User code is sandboxed but still decides the physics it returns.**
 
 ## Example links

@@ -15,7 +15,7 @@ use super::solids::{Conductor, SolidNode};
 /// displayed but not recorded.  `meta` is deliberately absent: the file's name
 /// and schema version identify the document, so edits to them always land in
 /// the base.
-pub const VARIANT_DOCUMENT_FIELDS: [&str; 10] = [
+pub const VARIANT_DOCUMENT_FIELDS: [&str; 11] = [
     "closureParams",
     "fluids",
     "species",
@@ -24,6 +24,7 @@ pub const VARIANT_DOCUMENT_FIELDS: [&str; 10] = [
     "controllers",
     "junctions",
     "componentLibrary",
+    "interfaces",
     "groups",
     "notes",
 ];
