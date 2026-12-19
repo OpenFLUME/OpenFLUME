@@ -1,5 +1,5 @@
 // Fluid Network config v2
-network "Student N2O self-pressurizing feed" {
+network "N2O self-pressurizing feed" {
 settings: {"mode":"transient","dt":0.1,"endTime":4,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
 fluid: {"model":"realFluid","params":{"fluidName":"NitrousOxide"}}
 node "runTank" internal @ (4, 4) data: {"pressure":4800000,"quality":0.02,"volume":0.005,"label":"Run tank (5 L, saturated N2O)","position":{"x":0,"y":0,"z":0}}

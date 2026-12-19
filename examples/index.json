@@ -15,11 +15,11 @@
       "file": "cubesat-cold-gas-thruster.fn"
     },
     {
-      "slug": "student-n2o-self-pressurizing-feed",
-      "name": "Student N2O self-pressurizing feed",
+      "slug": "n2o-self-pressurizing-feed",
+      "name": "N2O self-pressurizing feed",
       "group": "Propulsion",
       "mode": "transient",
-      "file": "student-n2o-self-pressurizing-feed.fn"
+      "file": "n2o-self-pressurizing-feed.fn"
     },
     {
       "slug": "electric-pump-feed-speed-ramp",
@@ -62,6 +62,13 @@
       "group": "Propulsion",
       "mode": "transient",
       "file": "lox-rp-1-thruster-transient-startup.fn"
+    },
+    {
+      "slug": "messenger-dual-mode-propulsion-mercury-orbit-insertion",
+      "name": "MESSENGER dual-mode propulsion (Mercury orbit insertion)",
+      "group": "Propulsion",
+      "mode": "transient",
+      "file": "messenger-dual-mode-propulsion-mercury-orbit-insertion.fn"
     },
     {
       "slug": "spacecraft-radiator-panel-ammonia-loop-heat-pipe",

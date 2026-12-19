@@ -553,8 +553,8 @@ fn cubesat_cold_gas_thruster_holds_thrust_while_regulated_then_decays() {
 }
 
 #[test]
-fn student_n2o_feed_flow_falls_with_run_tank_pressure() {
-    let res = transient_converges("student-n2o-self-pressurizing-feed");
+fn n2o_feed_flow_falls_with_run_tank_pressure() {
+    let res = transient_converges("n2o-self-pressurizing-feed");
     let p = &res.nodes["runTank"].pressure;
     let m = &res.branches["injector"].mdot;
     for k in 2..m.len() {
@@ -896,6 +896,72 @@ fn piston_tank_blowdown_expands_adiabatically_and_bottoms_out() {
     assert!(res.branches["injector"].mdot[last].abs() < 1e-3);
 }
 
+/// MESSENGER Mercury orbit insertion (user manual §7.28).  The run starts
+/// 200 s after LVA ignition; psi readings of the flight are from Wilson,
+/// Engelbrecht and Trela, AIAA 2012-4333, Fig. 10, and the loads from Wilson,
+/// Engelbrecht and Jaekle, AIAA 2013-3757, Table 1.
+#[test]
+fn messenger_moi_burn_regulates_swaps_tanks_and_runs_out_of_regulator_authority() {
+    const PSI: f64 = 6894.757293168;
+    let res = transient_converges("messenger-dual-mode-propulsion-mercury-orbit-insertion");
+    let t = &res.times;
+    let p = |n: &str| &res.nodes[n].pressure;
+    let mdot = |b: &str| &res.branches[b].mdot;
+    let mass = |b: &str| {
+        let m = mdot(b);
+        (1..t.len())
+            .map(|k| 0.5 * (m[k] + m[k - 1]) * (t[k] - t[k - 1]))
+            .sum::<f64>()
+    };
+    let (set_f, set_o) = (283.8 * PSI, 282.9 * PSI);
+    for k in (0..t.len()).filter(|&k| t[k] >= 20.0 && t[k] <= 440.0) {
+        // Regulated: both regulator outlets on their set points within 1 Pa.
+        assert!((p("fuelReg")[k] - set_f).abs() < 1.0, "t {}", t[k]);
+        assert!((p("oxReg")[k] - set_o).abs() < 1.0, "t {}", t[k]);
+        // The fuel tanks swing with the 20 s swaps over 272.6-279.0 psi; the
+        // flight trace spans about 274-278 psi (Fig. 10).
+        for n in ["ft1Gas", "ft2Gas"] {
+            let x = p(n)[k] / PSI;
+            assert!((272.5..279.1).contains(&x), "{n} t {} {x} psi", t[k]);
+        }
+        let x = p("otGas")[k] / PSI;
+        assert!((274.0..276.0).contains(&x), "otGas t {} {x} psi", t[k]);
+        // Mixture ratio about the calibrated 0.843 (qualified box 0.8-0.9).
+        let mr = mdot("lvaOx")[k] / mdot("lvaFuel")[k];
+        assert!((0.83..0.86).contains(&mr), "t {} MR {mr}", t[k]);
+    }
+    // The adiabatic bottle falls to 1041 psia and both regulators lose
+    // authority before the LVA cuts off at 634 s.
+    let drop = (0..t.len())
+        .find(|&k| p("fuelReg")[k] < set_f - 0.05 * PSI)
+        .expect("the fuel regulator loses authority");
+    assert!(t[drop] > 440.0 && t[drop] < 634.0, "t {}", t[drop]);
+    assert!((p("heTank")[drop] / PSI - 1041.0).abs() < 5.0);
+    // Oxidizer used over the whole burn: the 200 s before the run at the
+    // mean flow plus the run, against the 83.727 kg flight figure (Wi12
+    // p. 18): within 0.5 %.
+    let g0 = 9.80665;
+    let mean_ox = 680.8 / (316.1 * g0) * 0.843 / 1.843;
+    let ox = 200.0 * mean_ox + mass("lvaOx");
+    assert!((ox / 83.727 - 1.0).abs() < 5e-3, "ox {ox} kg");
+    // The four C thrusters fire the 27 s trim at 22 N / (g0 230 s).
+    let c = 22.0 / (230.0 * g0);
+    for b in ["C1", "C2", "C3", "C4"] {
+        assert!((mass(b) / (27.0 * c) - 1.0).abs() < 0.01, "{b}");
+    }
+    // End loads against the post-MOI loads of Wi13 Table 1: oxidizer 7.86
+    // kg against 7.7 kg (2.0 % high, bound 2.5 %); fuel 48.7 kg against
+    // 47.0 kg (3.6 % high, bound 4 %), high by the settle, refill and tweak
+    // draws the model leaves out.
+    let ifc = res.interfaces.as_ref().unwrap();
+    let last = t.len() - 1;
+    let ot = ifc["OT"].volume_to[last] * 1433.0;
+    let fuel = (ifc["FT1"].volume_to[last] + ifc["FT2"].volume_to[last]) * 1003.7;
+    assert!((ot / 7.7 - 1.0).abs() < 0.025, "OT {ot} kg");
+    assert!(fuel > 47.0 && fuel / 47.0 - 1.0 < 0.04, "fuel {fuel} kg");
+    assert!(ifc.values().all(|i| i.bottomed_out.iter().all(|b| !b)));
+}
+
 #[test]
 fn no_shipped_example_or_variant_sets_a_tolerance_below_real_fluid_rounding() {
     use openflume_core::validate::solver_settings::solver_settings_warnings;
@@ -906,7 +972,7 @@ fn no_shipped_example_or_variant_sets_a_tolerance_below_real_fluid_rounding() {
         .iter()
         .map(|e| e["slug"].as_str().unwrap())
         .collect();
-    assert_eq!(slugs.len(), 27);
+    assert_eq!(slugs.len(), 28);
     for slug in slugs {
         let base = example(slug);
         assert!(solver_settings_warnings(&base).is_empty(), "{slug}");

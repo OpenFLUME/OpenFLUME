@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 27 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 28 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with twenty-seven example models, in the toolbar's **Examples**
+OpenFLUME ships with twenty-eight example models, in the toolbar's **Examples**
 menu under the six groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -55,7 +55,7 @@ regulated blowdown.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=cubesat-cold-gas-thruster)
 
-### Student N2O self-pressurizing feed
+### N2O self-pressurizing feed
 
 _Transient · real-fluid N₂O · two-phase injector_
 
@@ -66,7 +66,7 @@ Dyer two-phase injector into a chamber at 20 bar. The injector flow falls from
 Shows: the `injector` component, a lumped two-phase run tank, and mass
 flow against tank pressure.
 
-[Open in browser](https://openflume.github.io/OpenFLUME/#example=student-n2o-self-pressurizing-feed)
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-self-pressurizing-feed)
 
 ### Electric pump feed (speed ramp)
 
@@ -172,6 +172,29 @@ Shows: a transient reacting junction, pressure schedules on
 boundary nodes, and node volumes on a discretized nozzle.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=lox-rp-1-thruster-transient-startup)
+
+### MESSENGER dual-mode propulsion (Mercury orbit insertion)
+
+_Transient · real-fluid helium · hydrazine and N₂O₄ · regulators · diaphragm interfaces_
+
+A model based on the MESSENGER spacecraft's propulsion system (Wiley, Dommer
+and Mosher, AIAA 2003-5078; schematic in Sutton and Biblarz, _Rocket
+Propulsion Elements_, 9th ed., Fig. 6-7). A 67 L helium tank feeds a fuel and
+an oxidizer regulator. Two hydrazine tanks and one N₂O₄ tank feed the 680 N
+LVA bipropellant engine, and the fuel manifold also feeds the sixteen
+monopropellant thrusters. The run is the Mercury orbit insertion burn from
+200 s after ignition to the end of the trim. FT1 and FT2 swap every 20 s, so
+their pressures swing between 272.6 and 279.0 psi, against 274 to 278 psi in
+flight. The helium cools as it expands, and the regulators lose authority at
+1041 psia, 456 s into the run. Unpublished flow areas are sized to reproduce
+published operating points (user manual §7.28 lists each one). It is not a
+flight reproduction.
+
+Shows: `regulator` branches on a real-fluid pressurant, `diaphragm`
+interfaces between helium and two liquids, scheduled latch valves, and
+pressurant budgeting.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=messenger-dual-mode-propulsion-mercury-orbit-insertion)
 
 ## Thermal control
 

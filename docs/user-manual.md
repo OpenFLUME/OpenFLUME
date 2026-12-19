@@ -329,7 +329,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save and load, local autosave, 27 shipped examples                                                           |
+| Persistence             | `.fn` text save and load, local autosave, 28 shipped examples                                                           |
 
 ### 1.6 Program structure
 
@@ -3364,7 +3364,7 @@ buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
 any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
-or whose element references dangle. **Examples** lists the twenty-seven shipped
+or whose element references dangle. **Examples** lists the twenty-eight shipped
 models in six groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
@@ -4213,7 +4213,7 @@ as the run's error with the solver's message.
 
 ## 7. Example problems
 
-Twenty-seven models ship with the program, under **Examples** in the toolbar.
+Twenty-eight models ship with the program, under **Examples** in the toolbar.
 _Verify-by-inspection_ holds a case whose answer you can check by hand.
 _Propulsion_, _Thermal control_, _Cryogenics_ and _Fluid systems_ group the
 engineering models by domain. _Benchmarks_ reproduce published results.
@@ -4647,7 +4647,7 @@ thrust falls with the plenum pressure at a fixed vacuum thrust coefficient
 (`crates/core/tests/examples.rs`). The tank gas cools from 300 K to 116 K in
 the adiabatic blowdown, so the specific impulse falls from 74 s to 48 s.
 
-### 7.19 Student N₂O self-pressurizing feed
+### 7.19 N₂O self-pressurizing feed
 
 _Propulsion · transient · real-fluid N₂O · injector_
 
@@ -4849,7 +4849,130 @@ than T-MATS's convention would. The compressor and turbine powers agree to
 $10^{-8}$, the turbine flow is the compressor flow plus the fuel to $10^{-9}$
 kg/s, and every node's energy closes to $10^{-9}$.
 
-### 7.28 Additional configurations
+### 7.28 MESSENGER dual-mode propulsion (Mercury orbit insertion)
+
+_Propulsion · transient · real-fluid helium · hydrazine and N₂O₄ · regulators · diaphragm interfaces_
+
+**Problem.** A model based on the dual-mode propulsion system of NASA's
+MESSENGER spacecraft [52], whose schematic is Fig. 6-7 of Sutton and Biblarz
+[58]. It is not a flight reproduction. A 67 L helium tank feeds a fuel-side
+and an oxidizer-side regulator. The fuel side pressurizes two hydrazine tanks,
+FT1 and FT2, through check valves. The oxidizer side pressurizes one N₂O₄
+tank, OT, through two parallel check valves. FT1 and FT2 feed a common fuel
+manifold, which feeds the fuel valve of the LVA (Leros-1b) bipropellant engine
+and sixteen monopropellant thrusters: four 22 N MR-106E (C1–C4) and twelve
+4.4 N MR-111C. OT feeds the LVA oxidizer valve. The run is the Mercury orbit
+insertion burn of 18 March 2011 [54], from 200 s after LVA ignition, when every
+tank is in regulation, through LVA cutoff at 834 s after ignition and the
+27 s trim on the C thrusters. FT1 fed the LVA for the first 2 s, and the main
+fuel tanks then swapped every 20 s [54, p. 18]. Find the tank pressures, the
+mixture ratio and the pressurant margin.
+
+**Model.** Thirty fluid nodes, twenty-eight branches and three `diaphragm`
+interfaces, run at a fixed 0.2 s step for 661 s. Hydrazine is the default
+`incompressible` fluid and N₂O₄ a second one; helium is the HEOS real fluid.
+Each tank is a helium ullage node and a liquid node joined by a massless
+diaphragm with the tank cross-section as its area. Each regulator is a
+`regulator` branch from the helium tank to a 0.1 L regulated line. The latch
+valves FT1LV and FT2LV are `valve` branches whose position schedules make the
+20 s swaps over one step. The LVA valves close at 634 s into the run, and the
+C thrusters open for the 27 s trim.
+
+| Quantity | Value | Source |
+| --- | --- | --- |
+| Helium tank volume; propellant tank volume | 67 L; 200 L | [52] Table 3 |
+| Helium minimum operating pressure | 1000 psia | [52] Table 3 |
+| Tank inside diameter | 22.14 in | [57] Table 1 |
+| Launch loads: helium; FT1, FT2; OT | 2.295 kg; 178.0 kg each; 231.61 kg | [53] p. 3, Table 5 |
+| Launch pre-pressurization: main fuel tanks; OT | 220 psia; 150 psia | [53] p. 3 |
+| Pre-MOI loads: FT1; FT2; OT | 74.7 kg; 74.1 kg; 91.4 kg | [55] Table 1 |
+| Post-MOI loads: FT1; FT2; OT | 23.6 kg; 23.4 kg; 7.7 kg | [55] Table 1 |
+| MOI propellant used: hydrazine; oxidizer | 101.891 kg; 83.727 kg | [54] p. 18 |
+| MOI LVA burn: duration; mean thrust; Isp; mixture ratio | 834 s; 680.8 N; 316.1 s; 0.843 | [56] p. 16 |
+| LVA valve inlet pressure | 250 psia | [52] p. 10 |
+| LVA chamber pressure | 125 psia | [58] Table 6-5 |
+| MR-106E thrust; Isp | 22 N; 230 s | [52] p. 10 |
+| MR-111C thrust; Isp | 4.4 N; 220 s | [52] p. 10 |
+| Hydrazine at 298.15 K: ρ; μ; $c_p$ | 1003.7 kg/m³; 0.913 mPa·s; 3078 J/(kg·K) | [59] p. 2.3-1 |
+| N₂O₄ at 298.15 K: ρ; μ; $c_p$ | 1433 kg/m³; 0.396 mPa·s; 1582 J/(kg·K) | [60] §2.3.1 |
+| In-burn pressures, 300–800 s: PFREG; POREG; PFT; POT; PFF | 283.8; 282.9; 275.8; 275.45; 264.4 psi | read from [54] Fig. 10 |
+
+The regulator set points are the PFREG and POREG readings. PFREG agrees with
+the text of [54], which puts the regulated fuel pressure 1 psi below 284.7 psi
+at MOI, inside the 282 ± 5 psi specification.
+
+**Derived values.** The LVA flows follow from the MOI thrust, specific impulse
+and mixture ratio: $\dot m = F/(g_0 I_{sp})$ = 0.2196 kg/s, 0.1192 kg/s fuel
+and 0.1005 kg/s oxidizer. No flow area, valve coefficient or orifice size is
+published. Each $C_dA$ below (with $C_d$ = 1) is sized by
+$C_dA = \dot m/\sqrt{2\rho\,\Delta P}$ to reproduce one published pressure
+drop at the flow it carries:
+
+| Element | $C_dA$ (m²) | Reproduces |
+| --- | --- | --- |
+| FT1F + FT1LV, FT2F + FT2LV (tank filter and latch valve) | 9.487e-6 | PFT − PFF at the fuel flow |
+| LVAF (LVA fuel latch valve) | 8.441e-6 | PFF − 250 psia at the fuel flow |
+| LVA fuel valve and injector | 2.865e-6 | 250 − 125 psia at the fuel flow |
+| OTF + OTLV + MR orifice | 4.480e-6 | POT − 250 psia at the oxidizer flow |
+| LVA oxidizer valve and injector | 2.021e-6 | 250 − 125 psia at the oxidizer flow |
+| FCKV + FT1CKV, FCKV + FT2CKV (fuel check valves) | 3.074e-7 | PFREG − PFT at half the fuel-side helium flow |
+| OCKV1, OCKV2 (oxidizer check valves, with OPIF and OPILV) | 1.881e-7 | POREG − POT at half the oxidizer-side helium flow |
+| FREG, OREG (`maxCdA`, with the high-pressure filter and latch valve) | 3.501e-8, 2.063e-8 | the burn helium flow at 1000 psia |
+
+The helium flows replace the propellant volume drawn, at the helium density
+of the tank (3.6e-4 kg/s fuel side, 2.1e-4 kg/s oxidizer side). One fuel tank
+draws at a time and both refill, so each fuel check valve carries half the
+fuel-side helium on average. The two oxidizer check valves are one part
+number in parallel, so each carries half the oxidizer-side helium. A C
+thruster flows $F/(g_0 I_{sp})$ = 9.754 g/s.
+
+The initial state is derived. The tank loads at 200 s take the mean LVA flows
+from ignition: each fuel tank has fed the LVA for 100 s, the oxidizer tank for
+200 s. The ullages are the tank volume less the liquid volume. The helium
+bottle holds the launch helium less the helium that went into the ullages,
+2.295 kg + 0.174 kg − 1.295 kg = 1.174 kg, with every gas at 298.15 K, which
+puts it at 1659 psia. [54, p. 6] gives 250 psia for the main fuel tanks'
+pre-pressurization against the 220 psia of [53]; 250 psia raises the bottle
+by 22 psia. The diaphragm stops sit at the post-OCM-8 loads of [55]
+Table 1 (FT1 0.6 kg, FT2 5.2 kg, OT 1.9 kg); the run does not reach them.
+
+**Model limits.**
+
+- The main tanks hold propellant with surface tension and baffles. A massless
+  diaphragm stands in for the gas–liquid surface, which keeps helium and
+  liquid in separate nodes.
+- The check valves are `orifice` branches. The flow through them is forward
+  throughout, and the `checkValve` closure's reverse-blocking switch (width
+  1e-3 kg/s, section 4.3.7) is wider than the helium flows. The `regulator`
+  closure has no lockup: its outlet cannot sit above the set point. That is
+  why the run starts at 200 s and not from the pre-burn pressures of [54]
+  Table 10, where FT1 is at 296.8 psi above its regulator.
+- The thrusters are `flowSource` branches at their rated flows, and the LVA
+  chambers are fixed 125 psia boundaries. The twelve MR-111C thrusters do not
+  fire. The C thrusters' pulsing for thrust vector control during the burn
+  is not published and is left out.
+- The auxiliary fuel tank, the settle, refill and tweak segments and the
+  cross-strap pyro valves, which stayed closed, are left out.
+- The gas nodes exchange no heat with their walls.
+- The 0.1 L regulated-line volumes are not published. Between 0.01 L and 1 L
+  no reported pressure moves by more than 0.05 psi.
+
+**Check.** While the regulators hold (20–440 s), both regulated lines sit on
+their set points within 1 Pa, the fuel tanks swing between 272.6 and 279.0 psi
+with each swap and OT holds 274.4–275.4 psi. The flight trace of [54] Fig. 10
+swings between 274 and 278 psi. The LVA mixture ratio stays within
+0.834–0.852, inside the 0.8–0.9 qualification box [55]. The bottle cools as it
+expands, from 298 K to 248 K, and at 456 s it reaches 1041 psia, where both
+regulators lose authority. The tank pressures then sag to 270 psi at LVA
+cutoff. In flight the regulated pressures held to the end of the burn [54]
+Fig. 10, so the real bottle took heat from its wall. The oxidizer used over
+the whole burn, 200 s at the mean flow plus the run, is 0.21 % below the
+83.727 kg of [54]. The end loads are FT1 25.2 kg, FT2 23.5 kg and OT 7.9 kg,
+against 23.6, 23.4 and 7.7 kg after MOI [55]; the fuel is 3.6 % high by the
+settle, refill and tweak draws the model leaves out
+(`crates/core/tests/examples.rs`).
+
+### 7.29 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
@@ -5365,6 +5488,31 @@ the active one first. Runs are filed under the variant that produced them.
 50. Chase, M. W., Jr., _NIST-JANAF Thermochemical Tables_, 4th ed., Journal
     of Physical and Chemical Reference Data Monograph 9, 1998.
 51. White, F. M., _Viscous Fluid Flow_, 3rd ed., McGraw-Hill, 2006.
+52. Wiley, S., Dommer, K., and Mosher, L., "Design and Development of the
+    MESSENGER Propulsion System," AIAA 2003-5078, 2003.
+    doi:10.2514/6.2003-5078.
+53. Wiley, S., Dommer, K., Engelbrecht, C., and Vaughan, R., "MESSENGER
+    Propulsion System Flight Performance," AIAA 2006-4689, 2006.
+    doi:10.2514/6.2006-4689.
+54. Wilson, M. N., Engelbrecht, C. S., and Trela, M. D., "Flight Performance
+    of the MESSENGER Propulsion System from Launch to Orbit Insertion,"
+    AIAA 2012-4333, 2012. doi:10.2514/6.2012-4333.
+55. Wilson, M. N., Engelbrecht, C. S., and Jaekle, D. E., Jr., "MESSENGER
+    Propulsion System: Strategies for Orbit-Phase Propellant Extraction at
+    Low Fill Fractions," AIAA 2013-3757, 2013. doi:10.2514/6.2013-3757.
+56. McAdams, J. V., Moessner, D. P., Williams, K. E., Taylor, A. H.,
+    Page, B. R., and O'Shaughnessy, D. J., "MESSENGER – Six Primary
+    Maneuvers, Six Planetary Flybys, and 6.6 Years to Mercury Orbit,"
+    AAS 11-546, 2011.
+57. Tam, W., Wiley, S., Dommer, K., Mosher, L., and Persons, D., "Design and
+    Manufacture of the MESSENGER Propellant Tank Assembly," AIAA 2002-4139,
+    2002. doi:10.2514/6.2002-4139.
+58. Sutton, G. P., and Biblarz, O., _Rocket Propulsion Elements_, 9th ed.,
+    Wiley, 2017.
+59. Marsh, W. R., and Knox, B. P., _USAF Propellant Handbooks: Hydrazine
+    Fuels_, Vol. I, AFRPL-TR-69-149, Bell Aerospace, 1970.
+60. Wright, A. C., _USAF Propellant Handbooks: Nitric Acid/Nitrogen
+    Tetroxide Oxidizers_, Vol. II, AFRPL-TR-76-76, Martin Marietta, 1977.
 
 ## Companion documentation
 
