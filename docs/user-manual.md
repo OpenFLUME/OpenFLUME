@@ -548,7 +548,7 @@ flow, 848.5 g/s, against the hand-calculated 0.849 kg/s._
 
 Then run a transient:
 
-1. Choose **Tank blowdown** under _Applications_: a 0.1 m³ air tank at 500 kPa
+1. Choose **Tank blowdown** under _Fluid systems_: a 0.1 m³ air tank at 500 kPa
    and 300 K venting through an orifice to atmosphere over 5 s.
 2. Click **Run**. The status bar reports **Converged** with the accepted step
    count. You stay on the **Model** tab. The network is colored by pressure, and
@@ -3358,7 +3358,7 @@ any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
 or whose element references dangle. **Examples** lists the twenty-seven shipped
-models in four groups. On the right, **Run** starts a solve. While it runs, the
+models in six groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
 transient. Further right, icons open the command palette (`Cmd`/`Ctrl`+`K`:
@@ -4180,10 +4180,10 @@ as the run's error with the solver's message.
 
 ## 7. Example problems
 
-Twenty-three models ship with the program, under **Examples** in the toolbar. They are
-grouped by intent: _Verify-by-inspection_ cases whose answers you can check by
-hand, _Applications_ showing engineering use, _Benchmarks_ reproducing published
-results, and _Extensibility_ cases using logic, registers and controllers.
+Twenty-seven models ship with the program, under **Examples** in the toolbar.
+_Verify-by-inspection_ holds a case whose answer you can check by hand.
+_Propulsion_, _Thermal control_, _Cryogenics_ and _Fluid systems_ group the
+engineering models by domain. _Benchmarks_ reproduce published results.
 
 Loading an example replaces the open network, so save your work first. Every
 example is a plain `NetworkConfig`, and the quickest way to start a model of
@@ -4206,7 +4206,7 @@ any change to an installation.
 
 ### 7.2 Three-pipe junction
 
-_Applications · steady · incompressible water_
+_Fluid systems · steady · incompressible water_
 
 **Problem.** The classic split-flow problem: an inlet at 300 kPa feeds a
 junction that discharges through two pipes to two lower-pressure outlets.
@@ -4222,7 +4222,7 @@ program: change a diameter and watch the split move.
 
 ### 7.3 Tank blowdown
 
-_Applications · transient · ideal-gas air_
+_Fluid systems · transient · ideal-gas air_
 
 **Problem.** A 0.1 m³ tank of air, initially at 500 kPa and 300 K, vents to
 atmosphere through an orifice over 5 s.
@@ -4248,7 +4248,7 @@ model would draw the temperature as a horizontal line._
 
 ### 7.4 Water distribution network
 
-_Applications · steady · incompressible water_
+_Fluid systems · steady · incompressible water_
 
 **Problem.** A pumped distribution tree serves three demand legs at different
 elevations.
@@ -4263,7 +4263,7 @@ example to see the `elevationChange` sign convention at work.
 
 ### 7.5 Heated pipe with radiating wall
 
-_Applications · steady · incompressible water, conjugate_
+_Thermal control · steady · incompressible water, conjugate_
 
 **Problem.** Water flows through a pipe whose wall is resolved as solid thermal
 mass. Each of two wall segments carries a 5 kW heat source, convects to the
@@ -4284,7 +4284,7 @@ conjugate model from.
 
 ### 7.6 Spacecraft radiator panel (ammonia loop heat pipe)
 
-_Applications · steady · real-fluid ammonia, conjugate_
+_Thermal control · steady · real-fluid ammonia, conjugate_
 
 **Problem.** An ammonia loop heat pipe rejects 350 W of avionics heat through a
 four-pass flat radiator panel to deep space.
@@ -4310,7 +4310,7 @@ sixty conductors while you work on the flow path.
 
 ### 7.7 LOX/RP-1 thruster (combustor)
 
-_Applications · steady · mixed EOS, reacting junction, compressible duct, conjugate_
+_Propulsion · steady · mixed EOS, reacting junction, compressible duct, conjugate_
 
 **Problem.** A small regeneratively cooled LOX/RP-1 thruster. Oxidizer and fuel
 feeds meet at a chamber, burn and expand through a choked converging–diverging
@@ -4352,7 +4352,7 @@ the same reacting junction as a transient.
 
 ### 7.8 LOX/RP-1 thruster (transient startup)
 
-_Applications · transient · mixed EOS, reacting junction, compressible duct_
+_Propulsion · transient · mixed EOS, reacting junction, compressible duct_
 
 **Problem.** The thruster of section 7.7, started up. LOX and RP-1 feed pressure
 ramps from 100 psi to 1000 psi over the first second and holds for one more
@@ -4459,7 +4459,7 @@ the front.
 
 ### 7.12 Extension: cryo tank vent control
 
-_Extensibility · transient · real-fluid nitrogen_
+_Cryogenics · transient · real-fluid nitrogen_
 
 **Problem.** A pressurized liquid-nitrogen ullage at about 3.2 bar takes a 400 W
 parasitic heat leak. A vent valve must hold pressure inside a band.
@@ -4475,7 +4475,7 @@ control without component code.
 
 ### 7.13 LH₂ tank no-vent fill
 
-_Extensibility · transient · real-fluid parahydrogen, conjugate_
+_Cryogenics · transient · real-fluid parahydrogen, conjugate_
 
 **Problem.** SINDA/FLUINT Sample Problem F, model `TVS`: a half-full, saturated
 42-inch liquid-hydrogen tank is filled from a colder 60 psia source while a
@@ -4507,7 +4507,7 @@ example as a template.
 
 ### 7.14 Capillary circuit (stop + trigger valve)
 
-_Applications · transient · incompressible water, capillary channels_
+_Fluid systems · transient · incompressible water, capillary channels_
 
 **Problem.** A capillary-driven circuit with no pump. A sample wicks from a
 loaded inlet into a short channel A and a longer delay channel B, which rejoin at
@@ -4533,7 +4533,7 @@ artifact.
 
 ### 7.15 Glycol coolant loop
 
-_Applications · steady · `incompCoolant` (INCOMP::MPG[0.4])_
+_Fluid systems · steady · `incompCoolant` (INCOMP::MPG[0.4])_
 
 **Problem.** A pumped single-phase loop of 40 % (mass) propylene glycol–water,
 which freezes at 252.6 K, cools a 5 kW cold plate and rejects the heat through
@@ -4557,7 +4557,7 @@ the tank-to-suction hydrostatic head ρ̄·g·0.5 m to 1e-7.
 
 ### 7.16 Coolant distribution unit (plate heat exchanger)
 
-_Applications · steady · `incompCoolant` (INCOMP::MPG[0.3]) and water_
+_Fluid systems · steady · `incompCoolant` (INCOMP::MPG[0.3]) and water_
 
 **Problem.** A coolant distribution unit for a lab rack or a data-center row.
 A pump circulates 30 % propylene glycol–water through the rack cold plates,
@@ -4581,7 +4581,7 @@ illustrative.
 
 ### 7.17 LN₂-cooled gas precooler
 
-_Applications · steady · `realFluid` nitrogen_
+_Cryogenics · steady · `realFluid` nitrogen_
 
 **Problem.** Warm nitrogen gas at 1 MPa and 0.05 kg/s is cooled for a
 cryogenic test article by liquid nitrogen at 250 kPa and 0.032 kg/s, which
@@ -4599,7 +4599,7 @@ which the single counterflow pass delivers.
 
 ### 7.18 CubeSat cold-gas thruster
 
-_Applications · transient · ideal-gas nitrogen · nozzle_
+_Propulsion · transient · ideal-gas nitrogen · nozzle_
 
 **Problem.** A 0.5 L nitrogen tank at 20 bar and 300 K feeds a cold-gas
 thruster through a 5 bar regulator and an open valve. The `nozzle` has a
@@ -4616,7 +4616,7 @@ the adiabatic blowdown, so the specific impulse falls from 74 s to 48 s.
 
 ### 7.19 Student N₂O self-pressurizing feed
 
-_Applications · transient · real-fluid N₂O · injector_
+_Propulsion · transient · real-fluid N₂O · injector_
 
 **Problem.** A 5 L run tank of saturated nitrous oxide at 48 bar (2 % vapor
 by mass) drains through a 1 m, 10.9 mm feed line and a Dyer `injector`
@@ -4632,7 +4632,7 @@ well-mixed tank state rather than saturated liquid drawn from the bottom.
 
 ### 7.20 Electric pump feed (speed ramp)
 
-_Applications · transient · incompressible water · pump speed_
+_Propulsion · transient · incompressible water · pump speed_
 
 **Problem.** An electric pump feeds water from a 3 bar tank through a 2 m,
 12 mm line into an injector orifice, as in a cold-flow test. The pump curve is
@@ -4648,7 +4648,7 @@ ramp, and after it the flow equals a steady solve at the rated speed to 1e-6
 
 ### 7.21 Heat-pipe cold plate
 
-_Applications · steady · conjugate heat transfer_
+_Thermal control · steady · conjugate heat transfer_
 
 **Problem.** A 60 W processor sits on a copper cold plate. Two horizontal
 6 mm water heat pipes with sintered copper wicks carry the heat 0.12 m to a
@@ -4666,7 +4666,7 @@ evaporator up, or 80 W on the die, puts the pipes on the capillary limit
 
 ### 7.22 Thermoelectric detector cooler
 
-_Applications · transient · conjugate heat transfer_
+_Thermal control · transient · conjugate heat transfer_
 
 **Problem.** A detector stage with a 2 W load sits on a 40 mm Peltier module
 that rejects heat into a water-cooled base.
@@ -4682,7 +4682,7 @@ heat rejected equals the heat pumped plus the electrical power.
 
 ### 7.23 Phase-change battery buffer
 
-_Applications · transient · logic and controllers_
+_Thermal control · transient · logic and controllers_
 
 **Problem.** Two identical 4 kg battery packs carry the same pulsed load:
 300 W for 2 minutes in every 10, 40 W between pulses. Pack A carries 0.3 kg of
@@ -4700,7 +4700,7 @@ pulses, with the melt fraction cycling from 0.61 to 0.87.
 
 ### 7.24 Water hammer accumulator
 
-_Applications · transient · wall compliance · diaphragm interface · variants_
+_Fluid systems · transient · wall compliance · diaphragm interface · variants_
 
 **Problem.** A 50 m DN25 steel line (25 mm bore, 3.4 mm wall) carries water at
 1.0 m/s from a 20 bar supply to a valve that closes in 20 ms at $t$ = 0.1 s. A
@@ -4721,7 +4721,7 @@ of Joukowsky and the accumulator below half of it.
 
 ### 7.25 Piston tank blowdown
 
-_Applications · transient · piston interface_
+_Propulsion · transient · piston interface_
 
 **Problem.** A cold-flow piston tank: 1 L of nitrogen at 30 bar behind a free
 piston (80 mm bore, 0.3 kg, 20 N seal friction) pushes 2 L of water through a
@@ -4740,7 +4740,7 @@ pressure load.
 
 ### 7.26 Cold-gas turbopump startup
 
-_Applications · transient · shaft · turbine · pump_
+_Propulsion · transient · shaft · turbine · pump_
 
 **Problem.** A cold-flow turbopump test stand: regulated nitrogen at 20 bar
 and 300 K drives an impulse turbine on one shaft with a water pump, which
@@ -4765,7 +4765,7 @@ turbine = pump + friction to $10^{-6}$.
 
 ### 7.27 Single-spool gas turbine (NASA T-MATS maps)
 
-_Applications · steady · `thermallyPerfectGas` · `fuelAir` burner · shaft · compressor and turbine maps · nozzle_
+_Propulsion · steady · `thermallyPerfectGas` · `fuelAir` burner · shaft · compressor and turbine maps · nozzle_
 
 **Problem.** A single-spool turbojet at sea-level static conditions: the
 NASA T-MATS `GasTurbine_SS` example (Chapman et al. 2014), whose steady point

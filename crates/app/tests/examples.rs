@@ -17,9 +17,11 @@ fn the_index_lists_twenty_seven_embedded_examples_in_four_groups() {
         groups,
         [
             ("Verify-by-inspection".to_string(), 1),
-            ("Applications".to_string(), 21),
-            ("Benchmarks".to_string(), 3),
-            ("Extensibility".to_string(), 2)
+            ("Propulsion".to_string(), 8),
+            ("Thermal control".to_string(), 5),
+            ("Cryogenics".to_string(), 3),
+            ("Fluid systems".to_string(), 7),
+            ("Benchmarks".to_string(), 3)
         ]
     );
 }
