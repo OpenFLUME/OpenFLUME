@@ -211,7 +211,21 @@ impl Store {
             None,
         );
         self.set_selection(Selection::Branch(id.clone()));
+        self.await_hx_partner(id.as_str());
         Ok(id)
+    }
+
+    /// A new exchanger without its other stream waits for a click on it.
+    fn await_hx_partner(&mut self, id: &str) {
+        let unpaired = self.config.branches.iter().any(|b| {
+            b.id == id
+                && matches!(&b.component,
+                    openflume_core::schema::BranchComponent::HeatExchanger { other_branch, .. }
+                        if other_branch.as_str().is_empty())
+        });
+        if unpaired {
+            self.set_hx_pick(Some(id.to_string()));
+        }
     }
 
     /// Create a thermal conductor of `kind` and select it.
@@ -335,6 +349,47 @@ impl Store {
         ids.into_iter()
             .filter(|b| member_error(&self.config, b.as_str()).is_none())
             .collect()
+    }
+
+    /// Make `other` the other stream of exchanger `hx`: one undo step.
+    pub fn set_hx_partner(&mut self, hx: &str, other: &str) -> Result<(), String> {
+        let is_hx = self.config.branches.iter().any(|b| {
+            b.id == hx
+                && matches!(
+                    b.component,
+                    openflume_core::schema::BranchComponent::HeatExchanger { .. }
+                )
+        });
+        if !is_hx {
+            return Err(format!("Branch {hx} is not a heat exchanger"));
+        }
+        if let Some(err) = crate::state::hx_ui::partner_error(&self.config, hx, other) {
+            return Err(err);
+        }
+        self.edit(|c| {
+            if let Some(b) = c.branches.iter_mut().find(|b| b.id == hx)
+                && let openflume_core::schema::BranchComponent::HeatExchanger {
+                    other_branch, ..
+                } = &mut b.component
+            {
+                *other_branch = other.into();
+            }
+        });
+        Ok(())
+    }
+
+    /// A click on `branch` while an exchanger waits for its other stream:
+    /// pair them, stop waiting and select the exchanger.  An unsuitable
+    /// branch returns the reason and keeps waiting.
+    pub fn hx_pick_click(&mut self, branch: &str) -> Result<(), String> {
+        let Some(hx) = self.view.hx_pick.clone() else {
+            return Err("No heat exchanger is waiting for its other stream".into());
+        };
+        self.set_hx_partner(&hx, branch)?;
+        self.view.hx_pick = None;
+        self.notice = format!("{branch} is the other stream of {hx}");
+        self.set_selection(Selection::Branch(hx.into()));
+        Ok(())
     }
 
     /// The armed shaft tool's click on `branch`: it joins the selected shaft,
@@ -624,6 +679,7 @@ impl Store {
                 b.component = next;
             }
         });
+        self.await_hx_partner(id);
         Ok(())
     }
 }

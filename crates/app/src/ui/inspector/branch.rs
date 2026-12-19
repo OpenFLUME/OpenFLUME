@@ -432,6 +432,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         _ => {}
     }
     super::shaft::branch_section(ui, store, ctx, id);
+    super::hx::partner_section(ui, store, ctx, id);
     let _ = ParamChange::Clear;
 }
 
@@ -448,30 +449,7 @@ fn heat_exchanger_extras(
     arrangement: HeatExchangerArrangement,
     segments: Option<u32>,
 ) {
-    let mut options: Vec<(String, String)> = vec![(String::new(), "Select a branch".into())];
-    options.extend(ctx.config.branches.iter().filter(|b| b.id != id).map(|b| {
-        let name = b
-            .label
-            .as_deref()
-            .filter(|l| !l.is_empty() && *l != b.id)
-            .map(|l| format!("{} — {l}", b.id))
-            .unwrap_or_else(|| b.id.to_string());
-        (b.id.to_string(), name)
-    }));
-    let refs: Vec<(String, &str)> = options
-        .iter()
-        .map(|(v, l)| (v.clone(), l.as_str()))
-        .collect();
-    if let Some(other) = select(
-        ui,
-        Id::unique((salt, "hx-other")),
-        "Other stream",
-        &other_branch.to_string(),
-        &refs,
-    ) && !other.is_empty()
-    {
-        set_json(store, id, "otherBranch", Some(json!(other)));
-    }
+    super::hx::other_stream(ui, store, ctx, id, salt, other_branch);
     let arrangements: Vec<(HeatExchangerArrangement, &str)> = HeatExchangerArrangement::ALL
         .iter()
         .map(|a| (*a, a.label()))

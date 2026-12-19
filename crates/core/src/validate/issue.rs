@@ -194,6 +194,8 @@ pub enum ComponentProblem {
     HxOtherBranchMissing { other: BranchId },
     #[error("otherBranch must name a different branch")]
     HxOtherBranchSelf,
+    #[error("otherBranch is empty; name the branch that carries the other stream")]
+    HxOtherBranchUnset,
     #[error("otherBranch {other} is itself a heat exchanger")]
     HxOtherBranchIsExchanger { other: BranchId },
     #[error("otherBranch {other} is already the other stream of heat exchanger {by}")]

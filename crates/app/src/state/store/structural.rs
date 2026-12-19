@@ -10,6 +10,7 @@ use openflume_core::schema::{Group, InterfaceId, NetworkConfig, NodeId};
 
 use super::Store;
 use crate::state::canvas_geometry::*;
+use crate::state::hx_ui::{prune_hx_partners, release_shared_partners};
 use crate::state::ids::create_id;
 use crate::state::repeat_selection::{
     RepeatCounts, analyze_repeat_selection, apply_duplicate_copy_labels, format_repeat_counts,
@@ -413,8 +414,12 @@ impl Store {
                     .filter(|l| !l.is_empty())
                     .unwrap_or(src.id.as_str())
             ));
-            self.edit(|c| c.branches.push(copy));
-            self.set_selection(Selection::Branch(new_id.into()));
+            let copies: HashSet<&str> = [new_id.as_str()].into();
+            self.edit(|c| {
+                c.branches.push(copy);
+                release_shared_partners(c, &copies);
+            });
+            self.set_selection(Selection::Branch(new_id.as_str().into()));
             self.notice = "Duplicated 1 branch".into();
             return Some(DuplicateCounts {
                 branches: 1,
@@ -523,6 +528,10 @@ impl Store {
             cfg.shafts.get_or_insert_with(Vec::new).push(copy);
             shaft_count += 1;
         }
+        // Core's repeat maps an exchanger's otherBranch to the copy of its
+        // pass; a pass left behind stays with the original.
+        let copies: HashSet<&str> = result.created.branches.iter().map(String::as_str).collect();
+        release_shared_partners(&mut cfg, &copies);
         self.commit_edited(cfg.clone(), true);
         let new_nodes: Vec<NodeId> = result
             .created
@@ -775,6 +784,7 @@ impl Store {
                 }
             }
             prune_shafts(c);
+            prune_hx_partners(c);
             if let Some(j) = c.junctions.as_mut() {
                 j.retain(|j| !nodes.iter().any(|v| *v == j.node));
                 if j.is_empty() {

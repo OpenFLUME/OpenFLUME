@@ -450,6 +450,12 @@ pub fn summarize_entity(
                         .unwrap_or_else(|| shaft.id.clone()),
                 });
             }
+            if let Some(hx) = crate::state::hx_ui::exchanger_of(config, id) {
+                rows.push(SummaryRow {
+                    label: "Exchanger pass of".into(),
+                    value: hx.to_string(),
+                });
+            }
             Some(EntitySummary {
                 title: branch.id.to_string(),
                 subtitle: component_label(branch.component.type_name()).into(),

@@ -280,6 +280,80 @@ pub fn draw_shaft(
 /// Radius of a shaft's badge (world px).
 pub const SHAFT_BADGE_RADIUS: f32 = 9.0;
 
+/// The heat-exchanger mark: a circle crossed by a zigzag coil (the branch
+/// symbol in small).  `r` is the circle radius (screen px).
+pub fn hx_mark(painter: &Painter, center: Pos2, r: f32, color: Color32, fill: Color32) {
+    painter.circle_filled(center, r, fill);
+    painter.circle_stroke(center, r, theme::stroke(1.3, color));
+    let pt = |x: f32, y: f32| center + vec2(x * r, y * r);
+    painter.add(Shape::line(
+        vec![
+            pt(-1.0, 0.0),
+            pt(-0.5, 0.0),
+            pt(-0.25, -0.55),
+            pt(0.0, 0.55),
+            pt(0.25, -0.55),
+            pt(0.5, 0.0),
+            pt(1.0, 0.0),
+        ],
+        theme::stroke(1.3, color),
+    ));
+}
+
+/// Where a heat exchanger's other pass carries its badge: above and right of
+/// the pass's symbol (world px from the symbol centre).
+pub const HX_BADGE_OFFSET: Vec2 = vec2(14.0, -14.0);
+/// Radius of that badge (world px).
+pub const HX_BADGE_RADIUS: f32 = 6.0;
+/// The two passes' symbols are this far (world px) from the link's ends.
+pub const HX_SYMBOL_CLEARANCE: f32 = 15.0;
+
+/// A heat exchanger's two passes: a dashed thermal link (the conductor
+/// style) between the exchanger's symbol `a` and the other pass's symbol `b`,
+/// and the exchanger badge on the other pass.  Selected or hovered (either
+/// pass), both symbols are ringed.
+pub fn draw_hx_link(
+    painter: &Painter,
+    a: Pos2,
+    b: Pos2,
+    zoom: f32,
+    selected: bool,
+    hovered: bool,
+    tint: Option<Color32>,
+) {
+    let color = if selected {
+        theme::SELECT
+    } else if hovered {
+        theme::LINE_FOCUS
+    } else {
+        tint.unwrap_or(theme::EDGE_CONDUCTOR)
+    };
+    let clear = HX_SYMBOL_CLEARANCE * zoom.max(0.5);
+    let d = b - a;
+    let len = d.length();
+    if len > 2.0 * clear {
+        let u = d / len;
+        painter.extend(Shape::dashed_line(
+            &[a + u * clear, b - u * clear],
+            theme::stroke(if selected { 2.4 } else { 1.8 }, color),
+            7.0,
+            4.0,
+        ));
+    }
+    if selected || hovered {
+        for p in [a, b] {
+            painter.circle_stroke(p, clear, theme::stroke(1.6, color));
+        }
+    }
+    hx_mark(
+        painter,
+        b + HX_BADGE_OFFSET * zoom,
+        (HX_BADGE_RADIUS * zoom).max(4.0),
+        color,
+        theme::BG_0,
+    );
+}
+
 pub fn draw_conductor(
     painter: &Painter,
     path: EdgePath,

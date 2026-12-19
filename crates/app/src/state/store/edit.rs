@@ -14,6 +14,7 @@ use openflume_core::schema::{
 use std::sync::Arc;
 
 use super::{SaveSnapshot, Store, resolve_active};
+use crate::state::hx_ui::prune_hx_partners;
 use crate::state::selection::{MultiItem, Selection};
 use crate::state::shaft_ui::prune_shafts;
 
@@ -329,6 +330,7 @@ impl Store {
                 }
             }
             prune_shafts(c);
+            prune_hx_partners(c);
         })
     }
 
@@ -399,6 +401,7 @@ impl Store {
         self.edit(|c| {
             c.branches.retain(|b| b.id != id);
             prune_shafts(c);
+            prune_hx_partners(c);
         })
     }
 

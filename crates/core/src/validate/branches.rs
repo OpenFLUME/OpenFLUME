@@ -695,7 +695,9 @@ pub fn validate_branches(
                     sink.problem(ComponentProblem::HxSpecies);
                 }
                 let mut outlets = vec![(id.clone(), branch.to.clone())];
-                if other_branch == id {
+                if other_branch.as_str().is_empty() {
+                    sink.problem(ComponentProblem::HxOtherBranchUnset);
+                } else if other_branch == id {
                     sink.problem(ComponentProblem::HxOtherBranchSelf);
                 } else if let Some(other) = branch_by_id.get(other_branch.as_str()) {
                     if other.component.kind() == ComponentKind::HeatExchanger {

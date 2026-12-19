@@ -2245,7 +2245,9 @@ with both partials by dual numbers.
 `ntu` and `capacityRatio` (inlet $c_p$), inlet and outlet temperatures of both
 streams, `approachTemperature` (the smallest hot-minus-cold difference: the
 terminal approach in lumped mode, the zone pinch in segmented mode) and
-`temperatureCross`. A solve where the cold outlet leaves hotter than the hot
+`temperatureCross`. The editor shows the pairing on the canvas (section 6.4)
+and plots **Exchanger duty**, **Effectiveness**, **NTU** and **Approach (K)**
+as channels of the exchanger branch. A solve where the cold outlet leaves hotter than the hot
 outlet warns: a single counterflow pass delivers that, a multipass or
 shell-and-tube exchanger with the same UA does not.
 
@@ -3541,7 +3543,10 @@ above it, right-click it and choose **Change type…**, double-click it, or use
 **V** or **O** for a pipe, valve or orifice), click a source node, then click a
 target node. The connection is created with the component's defaults, and the
 tool stays armed for the next one. A port drag from one fluid node to another
-while a tool is armed creates the same connection.
+while a tool is armed creates the same connection. A hint at the bottom of the canvas reads
+_click a source node, then click a target node to connect_, then _now click the
+target node_. Click the source again to release it. A port drag while a tool is
+armed creates that tool's component.
 
 **Interfaces.** Arm **Piston**, **Bellows** or **Diaphragm** under **Moving
 boundaries** and connect two fluid nodes, by click-then-click or by a port drag
@@ -3574,10 +3579,25 @@ banner.
 The canvas draws a shaft as a round badge with a dashed spoke to each member's
 symbol. The badge sits at the centre of its members, lifted above them when
 they are in a row. Click the badge or a spoke to select the shaft; selected
-or hovered, its members are ringed. A hint at the bottom of the canvas reads
-_click a source node, then click a target node to connect_, then _now click the
-target node_. Click the source again to release it. A port drag while a tool is
-armed creates that tool's component.
+or hovered, its members are ringed.
+
+**Heat exchangers.** A `heatExchanger` branch is one pass of a two-stream
+exchanger, and the branch its `otherBranch` names is the other pass (section
+4.3.20). The two passes need not share a node. The canvas draws a dashed
+thermal link between their symbols and marks the other pass with a small
+exchanger badge. Hovering or selecting either pass highlights both and the
+link. Click the link to select the exchanger. The hover card lists both
+passes and, after a steady run, the duty, effectiveness, NTU and approach
+temperature. The link shows the duty, and with **Color by** set to an
+exchanger quantity it takes the ramp color.
+
+A new exchanger, drawn from **Parts** or retyped from another branch, waits
+for its other stream: the hint reads _click the branch that carries the other
+stream_. Click that branch to pair them, or press Escape to pair later. The
+pairing is its own undo step. Deleting the other pass, or a node it ends on,
+clears the exchanger's **Other stream**, and validation asks for one until
+you pick it. A duplicated or pasted exchanger keeps its pairing when its
+other pass was copied too, and otherwise asks for its own.
 
 While a tool is armed, the ports on eligible nodes grow and take the selection
 color. Before a source is picked, eligible means "can start this kind of
@@ -3682,6 +3702,12 @@ _Auto (0.1 kg/s)_ and does not constrain the solution. The exception is a
 transient pipe with **Fluid inertia** on, which uses it as ṁ at t = 0 in its
 (L/A)·dṁ/dt term. There it is an initial condition: set it to the real starting
 flow, 0 for fluid at rest behind a closed valve.
+
+A heat exchanger's **Other stream** lists the branches that can carry its
+other stream. **Pick on canvas** waits for a click on one, and **Go to**
+selects the current one. The panel of that branch ends with a **Heat
+exchanger** section that names the exchanger (click it to select the
+exchanger). Both panels show the validation messages about the pairing.
 
 Pipes have a **Friction** selector, **Correlation (Swamee–Jain)** or **Constant
 f**. The constant form is a separate mode because absent and zero mean different

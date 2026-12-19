@@ -51,6 +51,9 @@ pub struct ViewState {
     /// The shaft tool is armed: a click on a pump, turbine or compressor puts
     /// it on the selected shaft, or on a new one when no shaft is selected.
     pub shaft_tool: bool,
+    /// The exchanger waiting for its other stream: a click on a branch makes
+    /// it the exchanger's `otherBranch`.
+    pub hx_pick: Option<String>,
     /// First click of click-click branch / conductor creation.
     pub pending_source_node_id: Option<String>,
     pub pending_conductor_source_id: Option<String>,
@@ -79,6 +82,7 @@ impl Default for ViewState {
             conductor_tool: None,
             interface_tool: None,
             shaft_tool: false,
+            hx_pick: None,
             pending_source_node_id: None,
             pending_conductor_source_id: None,
             open_group_tabs: Vec::new(),
@@ -102,6 +106,7 @@ impl ViewState {
         self.conductor_tool = None;
         self.interface_tool = None;
         self.shaft_tool = false;
+        self.hx_pick = None;
         self.pending_source_node_id = None;
         self.pending_conductor_source_id = None;
         self.canvas_focus_request = None;
@@ -174,6 +179,7 @@ impl Store {
         self.view.branch_tool = if stale { None } else { tool };
         self.view.interface_tool = None;
         self.view.shaft_tool = false;
+        self.view.hx_pick = None;
         self.view.pending_source_node_id = None;
     }
 
@@ -181,6 +187,7 @@ impl Store {
         self.view.conductor_tool = tool;
         self.view.interface_tool = None;
         self.view.shaft_tool = false;
+        self.view.hx_pick = None;
         self.view.pending_conductor_source_id = None;
     }
 
@@ -203,6 +210,18 @@ impl Store {
             self.set_interface_tool(None);
         }
         self.view.shaft_tool = armed;
+    }
+
+    /// Wait for a click on the branch carrying the other stream of exchanger
+    /// `hx` (`None` stops waiting).  Disarms the connection and shaft tools.
+    pub fn set_hx_pick(&mut self, hx: Option<String>) {
+        if hx.is_some() {
+            self.set_branch_tool(None);
+            self.set_conductor_tool(None);
+            self.set_interface_tool(None);
+            self.set_shaft_tool(false);
+        }
+        self.view.hx_pick = hx;
     }
 
     pub fn set_pending_source_node_id(&mut self, id: Option<String>) {

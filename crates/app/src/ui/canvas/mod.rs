@@ -204,6 +204,42 @@ impl CanvasState {
         self.edge_paths.iter()
     }
 
+    /// The heat-exchanger links drawn last frame: the exchanger and the two
+    /// symbol centres (screen).
+    pub fn drawn_hx_links(&self) -> Vec<(String, Pos2, Pos2)> {
+        self.edge_paths
+            .hx
+            .iter()
+            .map(|l| (l.id.clone(), l.a, l.b))
+            .collect()
+    }
+
+    /// The exchangers whose link (and both passes) were highlighted last
+    /// frame.
+    pub fn highlighted_hx_links(&self) -> Vec<String> {
+        self.edge_paths
+            .hx
+            .iter()
+            .filter(|l| l.highlighted)
+            .map(|l| l.id.clone())
+            .collect()
+    }
+
+    /// The result written on exchanger `id`'s link last frame.
+    pub fn hx_link_readout(&self, id: &str) -> Option<&str> {
+        self.edge_paths
+            .hx
+            .iter()
+            .find(|l| l.id == id)?
+            .readout
+            .as_deref()
+    }
+
+    /// Was exchanger `id`'s link colored by the result last frame?
+    pub fn hx_link_tinted(&self, id: &str) -> bool {
+        self.edge_paths.hx.iter().any(|l| l.id == id && l.tinted)
+    }
+
     /// How many edge bundles the router curved last frame.
     pub fn bowed_bundles(&self) -> usize {
         self.router.bowed
@@ -258,6 +294,17 @@ fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> O
                     EdgeKind::Conductor(_) => Hit::Conductor(e.id.clone()),
                     EdgeKind::Interface(_) => Hit::Interface(e.id.clone()),
                 });
+            }
+        }
+    }
+    if kind_filter_edges {
+        // A heat exchanger's link picks the exchanger.
+        let tol = 4.0 / zoom;
+        for l in scene.hx_links.iter().rev() {
+            if let Some((a, b)) = scene.hx_link_geometry(l)
+                && glyphs::near_segment(world, a, b, tol)
+            {
+                return Some(Hit::Branch(l.hx.clone()));
             }
         }
     }
@@ -625,6 +672,7 @@ pub fn show(
     // Fan overlapping edges out for this frame's view, before anything
     // hit-tests or draws them.
     st.router.route(&mut scene, view, rect.min);
+    scene.orient_hx_pass_labels();
     let scene = scene;
 
     let pointer = response
@@ -841,6 +889,17 @@ pub fn show(
                     group_tab,
                 );
             }
+        } else if store.view.hx_pick.is_some() {
+            // An exchanger waits for the branch of its other stream.
+            match hit {
+                Some(Hit::Branch(id)) => {
+                    if let Err(e) = store.hx_pick_click(&id) {
+                        st.connect_error = Some(e);
+                    }
+                }
+                None => store.set_hx_pick(None),
+                Some(_) => st.connect_error = Some(crate::state::hx_ui::PICK_A_BRANCH.to_string()),
+            }
         } else if store.view.shaft_tool {
             // The shaft tool takes machines; a shaft picks which one they join.
             match hit {
@@ -1021,6 +1080,55 @@ pub fn show(
             ports: &port_nodes,
         };
         draw_scene(&pc, &scene, &mut st.labels, &mut st.edge_paths);
+    }
+
+    // A heat exchanger's hover card: its passes and, after a run, its duty.
+    if st.drag.is_none()
+        && let Some(Hit::Branch(id)) = st.hover.as_ref()
+        && let Some(l) = scene.hx_link_of(id)
+    {
+        let result = (!store.result_stale())
+            .then(|| store.results().result.as_deref())
+            .flatten();
+        let rows =
+            crate::state::hx_ui::hx_card_rows(store.config(), result, &store.prefs.units, &l.hx);
+        let title = store
+            .config()
+            .branches
+            .iter()
+            .find(|b| b.id == l.hx)
+            .and_then(|b| b.label.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| l.hx.clone());
+        response.clone().on_hover_ui_at_pointer(|ui| {
+            ui.set_max_width(260.0);
+            ui.label(crate::ui::theme::text(
+                &crate::ui::tokens::font::HEADING_01,
+                format!("Heat exchanger · {title}"),
+                crate::ui::tokens::color::TEXT_PRIMARY,
+            ));
+            egui::Grid::new("hx-hover-card")
+                .num_columns(2)
+                .spacing(vec2(
+                    crate::ui::tokens::space::S03,
+                    crate::ui::tokens::space::S01,
+                ))
+                .show(ui, |ui| {
+                    for (k, v) in &rows {
+                        ui.label(crate::ui::theme::text(
+                            &crate::ui::tokens::font::LABEL,
+                            *k,
+                            crate::ui::tokens::color::TEXT_SECONDARY,
+                        ));
+                        ui.label(crate::ui::theme::text(
+                            &crate::ui::tokens::font::LABEL,
+                            v,
+                            crate::ui::tokens::color::TEXT_PRIMARY,
+                        ));
+                        ui.end_row();
+                    }
+                });
+        });
     }
 
     for id in &port_nodes {
@@ -1323,11 +1431,13 @@ fn keys(
             || store.view.conductor_tool.is_some()
             || store.view.interface_tool.is_some()
             || store.view.shaft_tool
+            || store.view.hx_pick.is_some()
         {
             store.set_branch_tool(None);
             store.set_conductor_tool(None);
             store.set_interface_tool(None);
             store.set_shaft_tool(false);
+            store.set_hx_pick(None);
         } else if st.connect_error.is_some() {
             st.connect_error = None;
         }

@@ -3,14 +3,14 @@
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 
 use super::glyphs::{
-    EdgePath, SHAFT_BADGE_RADIUS, draw_branch, draw_conductor, draw_interface, draw_node,
-    draw_shaft,
+    EdgePath, SHAFT_BADGE_RADIUS, draw_branch, draw_conductor, draw_hx_link, draw_interface,
+    draw_node, draw_shaft,
 };
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
 use crate::state::canvas_geometry::edge_glyph_scale;
 use crate::state::canvas_readouts::Readouts;
-use crate::state::channels::ChannelEntity;
+use crate::state::channels::{ChannelEntity, ChannelField};
 use crate::state::color_data::{ColorData, color_for_value};
 use crate::state::ground_grid::{GridLineKind, GridPiece, canvas_grid_spacing};
 use crate::state::selection::{EntityKind, Selection};
@@ -155,6 +155,23 @@ pub struct DrawnEdges {
     pts: Vec<Pos2>,
     /// Per edge, in scene order: its id and its range in `pts`.
     spans: Vec<(String, usize, usize)>,
+    /// The heat-exchanger links drawn last frame.
+    pub hx: Vec<DrawnHxLink>,
+}
+
+/// A heat-exchanger link as drawn (tests).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnHxLink {
+    /// The exchanger branch.
+    pub id: String,
+    /// The two symbol centres (screen).
+    pub a: Pos2,
+    pub b: Pos2,
+    /// Hovered or selected (either pass).
+    pub highlighted: bool,
+    /// Colored by the result.
+    pub tinted: bool,
+    pub readout: Option<String>,
 }
 
 impl DrawnEdges {
@@ -786,6 +803,67 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
                     );
                 }
             }
+        }
+    }
+
+    // Heat exchangers: a thermal link from the exchanger to its other pass.
+    drawn.hx.clear();
+    for l in &scene.hx_links {
+        let Some((a, b)) = scene.hx_link_geometry(l) else {
+            continue;
+        };
+        let (a, b) = (c.s(a), c.s(b));
+        let selected =
+            c.selected(EntityKind::Branch, &l.hx) || c.selected(EntityKind::Branch, &l.other);
+        let hovered = matches!(c.hover, Some(Hit::Branch(id)) if *id == l.hx || *id == l.other);
+        // Colored by duty when the diagram is colored by an exchanger quantity.
+        let tint = c
+            .colors
+            .filter(|cd| {
+                matches!(
+                    cd.field,
+                    Some(
+                        ChannelField::HxDuty
+                            | ChannelField::HxEffectiveness
+                            | ChannelField::HxNtu
+                            | ChannelField::HxApproach
+                    )
+                )
+            })
+            .and_then(|_| c.tint(ChannelEntity::Branch, &l.hx));
+        draw_hx_link(painter, a, b, zoom, selected, hovered, tint);
+        let readout = c.readouts.and_then(|r| r.exchanger(&l.hx));
+        drawn.hx.push(DrawnHxLink {
+            id: l.hx.clone(),
+            a,
+            b,
+            highlighted: selected || hovered,
+            tinted: tint.is_some(),
+            readout: readout.map(str::to_string),
+        });
+        if c.show_labels
+            && let Some(v) = readout
+        {
+            // Beside the link's middle (above a level link, right of a
+            // steep one): the passes' names sit on their far sides.
+            let mid = a + (b - a) * 0.5;
+            let level = (b - a).x.abs() >= (b - a).y.abs();
+            let (at, align) = if level {
+                (mid - vec2(0.0, 5.0), Align2::CENTER_BOTTOM)
+            } else {
+                (mid + vec2(6.0, 0.0), Align2::LEFT_CENTER)
+            };
+            painter.text(
+                at,
+                align,
+                v,
+                font::LABEL.font_id(),
+                if selected {
+                    theme::SELECT
+                } else {
+                    theme::TEXT_3
+                },
+            );
         }
     }
 

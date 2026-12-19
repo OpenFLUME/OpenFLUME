@@ -165,6 +165,8 @@ pub struct ColorData {
     pub signed: bool,
     /// The quantity's colour map.
     pub map: ColorMap,
+    /// The quantity painted.
+    pub field: ColorBy,
     pub data_mode: DataMode,
     pub domain_is_override: bool,
 }
@@ -438,6 +440,7 @@ fn finalize(
         has_data: !all.is_empty(),
         signed: info.as_ref().is_some_and(|i| i.signed),
         map: color_by.map_or(ColorMap::Magnitude, ColorMap::for_field),
+        field: color_by,
         data_mode: if all.is_empty() {
             DataMode::None
         } else {
@@ -688,6 +691,9 @@ pub struct Snapshot {
     pub interfaces: HashMap<InterfaceId, Option<f64>>,
     /// Shaft speed \[rpm\].
     pub shafts: HashMap<String, Option<f64>>,
+    /// Heat-exchanger duty \[W\], keyed by the exchanger branch (steady
+    /// results only).
+    pub heat_exchangers: HashMap<String, f64>,
 }
 
 pub fn resolve_snapshot(
@@ -755,6 +761,9 @@ pub fn resolve_snapshot(
             }
             for (id, sh) in r.shafts.iter().flatten() {
                 s.shafts.insert(id.clone(), Some(sh.speed));
+            }
+            for (id, hx) in r.heat_exchangers.iter().flatten() {
+                s.heat_exchangers.insert(id.to_string(), hx.duty);
             }
         }
         Some(SolveOutput::Transient(t)) if !t.times.is_empty() => {

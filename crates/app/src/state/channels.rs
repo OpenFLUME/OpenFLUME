@@ -161,6 +161,11 @@ pub enum ChannelField {
     LossTorque,
     NetTorque,
     ShaftPower,
+    // heat exchangers (on the exchanger branch)
+    HxDuty,
+    HxEffectiveness,
+    HxNtu,
+    HxApproach,
 }
 
 impl ChannelField {
@@ -216,6 +221,10 @@ impl ChannelField {
             LossTorque => "lossTorque",
             NetTorque => "netTorque",
             ShaftPower => "shaftPower",
+            HxDuty => "duty",
+            HxEffectiveness => "effectiveness",
+            HxNtu => "ntu",
+            HxApproach => "approachTemperature",
         }
     }
 
@@ -226,7 +235,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 48] = [
+const ALL_FIELDS: [ChannelField; 52] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -275,6 +284,10 @@ const ALL_FIELDS: [ChannelField; 48] = [
     F::LossTorque,
     F::NetTorque,
     F::ShaftPower,
+    F::HxDuty,
+    F::HxEffectiveness,
+    F::HxNtu,
+    F::HxApproach,
 ];
 
 /// Which result mode(s) can carry the channel.
@@ -308,7 +321,7 @@ const fn meta(
     }
 }
 
-use ChannelAvailability::{Both, Transient};
+use ChannelAvailability::{Both, Steady, Transient};
 use QuantityKind as Q;
 
 /// Per-entity field declaration order = the canonical listing order.
@@ -356,7 +369,7 @@ const NODE_FIELDS: [(ChannelField, FieldMeta); 14] = [
     ),
 ];
 
-const BRANCH_FIELDS: [(ChannelField, FieldMeta); 12] = [
+const BRANCH_FIELDS: [(ChannelField, FieldMeta); 16] = [
     (F::Mdot, meta("Mass flow", Q::MassFlow, Both, true)),
     (F::DP, meta("Pressure drop", Q::Pressure, Both, true)),
     (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
@@ -387,6 +400,19 @@ const BRANCH_FIELDS: [(ChannelField, FieldMeta); 12] = [
     // A machine on a shaft: torque on the shaft × shaft speed (positive
     // drives the shaft).
     (F::ShaftPower, meta("Shaft power", Q::Power, Both, true)),
+    // A heat exchanger, from its own branch: the duty hot to cold and the
+    // terminal approach (a temperature difference: kelvin in every unit
+    // system).  Steady results only; a transient records no exchanger state.
+    (F::HxDuty, meta("Exchanger duty", Q::Power, Steady, false)),
+    (
+        F::HxEffectiveness,
+        meta("Effectiveness", Q::Dimensionless, Steady, false),
+    ),
+    (F::HxNtu, meta("NTU", Q::Dimensionless, Steady, false)),
+    (
+        F::HxApproach,
+        meta("Approach (K)", Q::Dimensionless, Steady, false),
+    ),
 ];
 
 const SOLID_FIELDS: [(ChannelField, FieldMeta); 2] = [
@@ -701,6 +727,21 @@ fn steady_source(
                 })
             })
             .flatten();
+    }
+    if matches!(
+        field,
+        F::HxDuty | F::HxEffectiveness | F::HxNtu | F::HxApproach
+    ) {
+        if entity != ChannelEntity::Branch {
+            return None;
+        }
+        let hx = r.heat_exchangers.as_ref()?.get(id)?;
+        return match field {
+            F::HxDuty => Some(hx.duty),
+            F::HxEffectiveness => Some(hx.effectiveness),
+            F::HxNtu => Some(hx.ntu),
+            _ => hx.approach_temperature,
+        };
     }
     match entity {
         ChannelEntity::Node => {

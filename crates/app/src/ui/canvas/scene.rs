@@ -273,6 +273,20 @@ pub struct SceneShaft {
     pub members: Vec<usize>,
 }
 
+/// A heat exchanger and the branch carrying its other stream: one device
+/// with two passes, drawn as a dashed thermal link between the two symbols
+/// (the passes need not share a node, so it is no node-to-node edge).
+#[derive(Debug, Clone)]
+pub struct SceneHxLink {
+    /// The exchanger branch.
+    pub hx: String,
+    /// The branch its `otherBranch` names.
+    pub other: String,
+    /// Indices into [`Scene::edges`] of the two passes.
+    pub hx_edge: usize,
+    pub other_edge: usize,
+}
+
 /// How far a shaft's badge sits above its members' symbols (world px).
 pub const SHAFT_RISE: f32 = 44.0;
 
@@ -297,6 +311,7 @@ pub struct Scene {
     pub edges: Vec<SceneEdge>,
     pub ghosts: Vec<Ghost>,
     pub shafts: Vec<SceneShaft>,
+    pub hx_links: Vec<SceneHxLink>,
 }
 
 fn depth_of(depth: &HashMap<String, f32>, id: &str) -> f32 {
@@ -634,9 +649,26 @@ impl Scene {
                 members,
             });
         }
+        let branch_at = |id: &str| {
+            edges
+                .iter()
+                .position(|e| matches!(e.kind, EdgeKind::Branch(_)) && e.id == id)
+        };
+        let hx_links: Vec<SceneHxLink> = crate::state::hx_ui::exchanger_pairs(cfg)
+            .into_iter()
+            .filter_map(|(hx, other)| {
+                Some(SceneHxLink {
+                    hx: hx.to_string(),
+                    other: other.to_string(),
+                    hx_edge: branch_at(hx)?,
+                    other_edge: branch_at(other)?,
+                })
+            })
+            .collect();
         scene.edges = edges;
         scene.ghosts = ghosts;
         scene.shafts = shafts;
+        scene.hx_links = hx_links;
         if let Some(depth) = depth {
             scene.depth = depth.clone();
             // Nearest first: hit testing takes the first match, painting walks
@@ -714,6 +746,47 @@ impl Scene {
             c
         };
         (badge, mids)
+    }
+
+    /// The symbol centres of an exchanger's two passes (world), following
+    /// this frame's routing.
+    pub fn hx_link_geometry(&self, l: &SceneHxLink) -> Option<(Pos2, Pos2)> {
+        Some((
+            self.edges.get(l.hx_edge)?.mid_point(),
+            self.edges.get(l.other_edge)?.mid_point(),
+        ))
+    }
+
+    /// Put the labels of an exchanger's two straight passes on the side away
+    /// from the other pass, clear of the link between them.
+    pub fn orient_hx_pass_labels(&mut self) {
+        for k in 0..self.hx_links.len() {
+            let (h, o) = (self.hx_links[k].hx_edge, self.hx_links[k].other_edge);
+            for (me, other) in [(h, o), (o, h)] {
+                let Some(toward) = self.edges.get(other).map(SceneEdge::mid_point) else {
+                    continue;
+                };
+                let Some(e) = self.edges.get_mut(me) else {
+                    continue;
+                };
+                if e.bow != 0.0 {
+                    continue;
+                }
+                let (_, n) = e.frame();
+                e.label_side = if (e.mid_point() - toward).dot(n) >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+            }
+        }
+    }
+
+    /// The link `branch` is a pass of.
+    pub fn hx_link_of(&self, branch: &str) -> Option<&SceneHxLink> {
+        self.hx_links
+            .iter()
+            .find(|l| l.hx == branch || l.other == branch)
     }
 
     pub fn element_count(&self) -> usize {

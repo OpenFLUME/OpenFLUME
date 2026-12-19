@@ -368,6 +368,16 @@ impl Store {
             b.id = branch_map[b.id.as_str()].clone();
             b.from = node_map[b.from.as_str()].clone();
             b.to = node_map[b.to.as_str()].clone();
+            // An exchanger pasted with its other pass pairs with the pasted
+            // pass; without it, it asks for its own.
+            if let openflume_core::schema::BranchComponent::HeatExchanger { other_branch, .. } =
+                &mut b.component
+            {
+                *other_branch = branch_map
+                    .get(other_branch.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| "".into());
+            }
             counts.branches += 1;
             cfg.branches.push(b);
         }

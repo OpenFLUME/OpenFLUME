@@ -1448,6 +1448,18 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
                     ));
                 });
             });
+    } else if let Some(hx) = store.view.hx_pick.clone() {
+        Area::new(Id::unique("connect-hint"))
+            .order(Order::Foreground)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos)
+            .show(ui.ctx(), |ui| {
+                crate::ui::surface::floating(ui.style()).show(ui, |ui| {
+                    ui.label(format!(
+                        "Heat exchanger {hx}: click the branch that carries the other stream — Esc skips"
+                    ));
+                });
+            });
     } else if store.view.shaft_tool {
         let joining = match store.selection() {
             Selection::Shaft(id) => {
