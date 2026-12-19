@@ -39,6 +39,8 @@ export default defineConfig({
   titleTemplate: ":title · OpenFLUME",
   description: DESCRIPTION,
   lang: "en-US",
+  // Dark only: the surfaces, edge lights and brand colors are designed for it.
+  appearance: "force-dark",
   base: BASE,
   srcDir: "../docs",
   outDir: process.env.OPENFLUME_SITE_OUTDIR ?? "../dist/site",

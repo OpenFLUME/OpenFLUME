@@ -76,3 +76,106 @@
     line-height: 30px;
   }
 }
+
+/* Dark surfaces. Cool-shifted, slightly saturated near black, never #000 or
+   #fff. Foreground surfaces are lighter, with a faint edge light along the top
+   and shadows near 50 % black. */
+.dark {
+  --vp-c-bg: #0b0e14;
+  --vp-c-bg-alt: #080a10;
+  --vp-c-bg-elv: #181d28;
+  --vp-c-bg-soft: #10141d;
+  --vp-c-text-1: #e4e8f0;
+  --vp-c-text-2: #a7afbf;
+  --vp-c-text-3: #7b8497;
+  --vp-c-divider: rgba(255, 255, 255, 0.08);
+  --vp-c-border: rgba(255, 255, 255, 0.12);
+  --vp-c-gutter: #06080c;
+  --vp-code-block-bg: #0d111a;
+  --vp-nav-bg-color: rgba(11, 14, 20, 0.72);
+}
+.dark .VPNavBar:not(.home.top) .content-body {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Home: a faint light from the top edge, gone by 480 px. */
+.dark .VPHome {
+  position: relative;
+  isolation: isolate;
+}
+.dark .VPHome::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 480px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(150, 180, 230, 0.035), transparent);
+}
+
+/* The demo and the feature cards share one edge light. */
+.hero-demo {
+  position: relative;
+}
+.dark .home-screenshot {
+  border: 0;
+  border-radius: 10px;
+  box-shadow: 0 24px 48px -20px rgba(0, 0, 0, 0.55);
+}
+.dark .hero-demo::after,
+.dark .VPFeature::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.05) 30%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.dark .VPFeature {
+  position: relative;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0) 50%), var(--vp-c-bg-soft);
+  box-shadow: 0 12px 24px -14px rgba(0, 0, 0, 0.55);
+}
+.dark .VPFeature::before {
+  opacity: 0.8;
+  transition: opacity 0.2s;
+}
+.dark .VPFeature:hover::before {
+  opacity: 1;
+}
+
+/* Buttons: a top highlight on the primary, a hairline on the secondary. */
+.dark .VPButton.brand {
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.dark .VPButton.alt {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+}
+.dark .VPButton.alt:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Report figures are drawn on white; round and dim them so they sit in the page. */
+.dark .vp-doc img[src$=".svg"] {
+  border-radius: 8px;
+  filter: brightness(0.92);
+}
