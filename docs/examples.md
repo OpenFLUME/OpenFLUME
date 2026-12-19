@@ -185,14 +185,17 @@ LVA bipropellant engine, and the fuel manifold also feeds the sixteen
 monopropellant thrusters. The run is the Mercury orbit insertion burn from
 200 s after ignition to the end of the trim. FT1 and FT2 swap every 20 s, so
 their pressures swing between 272.6 and 279.0 psi, against 274 to 278 psi in
-flight. The helium cools as it expands, and the regulators lose authority at
-1041 psia, 456 s into the run. Unpublished flow areas are sized to reproduce
-published operating points (user manual §7.28 lists each one). It is not a
-flight reproduction.
+flight. The helium tank wall, built from the published masses of its
+titanium liner and carbon fiber, is tied to the gas at the isothermal-wall
+limit. The regulators hold within 0.3 psi through cutoff, as in flight, and
+the bottle reaches 1009 psia at cutoff. Without the wall, the adiabatic bottle cools and the
+regulators lose authority 456 s into the run. Unpublished flow areas are
+sized to reproduce published operating points (user manual §7.28 lists each
+one). It is not a flight reproduction.
 
 Shows: `regulator` branches on a real-fluid pressurant, `diaphragm`
-interfaces between helium and two liquids, scheduled latch valves, and
-pressurant budgeting.
+interfaces between helium and two liquids, scheduled latch valves, a wall
+heat capacity bound on a pressurant tank, and pressurant budgeting.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=messenger-dual-mode-propulsion-mercury-orbit-insertion)
 

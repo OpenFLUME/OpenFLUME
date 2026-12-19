@@ -899,13 +899,15 @@ fn piston_tank_blowdown_expands_adiabatically_and_bottoms_out() {
 /// MESSENGER Mercury orbit insertion (user manual §7.28).  The run starts
 /// 200 s after LVA ignition; psi readings of the flight are from Wilson,
 /// Engelbrecht and Trela, AIAA 2012-4333, Fig. 10, and the loads from Wilson,
-/// Engelbrecht and Jaekle, AIAA 2013-3757, Table 1.
+/// Engelbrecht and Jaekle, AIAA 2013-3757, Table 1.  The helium tank wall is
+/// tied to the gas at the isothermal-wall limit.
 #[test]
-fn messenger_moi_burn_regulates_swaps_tanks_and_runs_out_of_regulator_authority() {
+fn messenger_moi_burn_regulates_through_cutoff_with_the_isothermal_bottle_wall() {
     const PSI: f64 = 6894.757293168;
     let res = transient_converges("messenger-dual-mode-propulsion-mercury-orbit-insertion");
     let t = &res.times;
     let p = |n: &str| &res.nodes[n].pressure;
+    let temp = |n: &str| &res.nodes[n].temperature;
     let mdot = |b: &str| &res.branches[b].mdot;
     let mass = |b: &str| {
         let m = mdot(b);
@@ -913,11 +915,16 @@ fn messenger_moi_burn_regulates_swaps_tanks_and_runs_out_of_regulator_authority(
             .map(|k| 0.5 * (m[k] + m[k - 1]) * (t[k] - t[k - 1]))
             .sum::<f64>()
     };
+    let cut = (0..t.len()).rfind(|&k| t[k] <= 634.0).unwrap();
     let (set_f, set_o) = (283.8 * PSI, 282.9 * PSI);
-    for k in (0..t.len()).filter(|&k| t[k] >= 20.0 && t[k] <= 440.0) {
-        // Regulated: both regulator outlets on their set points within 1 Pa.
-        assert!((p("fuelReg")[k] - set_f).abs() < 1.0, "t {}", t[k]);
-        assert!((p("oxReg")[k] - set_o).abs() < 1.0, "t {}", t[k]);
+    let walls = res.solid_nodes.as_ref().unwrap();
+    for k in (0..=cut).filter(|&k| t[k] >= 20.0) {
+        // Regulated: both outlets on their set points within 1 Pa through
+        // 600 s and within 0.3 psi to cutoff; the flight trace holds
+        // (Fig. 10).
+        let band = if t[k] <= 600.0 { 1.0 } else { 0.3 * PSI };
+        assert!((p("fuelReg")[k] - set_f).abs() < band, "t {}", t[k]);
+        assert!((p("oxReg")[k] - set_o).abs() < band, "t {}", t[k]);
         // The fuel tanks swing with the 20 s swaps over 272.6-279.0 psi; the
         // flight trace spans about 274-278 psi (Fig. 10).
         for n in ["ft1Gas", "ft2Gas"] {
@@ -925,40 +932,45 @@ fn messenger_moi_burn_regulates_swaps_tanks_and_runs_out_of_regulator_authority(
             assert!((272.5..279.1).contains(&x), "{n} t {} {x} psi", t[k]);
         }
         let x = p("otGas")[k] / PSI;
-        assert!((274.0..276.0).contains(&x), "otGas t {} {x} psi", t[k]);
+        assert!((274.5..275.5).contains(&x), "otGas t {} {x} psi", t[k]);
         // Mixture ratio about the calibrated 0.843 (qualified box 0.8-0.9).
         let mr = mdot("lvaOx")[k] / mdot("lvaFuel")[k];
         assert!((0.83..0.86).contains(&mr), "t {} MR {mr}", t[k]);
+        // Isothermal-wall limit: gas and wall nodes within 0.1 K.
+        for w in walls.values() {
+            assert!((w.temperature[k] - temp("heTank")[k]).abs() < 0.1);
+        }
     }
-    // The adiabatic bottle falls to 1041 psia and both regulators lose
-    // authority before the LVA cuts off at 634 s.
-    let drop = (0..t.len())
-        .find(|&k| p("fuelReg")[k] < set_f - 0.05 * PSI)
-        .expect("the fuel regulator loses authority");
-    assert!(t[drop] > 440.0 && t[drop] < 634.0, "t {}", t[drop]);
-    assert!((p("heTank")[drop] / PSI - 1041.0).abs() < 5.0);
+    // The bottle at cutoff: 1008.7 psia and 269.9 K (adiabatic bound:
+    // 840.6 psia, 227.5 K), just above the 1000 psia minimum operating
+    // pressure (Wiley, Dommer and Mosher, AIAA 2003-5078, Table 3).
+    let (pc, tc) = (p("heTank")[cut] / PSI, temp("heTank")[cut]);
+    assert!(
+        (pc - 1008.7).abs() < 1.0 && (tc - 269.9).abs() < 0.5,
+        "{pc} psia {tc} K"
+    );
     // Oxidizer used over the whole burn: the 200 s before the run at the
     // mean flow plus the run, against the 83.727 kg flight figure (Wi12
-    // p. 18): within 0.5 %.
+    // p. 18): within 0.01 %.
     let g0 = 9.80665;
     let mean_ox = 680.8 / (316.1 * g0) * 0.843 / 1.843;
     let ox = 200.0 * mean_ox + mass("lvaOx");
-    assert!((ox / 83.727 - 1.0).abs() < 5e-3, "ox {ox} kg");
+    assert!((ox / 83.727 - 1.0).abs() < 1e-4, "ox {ox} kg");
     // The four C thrusters fire the 27 s trim at 22 N / (g0 230 s).
     let c = 22.0 / (230.0 * g0);
     for b in ["C1", "C2", "C3", "C4"] {
         assert!((mass(b) / (27.0 * c) - 1.0).abs() < 0.01, "{b}");
     }
-    // End loads against the post-MOI loads of Wi13 Table 1: oxidizer 7.86
-    // kg against 7.7 kg (2.0 % high, bound 2.5 %); fuel 48.7 kg against
-    // 47.0 kg (3.6 % high, bound 4 %), high by the settle, refill and tweak
-    // draws the model leaves out.
+    // End loads against the post-MOI loads of Wi13 Table 1: oxidizer 7.68
+    // kg against 7.7 kg (bound 1 %); fuel 48.5 kg against 47.0 kg (3.1 %
+    // high, bound 3.5 %), high by the settle, refill and tweak draws the
+    // model leaves out.
     let ifc = res.interfaces.as_ref().unwrap();
     let last = t.len() - 1;
     let ot = ifc["OT"].volume_to[last] * 1433.0;
     let fuel = (ifc["FT1"].volume_to[last] + ifc["FT2"].volume_to[last]) * 1003.7;
-    assert!((ot / 7.7 - 1.0).abs() < 0.025, "OT {ot} kg");
-    assert!(fuel > 47.0 && fuel / 47.0 - 1.0 < 0.04, "fuel {fuel} kg");
+    assert!((ot / 7.7 - 1.0).abs() < 0.01, "OT {ot} kg");
+    assert!(fuel > 47.0 && fuel / 47.0 - 1.0 < 0.035, "fuel {fuel} kg");
     assert!(ifc.values().all(|i| i.bottomed_out.iter().all(|b| !b)));
 }
 

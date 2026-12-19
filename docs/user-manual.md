@@ -4868,15 +4868,17 @@ tank is in regulation, through LVA cutoff at 834 s after ignition and the
 fuel tanks then swapped every 20 s [54, p. 18]. Find the tank pressures, the
 mixture ratio and the pressurant margin.
 
-**Model.** Thirty fluid nodes, twenty-eight branches and three `diaphragm`
-interfaces, run at a fixed 0.2 s step for 661 s. Hydrazine is the default
+**Model.** Thirty fluid nodes, twenty-eight branches, three `diaphragm`
+interfaces, two solid nodes and two convection conductors, run at a fixed
+0.2 s step for 661 s. Hydrazine is the default
 `incompressible` fluid and N₂O₄ a second one; helium is the HEOS real fluid.
 Each tank is a helium ullage node and a liquid node joined by a massless
 diaphragm with the tank cross-section as its area. Each regulator is a
 `regulator` branch from the helium tank to a 0.1 L regulated line. The latch
 valves FT1LV and FT2LV are `valve` branches whose position schedules make the
 20 s swaps over one step. The LVA valves close at 634 s into the run, and the
-C thrusters open for the 27 s trim.
+C thrusters open for the 27 s trim. Two solid nodes carry the heat capacity
+of the helium tank wall, and two convection conductors tie them to the gas.
 
 | Quantity | Value | Source |
 | --- | --- | --- |
@@ -4896,6 +4898,13 @@ C thrusters open for the 27 s trim.
 | Hydrazine at 298.15 K: ρ; μ; $c_p$ | 1003.7 kg/m³; 0.913 mPa·s; 3078 J/(kg·K) | [59] p. 2.3-1 |
 | N₂O₄ at 298.15 K: ρ; μ; $c_p$ | 1433 kg/m³; 0.396 mPa·s; 1582 J/(kg·K) | [60] §2.3.1 |
 | In-burn pressures, 300–800 s: PFREG; POREG; PFT; POT; PFF | 283.8; 282.9; 275.8; 275.45; 264.4 psi | read from [54] Fig. 10 |
+| Regulator | Stanford Mu P/N 0111000-501 | [52] p. 10 |
+| Helium tank: part number; mass | P/N 80445-1, qualified under P/N 80446; 10.5 kg | [61] |
+| P/N 80400 construction | CP titanium liner, T1000 carbon fiber, Epon 826 epoxy | [62] |
+| P/N 80400 weight breakdown: CP-3 Ti liner; CP-70 Ti bosses; T1000 fiber; Epon 826 epoxy; film adhesive | 4.93; 1.09 + 0.96; 9.88; 4.69; 0.43 lb | [62] Table 3 |
+| Titanium (cr) $c_p$ at 200 K; 298.15 K; 300 K | 22.367; 25.238; 25.276 J/(mol·K) | [63] |
+| T1000G carbon fiber $c_p$ | 0.752 J/(g·K) | [64] |
+| Helium tank heater power | 10.1 W | [52] p. 11 |
 
 The regulator set points are the PFREG and POREG readings. PFREG agrees with
 the text of [54], which puts the regulated fuel pressure 1 psi below 284.7 psi
@@ -4917,7 +4926,7 @@ drop at the flow it carries:
 | LVA oxidizer valve and injector | 2.021e-6 | 250 − 125 psia at the oxidizer flow |
 | FCKV + FT1CKV, FCKV + FT2CKV (fuel check valves) | 3.074e-7 | PFREG − PFT at half the fuel-side helium flow |
 | OCKV1, OCKV2 (oxidizer check valves, with OPIF and OPILV) | 1.881e-7 | POREG − POT at half the oxidizer-side helium flow |
-| FREG, OREG (`maxCdA`, with the high-pressure filter and latch valve) | 3.501e-8, 2.063e-8 | the burn helium flow at 1000 psia |
+| FREG, OREG (`maxCdA`, with the high-pressure filter and latch valve) | 3.501e-8, 2.063e-8 | the burn helium flow at 1000 psia (a lower bound) |
 
 The helium flows replace the propellant volume drawn, at the helium density
 of the tank (3.6e-4 kg/s fuel side, 2.1e-4 kg/s oxidizer side). One fuel tank
@@ -4925,6 +4934,36 @@ draws at a time and both refill, so each fuel check valve carries half the
 fuel-side helium on average. The two oxidizer check valves are one part
 number in parallel, so each carries half the oxidizer-side helium. A C
 thruster flows $F/(g_0 I_{sp})$ = 9.754 g/s.
+
+The flow capacity of the regulator is not published, so each `maxCdA` is the
+smallest that passes the burn helium flow at the 1000 psia minimum operating
+pressure and 298.15 K. That is a lower bound on the capacity. With it, a
+regulator loses authority where the bottle falls through 1000–1040 psia, and
+the wall heat sets when the bottle gets there: at 456 s in the adiabatic
+bound, and at 625 s, 9 s before cutoff, with the wall at the limit. With the
+wall at the limit, doubling `maxCdA` moves no result by more than 0.3 psi. In
+the adiabatic bound, doubling it removes the dropout, so that dropout comes
+from the sizing rule and not from a lack of helium.
+
+**Helium tank wall.** The MESSENGER tank is P/N 80445-1 [61]. [52] describes
+it as the A2100 helium tank with a second outlet added, and [61] lists the
+A2100 tank as P/N 80400-1; both are qualified under P/N 80446 [61]. The wall
+nodes take the titanium and the fiber of the P/N 80400 breakdown [62]
+Table 3: liner and bosses
+6.98 lb (3.166 kg), with the JANAF titanium $c_p$ [63] over the molar mass
+47.867 g/mol (467.3, 527.3 and 528.0 J/(kg·K)), and fiber 9.88 lb
+(4.4815 kg) at 752 J/(kg·K) [64]. [64] is the data sheet of T1000G; [62]
+names T1000. No $c_p$ is published for the cured Epon 826 resin or the film
+adhesive (5.12 lb together), and the 1.17 lb between the 80445-1 mass and the
+80400 breakdown is not itemized; both are left out of the wall.
+
+No OpenFLUME correlation covers natural convection of a gas in a closed tank
+(section 4.4), and no gas-to-wall coefficient is published. The model does
+not pick one. It bounds the wall heat instead. Each tie has $hA$ = 3000 W/K,
+so the wall time constants are 0.6 s (titanium) and 1.1 s (fiber) and gas
+and wall stay within 0.1 K: this is the isothermal-wall limit. At 1000 W/K
+the bottle at cutoff moves by 0.3 psi. Delete the two wall nodes for the
+adiabatic bound. The flight trace lies between the two bounds.
 
 The initial state is derived. The tank loads at 200 s take the mean LVA flows
 from ignition: each fuel tank has fed the LVA for 100 s, the oxidizer tank for
@@ -4953,24 +4992,33 @@ Table 1 (FT1 0.6 kg, FT2 5.2 kg, OT 1.9 kg); the run does not reach them.
   is not published and is left out.
 - The auxiliary fuel tank, the settle, refill and tweak segments and the
   cross-strap pyro valves, which stayed closed, are left out.
-- The gas nodes exchange no heat with their walls.
+- The helium tank wall is lumped, one temperature per material, at the
+  isothermal-wall limit, with the resin and adhesive left out. Its 10.1 W
+  heater [52], the brackets and radiation are left out.
+- The ullages exchange no heat with their tanks or the propellant. Tying
+  each ullage at the same limit to a titanium shell of 19.0 lb (the
+  qualification tank weighed less than 19.00 lb [57]) with the titanium
+  $c_p$ of [63] raises the bottle at cutoff by 7 psia, removes the 0.3 psi
+  sag at cutoff and narrows the fuel tank swings to 273.5–278.1 psi.
 - The 0.1 L regulated-line volumes are not published. Between 0.01 L and 1 L
   no reported pressure moves by more than 0.05 psi.
 
-**Check.** While the regulators hold (20–440 s), both regulated lines sit on
-their set points within 1 Pa, the fuel tanks swing between 272.6 and 279.0 psi
-with each swap and OT holds 274.4–275.4 psi. The flight trace of [54] Fig. 10
-swings between 274 and 278 psi. The LVA mixture ratio stays within
-0.834–0.852, inside the 0.8–0.9 qualification box [55]. The bottle cools as it
-expands, from 298 K to 248 K, and at 456 s it reaches 1041 psia, where both
-regulators lose authority. The tank pressures then sag to 270 psi at LVA
-cutoff. In flight the regulated pressures held to the end of the burn [54]
-Fig. 10, so the real bottle took heat from its wall. The oxidizer used over
-the whole burn, 200 s at the mean flow plus the run, is 0.21 % below the
-83.727 kg of [54]. The end loads are FT1 25.2 kg, FT2 23.5 kg and OT 7.9 kg,
-against 23.6, 23.4 and 7.7 kg after MOI [55]; the fuel is 3.6 % high by the
-settle, refill and tweak draws the model leaves out
-(`crates/core/tests/examples.rs`).
+**Check.** Both regulated lines sit on their set points within 1 Pa through
+600 s and within 0.3 psi at LVA cutoff, where the bottle reaches 1009 psia
+and 270 K. The regulated pressures of [54] Fig. 10 hold to the end of the
+burn. The bottle pressure and temperature of the flight are not published.
+The fuel tanks swing between 272.6 and 279.0 psi with each swap and OT holds
+274.8–275.4 psi; the flight trace swings between 274 and 278 psi. The LVA
+mixture ratio stays within 0.834–0.852, inside the 0.8–0.9 qualification
+box [55]. The oxidizer used over the whole burn, 200 s at the mean flow plus
+the run, matches the 83.727 kg of [54] within 0.01 %. The end loads are
+FT1 25.1 kg, FT2 23.4 kg and OT 7.7 kg, against 23.6, 23.4 and 7.7 kg after
+MOI [55]; the fuel is 3.1 % high by the settle, refill and tweak draws the
+model leaves out (`crates/core/tests/examples.rs`).
+
+In the adiabatic bound the bottle cools to 248 K and reaches 1041 psia at
+456 s, where both regulators lose authority; the tank pressures sag to
+270 psi at cutoff, and the bottle ends the burn at 841 psia and 228 K.
 
 ### 7.29 Additional configurations
 
@@ -5513,6 +5561,17 @@ the active one first. Runs are filed under the variant that produced them.
     Fuels_, Vol. I, AFRPL-TR-69-149, Bell Aerospace, 1970.
 60. Wright, A. C., _USAF Propellant Handbooks: Nitric Acid/Nitrogen
     Tetroxide Oxidizers_, Vol. II, AFRPL-TR-76-76, Martin Marietta, 1977.
+61. Northrop Grumman, _Pressurant Tanks Data Sheets — Sorted by Part
+    Number_, COPV table, P/N 80445-1 (Messenger).
+    [https://www.northropgrumman.com/what-we-do/space/mission-enabling-products/pressurant-tanks/data-sheets-sorted-by-part-number](https://www.northropgrumman.com/what-we-do/space/mission-enabling-products/pressurant-tanks/data-sheets-sorted-by-part-number)
+62. Kawahara, G., and McCleskey, S. F., "Titanium-Lined, Carbon Composite
+    Overwrapped Pressure Vessel," AIAA 96-2751, 1996. doi:10.2514/6.1996-2751.
+63. Chase, M. W., Jr., _NIST-JANAF Thermochemical Tables_, 4th ed., J. Phys.
+    Chem. Ref. Data Monograph 9, 1998; table Ti-001, titanium (cr).
+    [https://janaf.nist.gov/tables/Ti-001.html](https://janaf.nist.gov/tables/Ti-001.html)
+64. Toray Composite Materials America, _TORAYCA T1000G Technical Data
+    Sheet_, 2024.
+    [https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf](https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf)
 
 ## Companion documentation
 
