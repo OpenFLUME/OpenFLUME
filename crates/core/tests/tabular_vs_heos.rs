@@ -364,12 +364,12 @@ case!(
     "n2o-self-pressurizing-feed",
     tol(1e-10)
 );
-// Measured 3.8e-7 (.branches.FT1LV.dP[3221]); Newton 17254 → 17254.  The
+// Measured 1.0e-7 (.branches.FT1LV.dP[3222]); Newton 38530 → 38530.  The
 // twelve 4.4 N thrusters do not fire, and their flow sources carry
 // 1e-27 kg/s of linear-solve noise in both runs, so numbers below 1e-20
 // count as zero.  HEOS answers 93 % of the backend updates: the tables
 // report `invalidCell` for the helium states of this run (1.9–12 MPa,
-// 220–300 K), so most of this solve is HEOS in both runs.
+// 265–300 K), so most of this solve is HEOS in both runs.
 case!(
     messenger_dual_mode_propulsion_mercury_orbit_insertion,
     "examples",
