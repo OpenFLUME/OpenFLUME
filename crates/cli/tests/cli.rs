@@ -67,16 +67,17 @@ fn slugs() -> Vec<String> {
 const SLOW: &[&str] = &[
     "cryogenic-line-cooldown",
     "lox-rp-1-thruster-transient-startup",
+    "messenger-dual-mode-propulsion-mercury-orbit-insertion",
 ];
 
 #[test]
 fn examples_list_names_every_example() {
     let out = run(&["examples", "list"]);
     assert_eq!(out.code, 0);
-    assert_eq!(out.stdout.lines().count(), 27);
+    assert_eq!(out.stdout.lines().count(), 28);
     assert!(out.stdout.contains("tank-blowdown"));
     assert!(out.stdout.contains("Tank blowdown"));
-    assert_eq!(slugs().len(), 27);
+    assert_eq!(slugs().len(), 28);
 }
 
 #[test]
@@ -108,7 +109,7 @@ fn every_fast_example_solves_and_converges() {
 }
 
 #[test]
-#[ignore = "slow: seconds-long transients (cryogenic-line-cooldown, lox-rp-1-thruster-transient-startup)"]
+#[ignore = "slow: seconds-long transients (cryogenic-line-cooldown, lox-rp-1-thruster-transient-startup, messenger-dual-mode-propulsion-mercury-orbit-insertion)"]
 fn slow_examples_solve_and_converge() {
     for slug in SLOW {
         let v = solve_json(&[&format!("example:{slug}")]);
