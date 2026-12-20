@@ -3,9 +3,29 @@ use std::any::Any;
 use super::{BranchComponent, ComponentResult, DropContext};
 use crate::dual::Dual;
 use crate::scalar::Scalar;
+use crate::solver::pressure_drop::ZERO_FLOW_THRESHOLD;
 
-/// Check valve: orifice-like forward; reverse flow blocked via a smooth huge
-/// linear resistance.
+/// Reverse-blocking resistance R₀ \[Pa/(kg/s)\]: reverse flow leaks
+/// ΔP/R₀, 1e-11 kg/s per pascal of reverse drop.
+const R_BLOCK: f64 = 1e11;
+
+/// Check valve: an orifice in forward flow; reverse flow meets the orifice law
+/// plus a very large linear resistance.
+///
+/// ```text
+///   ṁ ≥ 0:  ΔP = C ṁ²                (C ṁ_0 ṁ below ṁ_0)
+///   ṁ < 0:  ΔP = C ṁ|ṁ| + R₀ ṁ
+/// ```
+///
+/// with C = 1/(2ρ(C_d A)²) and ṁ_0 the solver's zero-flow threshold. The
+/// switch is the sign of ṁ, so it has no flow scale of its own: any forward
+/// flow is the orifice flow. ΔP(ṁ) is continuous and strictly increasing, so
+/// the momentum row has one root, and its slope is positive on both sides of
+/// zero (C ṁ_0 forward, R₀ reverse), so the Jacobian stays non-singular at
+/// ṁ = 0. Below ṁ_0 the forward branch is the same zero-flow secant the solver
+/// applies to every other branch; the valve does it itself
+/// (`exact_near_zero_flow`) because the solver's secant is taken at +ṁ_0 and
+/// would replace the reverse blocking with the forward slope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CheckValve {
     pub area: f64,
@@ -20,11 +40,15 @@ impl CheckValve {
     pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S) -> S {
         let cd_a = self.cd * self.area;
         let c = (rho * 2.0 * cd_a * cd_a).rdiv(1.0);
-        let eps = 1e-3;
-        let r0 = 1e11;
-        let s = ((mdot / eps).tanh() + 1.0) * 0.5;
-        let r = s.rsub(1.0) * r0;
-        c * mdot * mdot.abs() + r * mdot
+        if mdot.value() >= 0.0 {
+            if mdot.value() <= ZERO_FLOW_THRESHOLD {
+                c * ZERO_FLOW_THRESHOLD * mdot
+            } else {
+                c * mdot * mdot
+            }
+        } else {
+            c * mdot * mdot.abs() + mdot * R_BLOCK
+        }
     }
 }
 
@@ -67,5 +91,9 @@ impl BranchComponent for CheckValve {
 
     fn area(&self) -> Option<f64> {
         Some(self.area)
+    }
+
+    fn exact_near_zero_flow(&self) -> bool {
+        true
     }
 }
