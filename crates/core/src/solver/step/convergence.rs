@@ -9,6 +9,7 @@
 //! The calibration behind each threshold is in docs/solver-convergence.md.
 
 use crate::solver::energy_closure::{ENERGY_CLOSURE_REL_BOUND, steady_energy_closure};
+use crate::solver::thermal::WallMismatch;
 use crate::solver::types::{SolverContext, StepState};
 
 use super::outer_coupling::JunctionLag;
@@ -30,12 +31,17 @@ const SOFT_EXIT_SETTLE_FACTOR: f64 = 10000.0;
 /// step stalled.
 const STALLED_OUTERS_LIMIT: usize = 3;
 
-/// The wall-tie mismatch `mismatch` (`thermal::convection_mismatch`, a heat
-/// rate into a fluid node \[W\]) judged on the certifying bar of an energy
-/// row: below `tol`·CERTIFY_SCALED_BAR_FACTOR on the CERTIFY_FLOOR_POWER
-/// scale.
-pub(super) fn walls_settled(mismatch: f64, tol: f64) -> bool {
-    mismatch / CERTIFY_FLOOR_POWER < tol * CERTIFY_SCALED_BAR_FACTOR
+/// The wall-tie mismatch (`thermal::convection_mismatch`) judged on two
+/// bars, both at `tol`·CERTIFY_SCALED_BAR_FACTOR: as a fraction of each fluid
+/// node's tie heat, so the bar scales with the heat the ties carry, and in
+/// watts on the CERTIFY_FLOOR_POWER scale of a certifying energy row, so a
+/// step is never certified with more wall heat outside a fluid balance than
+/// that row's bar allows.  The fraction decides for ties below
+/// CERTIFY_FLOOR_POWER (a 10 kW Darr–Hartwig wall carries ~1 kW of tie heat
+/// per node), the watts for larger ones (a 90 kW TT-WF step).
+pub(super) fn walls_settled(mismatch: WallMismatch, tol: f64) -> bool {
+    let bar = tol * CERTIFY_SCALED_BAR_FACTOR;
+    mismatch.fraction < bar && mismatch.heat_w / CERTIFY_FLOOR_POWER < bar
 }
 
 impl OuterLoop<'_> {

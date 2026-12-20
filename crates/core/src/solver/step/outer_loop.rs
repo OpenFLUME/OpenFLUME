@@ -19,6 +19,7 @@ use crate::solver::dof_map::DofMap;
 use crate::solver::energy_closure::steady_energy_closure;
 use crate::solver::kernel::{KernelIo, NewtonKernel};
 use crate::solver::matrix::Matrix;
+use crate::solver::thermal::WallMismatch;
 use crate::solver::types::{SolverContext, SolverResult, StepState};
 
 use super::attempt_setup::{
@@ -110,7 +111,7 @@ pub(super) struct OuterProgress {
     pub(super) best_raw: f64,
     pub(super) best_state: Option<StepState>,
     /// `wall_mismatch` of that outer iterate, measured with its wall solve.
-    pub(super) best_wall_mismatch: f64,
+    pub(super) best_wall_mismatch: WallMismatch,
     /// The best iterate was updated this outer: snapshot the state AFTER the
     /// sync + wall solve.
     pub(super) best_pending: bool,
@@ -159,9 +160,9 @@ pub(super) struct OuterLoop<'a> {
     pub(super) stalled_outers: usize,
     /// Outer iterations started (counts the iteration in progress).
     pub(super) outers_run: usize,
-    /// Largest heat-rate mismatch \[W\] of a fluid node's wall ties in this
-    /// outer iteration (`WallResponse::mismatch`).
-    pub(super) wall_mismatch: f64,
+    /// Largest wall-tie mismatch of a fluid node in this outer iteration
+    /// (`thermal::convection_mismatch`).
+    pub(super) wall_mismatch: WallMismatch,
 }
 
 /// One complete solve attempt (`attempt_inner`): the outer loop to its exit,
@@ -280,12 +281,15 @@ impl<'a> OuterLoop<'a> {
                 best_scaled: NO_RESIDUAL,
                 best_raw: NO_RESIDUAL,
                 best_state: None,
-                best_wall_mismatch: NO_RESIDUAL,
+                best_wall_mismatch: WallMismatch {
+                    heat_w: NO_RESIDUAL,
+                    fraction: NO_RESIDUAL,
+                },
                 best_pending: false,
             },
             stalled_outers: 0,
             outers_run: 0,
-            wall_mismatch: 0.0,
+            wall_mismatch: WallMismatch::default(),
         })
     }
 
@@ -340,11 +344,12 @@ impl<'a> OuterLoop<'a> {
 
         if std::env::var_os("FN_DEBUG_OUTER").is_some() {
             eprintln!(
-                "[outer {outer}] res={:e} maxDeltaT={max_delta_t:e} jnParamDelta={:e} newton={} wallW={:e}",
+                "[outer {outer}] res={:e} maxDeltaT={max_delta_t:e} jnParamDelta={:e} newton={} wallW={:e} wallFrac={:e}",
                 self.totals.return_residual,
                 lag.max_param_delta,
                 self.inner.newton_iters,
-                self.wall_mismatch
+                self.wall_mismatch.heat_w,
+                self.wall_mismatch.fraction
             );
         }
         if let Some(cb) = options.on_progress.as_mut() {

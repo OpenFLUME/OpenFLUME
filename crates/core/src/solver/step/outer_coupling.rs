@@ -14,7 +14,7 @@ use crate::solver::conductor_h::compute_conductor_h_map;
 use crate::solver::interfaces::InterfaceHistory;
 use crate::solver::kernel::KernelIo;
 use crate::solver::thermal::{
-    ThermalOptions, WallResponse, convection_mismatch, solve_thermal_subsystem,
+    ThermalOptions, WallMismatch, WallResponse, convection_mismatch, solve_thermal_subsystem,
 };
 use crate::solver::types::{SolverContext, SolverResult, StepState};
 
@@ -24,7 +24,7 @@ use super::node_properties::{refresh_node_properties, set_h, sync_extended_node}
 use super::outer_loop::OuterLoop;
 use super::real_fluid_energy::update_segregated_real_fluid_node;
 use super::species::update_species_transport;
-use super::thresholds::{NO_RESIDUAL, T_TO_H_SCALE};
+use super::thresholds::{NO_RESIDUAL, T_TO_H_SCALE, TIE_HEAT_GUARD};
 use crate::solver::linalg::norm2;
 
 /// The largest per-node change of the energy state this outer iteration, by
@@ -280,7 +280,7 @@ impl OuterLoop<'_> {
     /// Refresh everything derived from the just-published state: node
     /// properties, the correlation-based h-map, and the solid-wall
     /// subsystem, then rebuild the wall response from the solved walls and
-    /// record the heat-rate mismatch of the old one (`wall_mismatch`).
+    /// record the relative mismatch of the old one (`wall_mismatch`).
     /// Returns the largest solid-node |ΔT| \[K\].
     pub(super) fn refresh_coupled_models(
         &mut self,
@@ -343,9 +343,13 @@ impl OuterLoop<'_> {
         }
         // The heat the fluid balances of this outer received against the
         // conductor heat at the just-solved walls.
-        self.wall_mismatch = self.kernel.wall_response.as_ref().map_or(0.0, |w| {
-            convection_mismatch(ctx, state, w, &self.kernel.conductor_h_map)
-        });
+        self.wall_mismatch = self
+            .kernel
+            .wall_response
+            .as_ref()
+            .map_or_else(WallMismatch::default, |w| {
+                convection_mismatch(ctx, state, w, &self.kernel.conductor_h_map, TIE_HEAT_GUARD)
+            });
         if ctx.n_solid > 0 {
             let options = ThermalOptions {
                 dt: self.cfg.dt,

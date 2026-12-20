@@ -3,11 +3,14 @@
 //!
 //! The reproducer is a 3-segment LN₂ transfer line whose custom h has a steep
 //! but continuous dry-out taper in the node quality, smoothstep(0.95, 1,
-//! quality).  Evaluated at the iterate's own quality (the default), the outer
-//! coupling loop of the step where the first node dries out swings between a
-//! wet and a dry iterate and runs to the cap.  Evaluated at the start-of-step
-//! fluid state, h depends only on the wall temperature within the step and
-//! every step settles in a few outers.
+//! quality).  Evaluated at the iterate's own quality (the default), h has no
+//! fixed point while the first node dries out: the outer coupling loop of
+//! those steps cycles with period 9 between a wet and a dry iterate (h of
+//! node f1 alternating between 20 100 and 5 W/(m²·K)), its fluid balances
+//! never receive the heat the walls carry at the h they would produce, and
+//! each such step runs to the cap and reports non-converged.  Evaluated at
+//! the start-of-step fluid state, h depends only on the wall temperature
+//! within the step and every step settles in a few outers.
 //!
 //! Counts only (outer iterations, cap hits) — no timing, so not load-flaky.
 
@@ -101,9 +104,13 @@ mod settings_closure_fluid_state {
         );
         assert_eq!(cur.len(), 64);
         assert_eq!(lag.len(), 64);
-        // Default: the dry-out step runs to the cap.
-        assert!(current.outer_cap_steps.unwrap() >= 1);
+        // Default: the seven dry-out steps of t = 0.25…2.25 s (2 and 4…9)
+        // have no h fixed point and run to the cap; the run reports
+        // non-converged.  Once f1 is dry every step settles in ≤ 4 outers.
+        assert_eq!(current.outer_cap_steps, Some(7));
         assert!(*cur.iter().max().unwrap() >= cap);
+        assert!(cur[9..].iter().all(|n| *n <= 4));
+        assert!(!current.converged);
         // Lagged: no step comes near it, and the run certifies.
         assert_eq!(lagged.outer_cap_steps, Some(0));
         assert!(*lag.iter().max().unwrap() < 20);
@@ -123,7 +130,11 @@ mod settings_closure_fluid_state {
             serde_json::to_string(&explicit).unwrap(),
             serde_json::to_string(&base).unwrap()
         );
-        assert_eq!(base.outer_cap_steps, Some(0));
+        // The default cap of 1000 outers is reached on the two dry-out steps
+        // of this 1 s run (t = 0.25→0.5 s and 0.75→1 s), whose h has no fixed
+        // point (module doc); the run reports non-converged.
+        assert_eq!(base.outer_cap_steps, Some(2));
+        assert!(!base.converged);
         assert!(
             base.step_outer_iterations
                 .as_ref()

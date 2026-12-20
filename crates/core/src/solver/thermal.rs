@@ -661,23 +661,36 @@ impl WallResponse {
     }
 }
 
-/// Largest convection mismatch \[W\] of an internal fluid node tied to a
-/// solid unknown: the heat its convection conductors carry at `state`
-/// against the heat its energy balance received with the walls read through
-/// `wall` at the fluid temperatures of `state`, both at the h map `h_map`.
-/// It is the energy by which that balance and the reported conductor heat
-/// disagree.
+/// Wall-tie mismatch of the internal fluid nodes tied to solid unknowns
+/// (`convection_mismatch`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WallMismatch {
+    /// Largest |mismatch| of a node \[W\].
+    pub heat_w: f64,
+    /// Largest |mismatch| of a node as a fraction of its tie heat.
+    pub fraction: f64,
+}
+
+/// Convection mismatch of each internal fluid node tied to a solid unknown:
+/// the heat its convection conductors carry at `state` against the heat its
+/// energy balance received with the walls read through `wall` at the fluid
+/// temperatures of `state`, both at the h map `h_map`.  It is the energy by
+/// which that balance and the reported conductor heat disagree, reported in
+/// watts and as a fraction of the larger of the node's tie heat
+/// Σ|G·(T_s − T_f)| and `guard` \[W\]; `guard` keeps a tie that carries
+/// almost no heat from demanding a fraction below round-off.
 pub fn convection_mismatch(
     ctx: &SolverContext,
     state: &StepState,
     wall: &WallResponse,
     h_map: &HMap,
-) -> f64 {
+    guard: f64,
+) -> WallMismatch {
     let t_f: Vec<f64> = wall.fluid_nodes.iter().map(|&n| state.node_t[n]).collect();
-    let mut worst = 0.0;
+    let mut worst = WallMismatch::default();
     for &node in &wall.fluid_nodes {
         let n = &ctx.nodes[node];
-        let mut diff = 0.0;
+        let (mut diff, mut tie) = (0.0, 0.0);
         for &k in &ctx.convection_conductors[node] {
             let cond = &ctx.conductors[k];
             let ConductorKind::Convection { area, .. } = cond.kind else {
@@ -695,9 +708,12 @@ pub fn convection_mismatch(
                 continue;
             };
             let t_read = wall.temperature(i, &t_f);
-            diff += effective_h(ctx, Some(h_map), k) * area * (other.temperature(state) - t_read);
+            let g = effective_h(ctx, Some(h_map), k) * area;
+            diff += g * (other.temperature(state) - t_read);
+            tie += (g * (other.temperature(state) - state.node_t[node])).abs();
         }
-        worst = js_max(worst, diff.abs());
+        worst.heat_w = js_max(worst.heat_w, diff.abs());
+        worst.fraction = js_max(worst.fraction, diff.abs() / js_max(tie, guard));
     }
     worst
 }
