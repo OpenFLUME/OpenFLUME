@@ -1054,8 +1054,8 @@ mod network {
         // and the step after it advects the two steps' mass change in one
         // dt, so tracer is not conserved over that pair of steps: over the
         // whole run the inventory change is 0.1250 against 0.1256 of influx.
-        assert_budget_closes_over(&cfg, &res, &internal, &vol_of, 0..held_step);
-        assert_budget_closes_over(&cfg, &res, &internal, &vol_of, held_step + 1..n_t);
+        assert_budget_closes_over(&cfg, &res, &internal, vol_of, 0..held_step);
+        assert_budget_closes_over(&cfg, &res, &internal, vol_of, held_step + 1..n_t);
 
         // bounds: every a ∈ [0,1]; front ordered inlet → outlet while filling
         for id in internal {
