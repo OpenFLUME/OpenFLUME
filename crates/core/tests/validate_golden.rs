@@ -26,15 +26,26 @@ use serde_json::Value;
 /// * The fixed-stepping step-count limit (`transient::MAX_TRANSIENT_STEPS`): an
 ///   absurd `Math.round(endTime / dt)` is rejected instead of aborting on a
 ///   failed allocation.
-const RUST_ONLY_RULE_PREFIXES: [&str; 3] = [
+/// * A steady model whose closed valves cut nodes off from every boundary
+///   (`validate::valves`): 0.4.1 closed a valve to a 1e-9 m² leak, which
+///   fixed their pressure; a closed valve passes no flow.
+const RUST_ONLY_RULE_PREFIXES: [&str; 5] = [
     "settings.endTime / settings.dt gives ",
     "settings.endTime and settings.dt must be finite",
     "settings.endTime must be finite",
+    "Closed valve ",
+    "Closed valves ",
 ];
 
 /// Corpus cases in which a [`RUST_ONLY_RULE_PREFIXES`] rule fires: a seeded
-/// `dt = 1e-12` on a 5 s run (5e12 steps).
-const RUST_ONLY_RULE_CASES: [&str; 1] = ["tests/fixtures/examples/02-tank-blowdown.fn mutation 7"];
+/// `dt = 1e-12` on a 5 s run (5e12 steps), and the GFR loop switched to
+/// steady, whose closed anchor valve seals the loop off from its only
+/// boundary.
+const RUST_ONLY_RULE_CASES: [&str; 3] = [
+    "tests/fixtures/examples/02-tank-blowdown.fn mutation 7",
+    "tests/golden/builders/gfr-transient-default.fn mutation 3",
+    "tests/golden/builders/gfr-transient-default.fn mutation 8",
+];
 
 fn apply_op(root: &mut Value, op: &Value) {
     let path = op["path"].as_array().expect("path");
