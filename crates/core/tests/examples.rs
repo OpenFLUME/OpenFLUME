@@ -389,7 +389,10 @@ fn the_shut_cryo_vent_seals_the_tank() {
             rho[k - 1],
             rho[k]
         );
-        assert!(p[k] > p[k - 1], "step {k}: the heated sealed tank pressurizes");
+        assert!(
+            p[k] > p[k - 1],
+            "step {k}: the heated sealed tank pressurizes"
+        );
     }
     assert!(shut > 60, "{shut}");
 }
@@ -405,7 +408,12 @@ fn the_shut_water_hammer_valve_passes_no_flow() {
     for k in 0..res.times.len() {
         if res.times[k] >= 0.12 {
             shut += 1;
-            assert!(m[k].abs() < 1e-15 * 0.491957, "t {}: {} kg/s", res.times[k], m[k]);
+            assert!(
+                m[k].abs() < 1e-15 * 0.491957,
+                "t {}: {} kg/s",
+                res.times[k],
+                m[k]
+            );
         }
     }
     assert!(shut > 2700, "{shut}");

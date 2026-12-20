@@ -30,12 +30,12 @@ use crate::js_compat::js_number_to_string;
 use crate::logic_runtime::{
     LogicEventInfo, LogicRuntime, create_logic_runtime, logic_result_fields,
 };
-use crate::validate::valves::isolated_nodes_issue;
 use crate::schema::{
     ConductorSteadyResult, EnergyClosureResult, HookEvent, MomentumFluxScheme, NetworkConfig,
     NozzleRegime, PtcDeltaTau, SolidSteadyResult, SteadyBranchResult, SteadyNodeResult,
     SteadyResult,
 };
+use crate::validate::valves::isolated_nodes_issue;
 
 /// Cap on re-seeded re-solves after an inadmissible root.  Each retry must
 /// shrink the total defect by 10 %; a 40-segment Fanno duct needed six retries

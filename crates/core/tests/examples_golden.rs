@@ -355,13 +355,13 @@ golden!(
     "capillary-circuit-stop-plus-trigger-valve",
     analytic
 );
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// Without it the closed valve passes nothing before it opens at 0.15 s, so
-/// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
-/// the opening every node pressure stays within 24 Pa and the node 12 peak
-/// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
-/// difference instead of the drop of the 0.1 kg/s guess through the leak
-/// (5.0e12 Pa).
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     entrapped_air_line,
     "examples",
@@ -470,77 +470,77 @@ fn lh2_tank_no_vent_fill() {
 }
 
 // ── builders ────────────────────────────────────────────────────────────
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// Without it the closed valve passes nothing before it opens at 0.15 s, so
-/// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
-/// the opening every node pressure stays within 24 Pa and the node 12 peak
-/// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
-/// difference instead of the drop of the 0.1 kg/s guess through the leak
-/// (5.0e12 Pa).
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_default,
     "builders",
     "lee-martin-default",
     analytic_041_leak
 );
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// Without it the closed valve passes nothing before it opens at 0.15 s, so
-/// the line holds 101350 Pa instead of filling by up to 133 Pa (step 1); after
-/// the opening every node pressure stays within 15 Pa and the node 12 peak
-/// moves from 1900854.61 to 1900856.19 Pa.  The t = 0 valve ΔP reads the endpoint
-/// difference instead of the drop of the 0.1 kg/s guess through the leak
-/// (5.0e12 Pa).
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 133 Pa (step 1); after
+// the opening every node pressure stays within 15 Pa and the node 12 peak
+// moves from 1900854.61 to 1900856.19 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_dt0_003,
     "builders",
     "lee-martin-dt0.003-end4",
     analytic_041_leak
 );
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// Without it the closed valve passes nothing before it opens at 0.15 s, so
-/// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
-/// the opening every node pressure stays within 24 Pa and the node 12 peak
-/// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
-/// difference instead of the drop of the 0.1 kg/s guess through the leak
-/// (5.0e12 Pa).
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_dt0_01,
     "builders",
     "lee-martin-dt0.01-end4",
     analytic_041_leak
 );
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// Without it the closed valve passes nothing before it opens at 0.15 s, so
-/// the line holds 101350 Pa instead of filling by up to 26 Pa (step 1); after
-/// the opening every node pressure stays within 12 Pa and the node 12 peak
-/// moves from 582628.19 to 582628.22 Pa.  The t = 0 valve ΔP reads the endpoint
-/// difference instead of the drop of the 0.1 kg/s guess through the leak
-/// (5.0e12 Pa).
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 26 Pa (step 1); after
+// the opening every node pressure stays within 12 Pa and the node 12 peak
+// moves from 582628.19 to 582628.22 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_pr3_5,
     "builders",
     "lee-martin-pr3.5-dt0.01-end4",
     analytic_041_leak
 );
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// Without it the closed valve passes nothing before it opens at 0.15 s, so
-/// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
-/// the opening every node pressure stays within 24 Pa and the node 12 peak
-/// moves from 1351457.51 to 1351457.80 Pa.  The t = 0 valve ΔP reads the endpoint
-/// difference instead of the drop of the 0.1 kg/s guess through the leak
-/// (5.0e12 Pa).
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1351457.51 to 1351457.80 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_alpha0_55,
     "builders",
     "lee-martin-alpha0.55-dt0.01-end4",
     analytic_041_leak
 );
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// The closed anchor valve leaked 1.2e-6 to 5.6e-6 kg/s out of the heated
-/// loop; sealed, the loop keeps that gas, its pressures end 45 Pa higher
-/// (at most 1.9e-5 relative), temperatures move by at most 2.0e-6 and the
-/// loop flows by at most 1.3e-5 relative.  The anchor flow is 0 to rounding
-/// (below 2e-21 kg/s).
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// The closed anchor valve leaked 1.2e-6 to 5.6e-6 kg/s out of the heated
+// loop; sealed, the loop keeps that gas, its pressures end 45 Pa higher
+// (at most 1.9e-5 relative), temperatures move by at most 2.0e-6 and the
+// loop flows by at most 1.3e-5 relative.  The anchor flow is 0 to rounding
+// (below 2e-21 kg/s).
 golden!(
     gfr_transient_default,
     "builders",
@@ -890,17 +890,12 @@ golden!(
     "sanity-conduction-ladder-cooldown",
     analytic
 );
-/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
-/// The valve is closed only at t = 0, the unsolved seed: without the leak
-/// only its t = 0 sample moves, ṁ from the 0.1 kg/s guess to 0 and ΔP to
-/// the endpoint difference (60000 Pa) from the drop of that guess through
-/// the leak (5.0e12 Pa).  Step 1 moves by rounding (seg3 2.5e-9 Pa).
-golden!(
-    pump_startup,
-    "builders",
-    "pump-startup",
-    analytic_041_leak
-);
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// The valve is closed only at t = 0, the unsolved seed: without the leak
+// only its t = 0 sample moves, ṁ from the 0.1 kg/s guess to 0 and ΔP to
+// the endpoint difference (60000 Pa) from the drop of that guess through
+// the leak (5.0e12 Pa).  Step 1 moves by rounding (seg3 2.5e-9 Pa).
+golden!(pump_startup, "builders", "pump-startup", analytic_041_leak);
 golden!(
     gfssp_ex13_conduction_rod,
     "builders",

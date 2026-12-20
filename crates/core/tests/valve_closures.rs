@@ -588,10 +588,15 @@ mod valve_closed {
         let r = steady(&config);
         assert_eq!(r.branches["v2"].mdot, 0.0);
         v["branches"][0]["component"]["position"] = json!(0);
-        v["branches"][0]["component"].as_object_mut().unwrap().remove("leakage");
+        v["branches"][0]["component"]
+            .as_object_mut()
+            .unwrap()
+            .remove("leakage");
         assert_eq!(
             validate_network(&cfg(v)),
-            ["Closed valves v1 and v2 cut nodes m and n off from every boundary, so a steady solve has no pressure for them. Open a valve, set its leakage, or solve a transient"]
+            [
+                "Closed valves v1 and v2 cut nodes m and n off from every boundary, so a steady solve has no pressure for them. Open a valve, set its leakage, or solve a transient"
+            ]
         );
     }
 
@@ -619,9 +624,17 @@ mod valve_closed {
         let m = rho0 * v;
         let tank = &r.nodes["tank"];
         for k in 0..r.times.len() {
-            assert!(rel(tank.density[k], rho0) < 1e-12, "step {k}: ρ {}", tank.density[k]);
+            assert!(
+                rel(tank.density[k], rho0) < 1e-12,
+                "step {k}: ρ {}",
+                tank.density[k]
+            );
             let t = t0 + q * r.times[k] / (m * (1005.0 - 287.0));
-            assert!(rel(tank.temperature[k], t) < 1e-12, "step {k}: T {} vs {t}", tank.temperature[k]);
+            assert!(
+                rel(tank.temperature[k], t) < 1e-12,
+                "step {k}: T {} vs {t}",
+                tank.temperature[k]
+            );
             assert!(rel(tank.pressure[k], rho0 * 287.0 * t) < 1e-12, "step {k}");
             for b in ["in", "out"] {
                 assert_eq!(r.branches[b].mdot[k], 0.0, "{b} step {k}");
@@ -653,7 +666,9 @@ mod valve_closed {
         }));
         assert!(r.converged);
         let (t, m, p) = (&r.times, &r.branches["v"].mdot, &r.nodes["tank"].pressure);
-        let shut: Vec<usize> = (1..t.len()).filter(|&k| t[k] >= 0.2 - 1e-9 && t[k] <= 0.4 + 1e-9).collect();
+        let shut: Vec<usize> = (1..t.len())
+            .filter(|&k| t[k] >= 0.2 - 1e-9 && t[k] <= 0.4 + 1e-9)
+            .collect();
         assert_eq!(shut.len(), 21);
         let open = m[10];
         assert!(open > 1e-3, "open flow {open}");
@@ -749,7 +764,11 @@ mod valve_closed {
         };
         let held = run(50.0);
         assert!(held.converged);
-        assert!(held.branches["dcv"].mdot[1..].iter().all(|m| *m == 0.0 || m.abs() < 1e-18));
+        assert!(
+            held.branches["dcv"].mdot[1..]
+                .iter()
+                .all(|m| *m == 0.0 || m.abs() < 1e-18)
+        );
         let cracked = run(1e-3);
         assert!(cracked.converged);
         assert!(*cracked.branches["dcv"].mdot.last().unwrap() > 1e-3);

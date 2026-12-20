@@ -25,7 +25,11 @@ pub enum Link {
 ///
 /// `links` are `(from, to, link)` over node indices `0..n`.
 #[must_use]
-pub fn cut_off_by_shut_links(n: usize, roots: &[usize], links: &[(usize, usize, Link)]) -> Vec<usize> {
+pub fn cut_off_by_shut_links(
+    n: usize,
+    roots: &[usize],
+    links: &[(usize, usize, Link)],
+) -> Vec<usize> {
     let with_shut = reachable(n, roots, links, |l| l != Link::Imposed);
     let open_only = reachable(n, roots, links, |l| l == Link::Open);
     (0..n).filter(|&i| with_shut[i] && !open_only[i]).collect()
@@ -84,7 +88,11 @@ mod tests {
     #[test]
     fn a_flow_source_does_not_carry_pressure_and_a_lone_node_is_not_reported() {
         // 1 hangs off a shut valve and a flow source; 3 has no branch.
-        let links = [(0, 1, Link::Shut), (1, 2, Link::Imposed), (2, 0, Link::Open)];
+        let links = [
+            (0, 1, Link::Shut),
+            (1, 2, Link::Imposed),
+            (2, 0, Link::Open),
+        ];
         assert_eq!(cut_off_by_shut_links(4, &[0], &links), [1]);
     }
 }

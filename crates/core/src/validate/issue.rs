@@ -666,7 +666,10 @@ fn id_list<T: AsRef<str>>(ids: &[T]) -> String {
         [one] => one.as_ref().to_string(),
         [head @ .., last] => format!(
             "{} and {}",
-            head.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(", "),
+            head.iter()
+                .map(AsRef::as_ref)
+                .collect::<Vec<_>>()
+                .join(", "),
             last.as_ref()
         ),
     }
