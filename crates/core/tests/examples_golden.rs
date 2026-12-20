@@ -381,24 +381,24 @@ golden!(
     "water-distribution-network",
     analytic
 );
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-10 the 0.5.2 solver and this one agree to 1.6e-9 K; the
-/// golden's tolerance leaves the 0.5.2 result 9.7e-8 K from its own
-/// 1e-10 solution and this one 3.7e-10 K.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 2.2e-4 W
-/// to 2.7e-12 W.  Measured move 9.9e-8 K (`.nodes.f2.temperature`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-10 the 0.5.2 solver and this one agree to 1.6e-9 K; the
+// golden's tolerance leaves the 0.5.2 result 9.7e-8 K from its own
+// 1e-10 solution and this one 3.7e-10 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 2.2e-4 W
+// to 2.7e-12 W.  Measured move 9.9e-8 K (`.nodes.f2.temperature`).
 golden!(
     heated_pipe_radiating_wall,
     "examples",
     "heated-pipe-with-radiating-wall-conjugate-ht",
     moved(ANALYTIC, 2e-7)
 );
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 4.2e-10 K; the
-/// golden's tolerance leaves the 0.5.2 result 1.8e-5 K from its own
-/// 1e-12 solution and this one 1.1e-5 K.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 1.5e-3 W
-/// to 2.0e-11 W.  Measured move 7.0e-6 K (`.nodes.c1.temperature`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 4.2e-10 K; the
+// golden's tolerance leaves the 0.5.2 result 1.8e-5 K from its own
+// 1e-12 solution and this one 1.1e-5 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 1.5e-3 W
+// to 2.0e-11 W.  Measured move 7.0e-6 K (`.nodes.c1.temperature`).
 golden!(
     water_water_hx,
     "examples",
@@ -418,11 +418,11 @@ golden!(
     "entrapped-air-line",
     analytic
 );
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// Neither solver converges this case at 1e-10; at the golden's tolerance the
-/// largest wall heat a fluid balance missed at the final outer iteration
-/// falls from 2.8e-3 W to 8e-12 W and the result moves by 3.6e-8 relative.
-/// Measured move 1.6e-5 K (`.nodes.chamberCoolant.temperature`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// Neither solver converges this case at 1e-10; at the golden's tolerance the
+// largest wall heat a fluid balance missed at the final outer iteration
+// falls from 2.8e-3 W to 8e-12 W and the result moves by 3.6e-8 relative.
+// Measured move 1.6e-5 K (`.nodes.chamberCoolant.temperature`).
 golden!(
     lox_rp1_thruster_combustor,
     "examples",
@@ -446,23 +446,23 @@ golden!(
 fn lox_rp1_thruster_transient() {
     check_with("examples", "lox-rp-1-thruster-transient-startup", ANALYTIC);
 }
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// The 0.5.2 solver does not converge this case at 1e-12; at 1e-10 it is
-/// 0.55 mK from this solver, which gives the same result at 1e-6 and 1e-10
-/// (to 3e-12 K) while the 0.5.2 result moves 5.9 mK between them.  The worst
-/// node closure improves from 1.6e-5 to 8.0e-7 and the largest wall heat a
-/// fluid balance missed falls from 0.95 W to 4e-9 W.  Measured move 6.4 mK (`.nodes.condOut.temperature`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// The 0.5.2 solver does not converge this case at 1e-12; at 1e-10 it is
+// 0.55 mK from this solver, which gives the same result at 1e-6 and 1e-10
+// (to 3e-12 K) while the 0.5.2 result moves 5.9 mK between them.  The worst
+// node closure improves from 1.6e-5 to 8.0e-7 and the largest wall heat a
+// fluid balance missed falls from 0.95 W to 4e-9 W.  Measured move 6.4 mK (`.nodes.condOut.temperature`).
 golden!(
     spacecraft_radiator,
     "examples",
     "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
     moved(real(2e-9), 2e-2)
 );
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// The golden's first step certified before its fluid received the wall
-/// heat (the 0.5.2 result moves 6.3 K between tolerance 1e-6 and 1e-10);
-/// this solver at 1e-10 is 0.07 mK from the 0.5.2 solver at 1e-12, and at
-/// 1e-12 the two are bit identical.  Measured move 6.2 K (`.nodes.n1.temperature[1]`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// The golden's first step certified before its fluid received the wall
+// heat (the 0.5.2 result moves 6.3 K between tolerance 1e-6 and 1e-10);
+// this solver at 1e-10 is 0.07 mK from the 0.5.2 solver at 1e-12, and at
+// 1e-12 the two are bit identical.  Measured move 6.2 K (`.nodes.n1.temperature[1]`).
 golden!(
     cryogenic_line_cooldown,
     "examples",
@@ -703,13 +703,13 @@ fn chilldown_n10_adaptive() {
         ),
     );
 }
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 2.5e-8 K; the
-/// golden's tolerance leaves the 0.5.2 result 60.3 mK from its own
-/// 1e-12 solution and this one 57.8 mK.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 38 W
-/// to 0.42 W.  Measured move 6.0 mK (`.solidNodes.s0.temperature[99]`).
-/// Chilldown times per station agree to 4e-8 s at 1e-12.
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 2.5e-8 K; the
+// golden's tolerance leaves the 0.5.2 result 60.3 mK from its own
+// 1e-12 solution and this one 57.8 mK.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 38 W
+// to 0.42 W.  Measured move 6.0 mK (`.solidNodes.s0.temperature[99]`).
+// Chilldown times per station agree to 4e-8 s at 1e-12.
 golden!(
     chilldown2p_default,
     "builders",
@@ -825,25 +825,25 @@ fn chilldown2p_lh2_dh() {
         ),
     );
 }
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 0.12 mK; the
-/// golden's tolerance leaves the 0.5.2 result 5.2 K from its own
-/// 1e-12 solution and this one 1.0 K.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 2.3 kW
-/// to 92 W.  Measured move 5.2 K (`.nodes.f1.temperature[1]`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 0.12 mK; the
+// golden's tolerance leaves the 0.5.2 result 5.2 K from its own
+// 1e-12 solution and this one 1.0 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 2.3 kW
+// to 92 W.  Measured move 5.2 K (`.nodes.f1.temperature[1]`).
 golden!(
     chilldown2p_ttwf,
     "builders",
     "chilldown2p-n2-l6-ttwf-dt2.5-end5",
     moved(real(REAL_TOL_FLOOR), 20.0)
 );
-/// Golden move (#89).  Not a tolerance effect: at step 1 the 0.5.2 solver
-/// and this one both settle their wall ties (largest missed wall heat
-/// 1.5e-5 W and 5.4e-6 W at 1e-12) and land 420 mK apart, unchanged from
-/// 1e-12 to 1e-14 and with `certifyAfterCoupling`.  At the golden's
-/// tolerance the 0.5.2 step missed 1.05 kW of wall heat, this one 18.9 W.
-/// The step has more than one self-consistent state; the three samples are
-/// held to twice the measured move, 0.55 K (`.solidNodes.s2.temperature[2]`), rounded up.
+// Golden move (#89).  Not a tolerance effect: at step 1 the 0.5.2 solver
+// and this one both settle their wall ties (largest missed wall heat
+// 1.5e-5 W and 5.4e-6 W at 1e-12) and land 420 mK apart, unchanged from
+// 1e-12 to 1e-14 and with `certifyAfterCoupling`.  At the golden's
+// tolerance the 0.5.2 step missed 1.05 kW of wall heat, this one 18.9 W.
+// The step has more than one self-consistent state; the three samples are
+// held to twice the measured move, 0.55 K (`.solidNodes.s2.temperature[2]`), rounded up.
 golden!(
     chilldown2p_ttwf_front,
     "builders",
@@ -873,24 +873,24 @@ fn chilldown2p_nbs_sub61() {
     );
     assert_physical_trajectory(&case, &rust, false);
 }
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 9.2e-9 K; the
-/// golden's tolerance leaves the 0.5.2 result 1.6 K from its own
-/// 1e-12 solution and this one 0.87 K.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 140 W
-/// to 63 W.  Measured move 0.75 K (`.nodes.f1.temperature[1]`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 9.2e-9 K; the
+// golden's tolerance leaves the 0.5.2 result 1.6 K from its own
+// 1e-12 solution and this one 0.87 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 140 W
+// to 63 W.  Measured move 0.75 K (`.nodes.f1.temperature[1]`).
 golden!(
     chilldown2p_nbs_sat86,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-flow-n3-end60",
     moved(real(REAL_TOL_FLOOR), 2.0)
 );
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 8.2e-9 K; the
-/// golden's tolerance leaves the 0.5.2 result 1.5 K from its own
-/// 1e-12 solution and this one 0.76 K.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 149 W
-/// to 60 W.  Measured move 0.73 K (`.nodes.f1.temperature[1]`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 8.2e-9 K; the
+// golden's tolerance leaves the 0.5.2 result 1.5 K from its own
+// 1e-12 solution and this one 0.76 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 149 W
+// to 60 W.  Measured move 0.73 K (`.nodes.f1.temperature[1]`).
 golden!(
     chilldown2p_nbs_sat86_noinertia,
     "builders",
@@ -1094,37 +1094,37 @@ fn gfssp_ex13_conduction_rod() {
         "step 1: ṁ·Δh {gain} W against {q} W"
     );
 }
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 1.4e-7 K; the
-/// golden's tolerance leaves the 0.5.2 result 1.4 mK from its own
-/// 1e-12 solution and this one 0.025 mK.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 0.40 W
-/// to 5e-12 W.  Measured move 1.4 mK (`.nodes.c1.temperature[24]`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 1.4e-7 K; the
+// golden's tolerance leaves the 0.5.2 result 1.4 mK from its own
+// 1e-12 solution and this one 0.025 mK.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 0.40 W
+// to 5e-12 W.  Measured move 1.4 mK (`.nodes.c1.temperature[24]`).
 golden!(
     gfssp_n2_n2_hx,
     "builders",
     "gfssp-n2-n2-counterflow-hx",
     moved(ANALYTIC, 5e-3)
 );
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 4.2e-10 K; the
-/// golden's tolerance leaves the 0.5.2 result 1.8e-5 K from its own
-/// 1e-12 solution and this one 1.1e-5 K.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 1.5e-3 W
-/// to 2.0e-11 W.  Measured move 7.0e-6 K (`.nodes.c1.temperature`).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 4.2e-10 K; the
+// golden's tolerance leaves the 0.5.2 result 1.8e-5 K from its own
+// 1e-12 solution and this one 1.1e-5 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 1.5e-3 W
+// to 2.0e-11 W.  Measured move 7.0e-6 K (`.nodes.c1.temperature`).
 golden!(
     gfssp_ex5_water_hx,
     "builders",
     "gfssp-ex5-water-water-hx",
     moved(ANALYTIC, 2e-5)
 );
-/// Golden move (#89), group A: the golden carries outer-iteration error.
-/// At 1e-12 the 0.5.2 solver and this one agree to 2.5e-8 K; the
-/// golden's tolerance leaves the 0.5.2 result 60.3 mK from its own
-/// 1e-12 solution and this one 57.8 mK.  The largest wall heat a fluid
-/// balance missed at a step's final outer iteration falls from 38 W
-/// to 0.42 W.  Measured move 6.0 mK (`.solidNodes.s0.temperature[99]`).
-/// Chilldown times per station agree to 4e-8 s at 1e-12.
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 2.5e-8 K; the
+// golden's tolerance leaves the 0.5.2 result 60.3 mK from its own
+// 1e-12 solution and this one 57.8 mK.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 38 W
+// to 0.42 W.  Measured move 6.0 mK (`.solidNodes.s0.temperature[99]`).
+// Chilldown times per station agree to 4e-8 s at 1e-12.
 golden!(
     cryogenic_line_chilldown_two_phase,
     "builders",
