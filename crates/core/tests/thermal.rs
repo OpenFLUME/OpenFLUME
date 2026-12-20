@@ -96,7 +96,7 @@ fn one_d_conduction_rod_steady_temperatures_linear_within_1e_9_heat_rate_exact()
 fn series_resistance_network_total_q_matches_hand_calc_within_0_1_percent() {
     let (k, a, l, h, t_amb, t_fluid) = (10.0, 0.01, 0.1, 100.0, 400.0, 300.0);
     let res = steady(&cfg(make_config(
-        json!([bnd("f1", t_fluid)]),
+        json!([bnd("f1", t_fluid), bnd("f2", t_fluid)]),
         json!([
             { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": t_amb },
             { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
@@ -105,7 +105,7 @@ fn series_resistance_network_total_q_matches_hand_calc_within_0_1_percent() {
             { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": k, "area": a, "length": l } },
             { "id": "conv1", "from": "s1", "to": "f1", "type": { "kind": "convection", "h": h, "area": a } }
         ]),
-        json!([{ "id": "dummy", "from": "f1", "to": "f1", "component": { "type": "flowSource", "massFlow": 0 } }]),
+        json!([{ "id": "dummy", "from": "f1", "to": "f2", "component": { "type": "flowSource", "massFlow": 0 } }]),
     )));
     assert!(res.converged);
     let (r_cond, r_conv) = (l / (k * a), 1.0 / (h * a));

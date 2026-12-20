@@ -58,7 +58,11 @@ fn seeds_two_phase_quality_from_a_steady_result_when_present() {
         ],
         "branches": [pipe("p1", "A", "B", 1.0)]
     }));
-    let r = steady(&c);
+    // The quality makes the model invalid, so the result to seed from comes
+    // from the same network without it.
+    let mut solvable = c.clone();
+    solvable.nodes[1].quality = None;
+    let r = steady(&solvable);
     // Incompressible results carry no quality: the seed removes it.
     let seeded = seed_config_from_result(&c, &SolveResult::Steady(Box::new(r)));
     assert_eq!(node(&seeded, "B").quality, None);

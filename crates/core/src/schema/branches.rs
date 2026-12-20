@@ -304,6 +304,11 @@ pub enum BranchComponent {
         position: Param,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         position_schedule: Option<Vec<Pair>>,
+        /// Closed-valve leakage as a fraction of the open `C_d A`, in (0, 1).
+        /// The effective area never falls below `leakage · C_d A`. Omitted:
+        /// the effective area never falls below 1e-9 m².
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leakage: Option<Param>,
     },
     CheckValve {
         area: Param,
@@ -338,6 +343,10 @@ pub enum BranchComponent {
         /// Initial fractional opening in \[0,1\] at t=0. Default 0 (closed).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         initial_position: Option<Param>,
+        /// Seated-poppet leakage as a fraction of the open `C_d A`, in
+        /// (0, 1); as for `Valve::leakage`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leakage: Option<Param>,
     },
     ReliefValve {
         crack_pressure: Param,
@@ -700,7 +709,7 @@ impl ComponentKind {
             ComponentKind::Orifice => &["area", "cd"],
             ComponentKind::CavitatingVenturi => &["throatArea", "cd", "recoveryFactor"],
             ComponentKind::Resistance => &["k", "area"],
-            ComponentKind::Valve => &["area", "cd", "position"],
+            ComponentKind::Valve => &["area", "cd", "position", "leakage"],
             ComponentKind::CheckValve => &["area", "cd"],
             ComponentKind::DynamicCheckValve => &[
                 "area",
@@ -712,6 +721,7 @@ impl ComponentKind {
                 "damping",
                 "stroke",
                 "initialPosition",
+                "leakage",
             ],
             ComponentKind::ReliefValve => &["crackPressure", "fullOpenPressure", "area", "cd"],
             ComponentKind::Pump => &[
@@ -916,11 +926,13 @@ impl BranchComponent {
                 cd,
                 position,
                 position_schedule,
+                leakage,
             } => {
                 put!("area", param(area));
                 put!("cd", param(cd));
                 put!("position", param(position));
                 put_other!("positionSchedule", position_schedule);
+                put_param!("leakage", leakage);
             }
             BranchComponent::CheckValve { area, cd } => {
                 put!("area", param(area));
@@ -936,6 +948,7 @@ impl BranchComponent {
                 stroke,
                 disc_area,
                 initial_position,
+                leakage,
             } => {
                 put!("area", param(area));
                 put!("cd", param(cd));
@@ -946,6 +959,7 @@ impl BranchComponent {
                 put!("stroke", param(stroke));
                 put_param!("discArea", disc_area);
                 put_param!("initialPosition", initial_position);
+                put_param!("leakage", leakage);
             }
             BranchComponent::ReliefValve {
                 crack_pressure,

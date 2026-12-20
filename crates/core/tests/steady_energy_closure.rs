@@ -256,17 +256,16 @@ fn steady_solid_heat_reaches_fluid_that_starts_at_the_solid_temperature() {
 }
 
 /// The shipped examples whose solids start at their coolant's temperature
-/// close their energy balance when run steady.
+/// close their energy balance when run steady.  The models stay transient,
+/// as `solve --mode steady` runs them: in steady mode they would not
+/// validate (a controller and a current schedule).
 #[test]
 fn steady_runs_of_solid_heat_examples_close_their_energy_balance() {
     for slug in [
         "phase-change-battery-buffer",
         "thermoelectric-detector-cooler",
     ] {
-        let mut config = example(slug);
-        let mut v = to_json(&config);
-        v["settings"]["mode"] = json!("steady");
-        config = cfg(v);
+        let config = example(slug);
         let r = steady(&config);
         assert!(r.converged, "{slug}");
         let c = r.energy_closure.as_ref().unwrap();

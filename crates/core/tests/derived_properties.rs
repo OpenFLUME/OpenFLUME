@@ -127,8 +127,11 @@ fn conductor_heat_flux_is_the_heat_rate_divided_by_the_transfer_area() {
             { "id": "B", "type": "boundary", "pressure": 1e5, "temperature": 300 }
         ],
         "branches": [{ "id": "p1", "from": "A", "to": "B", "component": { "type": "pipe", "length": 1, "diameter": 0.02, "roughness": 1e-5 } }],
-        "solidNodes": [{ "id": "w", "type": "solid", "temperature": 500 }],
-        "conductors": [{ "id": "c1", "from": "w", "to": "A", "type": { "kind": "conduction", "k": 15, "area": 0.25, "length": 0.01 } }]
+        "solidNodes": [
+            { "id": "w", "type": "solid", "temperature": 500 },
+            { "id": "amb", "type": "ambient", "temperature": 300 }
+        ],
+        "conductors": [{ "id": "c1", "from": "w", "to": "amb", "type": { "kind": "conduction", "k": 15, "area": 0.25, "length": 0.01 } }]
     })));
     let c = &res.conductors.as_ref().unwrap()["c1"];
     assert_close!(c.heat_flux.unwrap(), c.heat_rate / 0.25, 9);

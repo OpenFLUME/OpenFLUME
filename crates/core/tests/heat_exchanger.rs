@@ -547,6 +547,8 @@ fn ln2_precooler(segments: Option<u32>) -> NetworkConfig {
         v["nodes"][i]["pressure"] = json!(p);
     }
     v["nodes"][4]["quality"] = json!(0.0);
+    // A boundary is set by (P, T) or (P, quality), not both.
+    v["nodes"][4].as_object_mut().unwrap().remove("temperature");
     v["nodes"][5]["temperature"] = json!(84.0);
     cfg(v)
 }

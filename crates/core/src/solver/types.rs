@@ -51,6 +51,7 @@ use crate::schema::{
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
 use crate::thermoelectric::ThermoelectricModel;
 use crate::usercode::expression::ExpressionError;
+use crate::validate::ValidationIssue;
 
 /// A solver failure.
 ///
@@ -123,6 +124,13 @@ pub enum SolverError {
     UnknownJunctionNode { junction: String, node: NodeId },
     #[error("buildSolverContext: junction {junction} inlet references missing branch \"{branch}\"")]
     JunctionMissingBranch { junction: String, branch: BranchId },
+    /// The model fails semantic validation (`validate::validate_network`).
+    /// The solve entry points refuse it: several invalid models converge to
+    /// a non-physical state instead of failing, e.g. a reacting junction
+    /// without `settings.kineticEnergy` has no energy row for its CEA closure
+    /// to replace and settles at the mixing temperature of its inlets.
+    #[error("the model failed validation: {}", issue_list(.issues))]
+    InvalidModel { issues: Vec<ValidationIssue> },
     /// A formula-bound conductor `k` reached the solver unresolved.
     #[error("unresolved formula parameter {{ expr: {expr:?} }} reached the solver")]
     UnresolvedFormula { expr: String },
@@ -197,6 +205,16 @@ pub enum SolverError {
 }
 
 pub type SolverResult<T> = Result<T, SolverError>;
+
+/// The validation messages of [`SolverError::InvalidModel`], one sentence
+/// list.
+fn issue_list(issues: &[ValidationIssue]) -> String {
+    issues
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
 
 /// How the momentum row of a branch is closed.  The answer is a static property
 /// of the component, so it is classified once at context build.

@@ -1068,7 +1068,7 @@ every physical-coordinate axis; pipe and heated-pipe length, diameter,
 roughness, elevation and $UA$; bend diameter and $r/D$; branch areas, discharge
 coefficients and the mechanical parameters of `dynamicCheckValve` (`mass`,
 `springRate`, `preload`, `damping`, `stroke`, `initialPosition`, `discArea`);
-conductor area, length, emissivity and view factor; and convection-correlation
+the `leakage` of `valve` and `dynamicCheckValve`; conductor area, length, emissivity and view factor; and convection-correlation
 geometry; and a `fuelAir` junction's `fuelFlow`. A formula references the static model, for example
 `pipe('seg1').surfaceArea`, and is resolved once before each solve. It keeps
 geometry consistent; it is not feedback from the solution.
@@ -1847,22 +1847,35 @@ Reynolds number.
 Effective discharge area scales with position $p(t)$, optionally driven by a
 schedule:
 
-$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d Ap\right)^2}, \qquad \left(C_d A p\right)_\text{eff} = \max\left(pC_d A, 10^{-9}\right)$$
+$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \begin{cases} C_d A \max\left(p, \lambda\right) & \text{with } \texttt{leakage} = \lambda \\ \max\left(pC_d A, 10^{-9}\ \text{m}^2\right) & \text{without} \end{cases}$$
 
-The floor area at $p = 0$ keeps the Jacobian non-singular; a fully closed valve
-therefore leaks negligibly rather than dividing by zero.
+The floor keeps the pressure drop finite at $p = 0$, so a closed valve leaks.
+Set `leakage`, the closed-valve leak as a fraction $\lambda$ of the open
+$C_d A$ in (0, 1), to bound that leak by the valve's own size: a closed valve
+then passes at most the fraction $\lambda$ of its open flow at the same
+$\Delta P$, the way seat leakage is rated (ANSI/FCI 70-2 gives 0.5 %, 0.1 %
+and 0.01 % of rated capacity for Classes II, III and IV). Below the zero-flow
+threshold of 10⁻⁷ kg/s the solver uses the secant $\Delta P = \dot m\,\dot
+m_0/(2\rho (C_dAp)_\text{eff}^2)$, which leaks less still. Any $\lambda > 0$
+keeps the Jacobian non-singular, and a node isolated behind closed valves keeps
+a defined pressure in a steady solve. Without `leakage` the floor is an absolute
+10⁻⁹ m², which is a large fraction of the open flow of a small valve: a closed
+valve of $C_d A$ = 10⁻⁸ m² passes 10 % of its open flow.
 
 #### 4.3.7 Check valve
 
-Forward flow behaves as an orifice; reverse flow meets a smooth, very large
-resistance:
+Forward flow is an orifice; reverse flow meets the orifice law plus a very
+large linear resistance:
 
-$$\Delta P = C\dot m|\dot m| + R(\dot m)\dot m$$
+$$\Delta P = \begin{cases} C\dot m^2 & \dot m \ge 0 \\ C\dot m|\dot m| + R_0\dot m & \dot m < 0 \end{cases}$$
 
-with $C = 1/(2\rho C_d^2 A^2)$, $R(\dot m) = R_0 (1 - s)$,
-$s = \tfrac12\left[1 + \tanh(\dot m/\epsilon)\right]$, $R_0 = 10^{11}$, and
-$\epsilon = 10^{-3}$. The `tanh` switch is deliberate: a hard discontinuity at
-zero flow would stall Newton iteration.
+with $C = 1/(2\rho C_d^2 A^2)$ and $R_0 = 10^{11}$ Pa/(kg/s), so reverse flow
+leaks $10^{-11}$ kg/s per pascal of reverse drop. Any forward flow is the
+orifice flow of the same $C_d A$, however small. $\Delta P(\dot m)$ is
+continuous and increasing with a positive slope on both sides of zero flow, so
+Newton iteration has one root and a non-singular Jacobian. Below the zero-flow
+threshold $\dot m_0 = 10^{-7}$ kg/s the forward branch is the secant
+$C\dot m_0\dot m$, as for every other branch.
 
 #### 4.3.8 Dynamic check valve
 
@@ -1880,7 +1893,10 @@ pressure is $\Delta P_\text{crack} \approx F_\text{preload}/A_\text{disc}$.
 Fractional opening $p = x/x_\text{stroke}$ then drives the same orifice
 relation as `valve`/`checkValve`:
 
-$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \max\left(pC_dA, 10^{-9}\right)$$
+$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}$$
+
+with the floor of `valve` (§4.3.6): $C_dA\max(p, \lambda)$ with `leakage`
+$\lambda$, else $\max(pC_dA, 10^{-9}\ \text{m}^2)$.
 
 The ODE is integrated once per accepted transient step (semi-implicit Euler)
 with the pressure differential of the step just solved, never inside the Newton
@@ -2029,11 +2045,19 @@ takes.
 
 #### 4.3.14 Regulator
 
-Holds downstream pressure at a set point using a smooth minimum between the set
-pressure and an orifice-like upstream drop, so the component acts as a regulator
-while it has authority and as a restriction when it does not:
+An ideal regulator from `from` (inlet) to `to` (outlet) with three states.
+It holds the outlet at the set point while it has authority and flow passes. It
+locks up, with no flow, when the outlet is above the set point, and the outlet
+pressure then follows whatever is downstream. When the supply cannot hold the
+set point it is an orifice of `maxCdA`:
 
-$$P_\text{down} - \text{softmin}\left(P_\text{set}, P_\text{up} - \Delta P_\text{orifice}(\dot m)\right) = 0$$
+$$P_\text{out} - \text{softmin}\left(P_\text{eff}, P_\text{in} - \Delta P_\text{orifice}(\dot m)\right) = 0, \qquad P_\text{eff} = \max\left(P_\text{set}, P_\text{out} - P_\text{set}\frac{\dot m}{\dot m^*}\right)$$
+
+with $\dot m^* = (C_dA)_\text{max}\sqrt{2\rho P_\text{set}}$. $P_\text{eff}$ is
+the lockup condition: the row is the set-point row while
+$P_\text{out} - P_\text{set} < P_\text{set}\,\dot m/\dot m^*$, and reduces to
+$\dot m = 0$ above it. The regulator has no droop and no lockup band: it reopens
+as soon as the outlet falls to the set point.
 
 #### 4.3.15 Heated pipe
 
@@ -3300,8 +3324,11 @@ fn main() {
 `should_abort` or `cancel` lets a caller stop a run early; the result then
 carries the partial trajectory with `aborted`. Check `result.converged` before
 using any number. The solver returns its best state either way. Failures other
-than non-convergence (an invalid network, a user-code error) are
-`Err(SolverError)`.
+than non-convergence are `Err(SolverError)`. `solve_steady` and
+`solve_transient` validate the model as written, in its own `settings.mode`,
+and refuse a model that `validate_network` rejects with
+`SolverError::InvalidModel`, which carries the `ValidationIssue`s. A user-code
+error mid-solve is another variant.
 
 ### 5.6 User-authored components
 
@@ -5283,11 +5310,11 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `type`              | Label               | Parameters                                                                                           | Relation | Restrictions                                                   |
 | ------------------- | ------------------- | ---------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------- |
 | `pipe`              | Pipe                | `length`, `diameter`, `roughness`, `elevationChange?`, `inertia?`, `frictionFactor?`, `diameterOut?` | §4.3.1   | `inertia` transient-only                                       |
-| `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`                                                        | §4.3.6   | `position` on [0,1]                                            |
+| `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`, `leakage?`                                            | §4.3.6   | `position` on [0,1]; `leakage` on (0,1)                        |
 | `orifice`           | Orifice             | `area`, `cd`                                                                                         | §4.3.2   | $Y(r,\kappa)$ from the branch fluid; chokes when $r < r_*$     |
 | `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm), `efficiency?`, `lockedRotorK?`, `lockedRotorArea?` | §4.3.10  | rise must decrease monotonically; locked-rotor fields at `speed` 0 and on a shaft |
 | `checkValve`        | Check valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
-| `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`  | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1] |
+| `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`, `leakage?` | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1]; `leakage` on (0,1) |
 | `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
 | `flowSource`        | Flow source         | `massFlow`, `massFlowSchedule?`                                                                      | §4.3.13  | —                                                              |
 | `cavitatingVenturi` | Cavitating venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid`                                           |

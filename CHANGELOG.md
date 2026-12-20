@@ -9,8 +9,15 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Added
+
+- `valve` and `dynamicCheckValve` take an optional `leakage`: the closed-valve leak as a fraction of the open CdA, in (0, 1). A closed valve then passes at most that fraction of its open flow at the same pressure drop. Without it a closed valve keeps the absolute 1e-9 m² floor and gives the same results as before.
+
 ### Fixed
 
+- `regulator` locks up when its outlet is above the set point: it passes no flow and the outlet pressure follows the downstream side, then reopens and holds the set point once the outlet falls to it. A transient with the line prepressurized above the set point did not converge: the regulator neither closed nor held the set point. Regulators that never see their outlet above the set point give the same results.
+- `checkValve` passes the orifice flow of its CdA in forward flow at any flow rate. A switch of fixed width 1e-3 kg/s added a blocking resistance to forward flows below a few g/s, and a check valve that should pass 1.8e-4 kg/s of helium passed 0.6 % of it. Reverse flow is blocked as before.
+- `solve_steady` and `solve_transient` refuse a model that `validate_network` rejects with a typed `SolverError::InvalidModel` that carries the validation issues. They used to solve it, and some invalid models converged to a non-physical state: a `ceaTable` reacting junction with `settings.kineticEnergy` off gave an 80.7 K combustion chamber. The command line, Python and the editor validated before solving and are unchanged. `openflume solve --mode` and Python `solve(mode=…)` validate the model in its own `settings.mode`, as before.
 - A convection conductor between a `solid` node with heat capacity and a fluid node conserves energy at any hA, in steady and transient solves and for every fluid model: the heat the fluid gains equals the heat the solid loses. At large hA the fluid used to gain more than the solid gave, by 32 % for a helium tank at hA = 1e5 W/K, and a steady wall heat input of 1000 W could be reported as converged with none of it in the fluid. Results of models with such ties move toward the fully converged solution: the **Cryogenic line cooldown** first step by 6.2 K, **Phase-change battery buffer** by up to 0.40 K, **MESSENGER dual-mode propulsion** by up to 15 mK and the **Spacecraft radiator panel** loop by 6.4 mK; the other shipped examples by less than 1 mK.
 
 ## [0.5.2] - 2026-12-18

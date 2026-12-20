@@ -103,7 +103,9 @@ pub struct SolveOptions<'a> {
     pub cancel: Option<CancelToken>,
 }
 
-/// Validate and solve `config`. `options.mode` overrides `settings.mode`.
+/// Validate and solve `config`. `options.mode` overrides `settings.mode` as
+/// the solver to run; the model is validated as written, in its own
+/// `settings.mode`, by this function and again by the solver entry point.
 ///
 /// The result is returned even when it did not converge: the solver reports
 /// its best state either way, so check [`Solution::converged`].
@@ -118,8 +120,6 @@ pub fn solve(config: &NetworkConfig, options: SolveOptions<'_>) -> Result<Soluti
         cancel,
     } = options;
     let mode = mode.unwrap_or(config.settings.mode);
-    let mut config = config.clone();
-    config.settings.mode = mode;
     match mode {
         SolveMode::Steady => {
             let mut on_progress = on_progress;
@@ -135,7 +135,7 @@ pub fn solve(config: &NetworkConfig, options: SolveOptions<'_>) -> Result<Soluti
                 should_abort: None,
                 cancel,
             };
-            Ok(Solution::Steady(solve_steady(&config, opts)?))
+            Ok(Solution::Steady(solve_steady(config, opts)?))
         }
         SolveMode::Transient => {
             let mut on_progress = on_progress;
@@ -155,7 +155,7 @@ pub fn solve(config: &NetworkConfig, options: SolveOptions<'_>) -> Result<Soluti
                 should_abort: None,
                 cancel,
             };
-            Ok(Solution::Transient(solve_transient(&config, opts)?))
+            Ok(Solution::Transient(solve_transient(config, opts)?))
         }
     }
 }

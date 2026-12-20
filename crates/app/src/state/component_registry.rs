@@ -243,6 +243,7 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             cd: p(0.6),
             position: p(1.0),
             position_schedule: None,
+            leakage: None,
         },
         "orifice" => B::Orifice {
             area: p(0.001),
@@ -276,6 +277,7 @@ pub fn default_component(type_name: &str) -> Option<BranchComponent> {
             stroke: p(0.005),
             disc_area: None,
             initial_position: Some(p(0.0)),
+            leakage: None,
         },
         "flowSource" => B::FlowSource {
             mass_flow: p(0.1),

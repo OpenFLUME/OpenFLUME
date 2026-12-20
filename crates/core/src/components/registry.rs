@@ -99,12 +99,16 @@ pub fn construct_branch_component(
             cd,
             position,
             position_schedule,
-        } => Box::new(Valve::new(
-            area.resolved(),
-            cd.resolved(),
-            position.resolved(),
-            position_schedule.clone(),
-        )),
+            leakage,
+        } => Box::new(
+            Valve::new(
+                area.resolved(),
+                cd.resolved(),
+                position.resolved(),
+                position_schedule.clone(),
+            )
+            .with_leakage(leakage.resolved()),
+        ),
         C::CheckValve { area, cd } => Box::new(CheckValve::new(area.resolved(), cd.resolved())),
         C::DynamicCheckValve {
             area,
@@ -116,17 +120,21 @@ pub fn construct_branch_component(
             stroke,
             disc_area,
             initial_position,
-        } => Box::new(DynamicCheckValve::new(
-            area.resolved(),
-            cd.resolved(),
-            mass.resolved(),
-            spring_rate.resolved(),
-            preload.resolved(),
-            damping.resolved(),
-            stroke.resolved(),
-            disc_area.resolved(),
-            initial_position.resolved().unwrap_or(0.0),
-        )),
+            leakage,
+        } => Box::new(
+            DynamicCheckValve::new(
+                area.resolved(),
+                cd.resolved(),
+                mass.resolved(),
+                spring_rate.resolved(),
+                preload.resolved(),
+                damping.resolved(),
+                stroke.resolved(),
+                disc_area.resolved(),
+                initial_position.resolved().unwrap_or(0.0),
+            )
+            .with_leakage(leakage.resolved()),
+        ),
         C::ReliefValve {
             crack_pressure,
             full_open_pressure,

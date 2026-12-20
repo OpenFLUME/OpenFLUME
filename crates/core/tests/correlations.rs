@@ -513,7 +513,10 @@ mod constant_h_regression {
             "meta": { "name": "regression", "version": 2 },
             "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
             "fluid": { "model": "incompressible", "preset": "water" },
-            "nodes": [{ "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": t_fluid }],
+            "nodes": [
+                { "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": t_fluid },
+                { "id": "f2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": t_fluid }
+            ],
             "solidNodes": [
                 { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": t_amb },
                 { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
@@ -522,7 +525,7 @@ mod constant_h_regression {
                 { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": 10, "area": a, "length": 0.1 } },
                 { "id": "conv1", "from": "s1", "to": "f1", "type": { "kind": "convection", "h": h, "area": a } }
             ],
-            "branches": [{ "id": "dummy", "from": "f1", "to": "f1", "component": { "type": "flowSource", "massFlow": 0 } }]
+            "branches": [{ "id": "dummy", "from": "f1", "to": "f2", "component": { "type": "flowSource", "massFlow": 0 } }]
         })));
         assert!(res.converged);
         let expected = (t_amb - t_fluid) / (0.1 / (10.0 * a) + 1.0 / (h * a));
