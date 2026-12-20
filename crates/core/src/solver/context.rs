@@ -41,10 +41,35 @@ use crate::solid_properties::{
 };
 use crate::thermoelectric::{ModuleProperties, ThermoelectricModel};
 use crate::usercode::expression::{CompiledExpression, ExpressionError, compile_expression};
+use crate::validate::validate_resolved_network_issues;
 
 /// Resolve static parameter bindings (`resolveNetworkParametersOrThrow`).
 pub fn resolve_config(config: &NetworkConfig, caller: &str) -> SolverResult<ResolvedNetworkConfig> {
     Ok(resolve_network_parameters_or_err(config, caller)?)
+}
+
+/// [`resolve_config`], then refuse a model that fails semantic validation,
+/// for the public solve entry points.
+///
+/// The front ends validate before they solve; a library caller may not.  The
+/// solver cannot detect every invalid model itself: some converge to a
+/// non-physical state (issue #85: a `ceaTable` junction without
+/// `settings.kineticEnergy` settles at 80.7 K).  The model is validated as
+/// given, in its own `settings.mode`, which is what
+/// [`validate_network`](crate::validate::validate_network) checks, so the
+/// verdict is the same as the front ends'.  Validation is pure, so a valid
+/// model solves bit-identically.
+pub fn resolve_valid_config(
+    config: &NetworkConfig,
+    caller: &str,
+) -> SolverResult<ResolvedNetworkConfig> {
+    let resolved = resolve_config(config, caller)?;
+    let issues = validate_resolved_network_issues(&resolved);
+    if issues.is_empty() {
+        Ok(resolved)
+    } else {
+        Err(SolverError::InvalidModel { issues })
+    }
 }
 
 /// Build the immutable per-solve context.  Static parameter bindings are
