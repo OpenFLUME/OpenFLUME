@@ -139,9 +139,11 @@ def test_mode_override_warns_what_it_leaves_out():
         net.solve_steady()
     with pytest.warns(UserWarning, match=f"^{expected}$"):
         net.sweep({"settings.maxIterations": [1]}, mode="steady")
-    with pytest.warns(UserWarning, match="skips the transient-only checks of: internal node volumes"):
-        with pytest.raises(of.CoreError, match="endTime"):
-            of.example("three-pipe-junction").solve("transient")
+    with (
+        pytest.warns(UserWarning, match="skips the transient-only checks of: internal node volumes"),
+        pytest.raises(of.CoreError, match="endTime"),
+    ):
+        of.example("three-pipe-junction").solve("transient")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         of.example("Tank blowdown").solve("steady")  # none of the transient-only features
