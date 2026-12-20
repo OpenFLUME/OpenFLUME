@@ -325,6 +325,7 @@ pub fn validate_branches(
                 cd,
                 position,
                 position_schedule,
+                leakage,
             } => {
                 if pos(area) <= 0.0 {
                     sink.problem(param("area", ParamRule::Positive));
@@ -348,6 +349,12 @@ pub fn validate_branches(
                         sink.problem(ComponentProblem::ValvePositionScheduleValues);
                     }
                 }
+                if leakage
+                    .as_ref()
+                    .is_some_and(|l| !(pos(l) > 0.0 && pos(l) < 1.0))
+                {
+                    sink.problem(param("leakage", ParamRule::UnitOpen));
+                }
             }
             BranchComponent::CheckValve { area, cd } => {
                 if pos(area) <= 0.0 {
@@ -367,6 +374,7 @@ pub fn validate_branches(
                 stroke,
                 disc_area,
                 initial_position,
+                leakage,
             } => {
                 if pos(area) <= 0.0 {
                     sink.problem(param("area", ParamRule::Positive));
@@ -376,6 +384,12 @@ pub fn validate_branches(
                 }
                 if disc_area.as_ref().is_some_and(|d| pos(d) <= 0.0) {
                     sink.problem(param("discArea", ParamRule::Positive));
+                }
+                if leakage
+                    .as_ref()
+                    .is_some_and(|l| !(pos(l) > 0.0 && pos(l) < 1.0))
+                {
+                    sink.problem(param("leakage", ParamRule::UnitOpen));
                 }
                 if !(pos(mass) > 0.0) {
                     sink.problem(param("mass", ParamRule::Positive));

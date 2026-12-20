@@ -207,11 +207,16 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             req!("area", area);
         }
         BranchComponent::Valve {
-            area, cd, position, ..
+            area,
+            cd,
+            position,
+            leakage,
+            ..
         } => {
             req!("area", area);
             req!("cd", cd);
             req!("position", position);
+            optional!("leakage", leakage);
         }
         BranchComponent::DynamicCheckValve {
             area,
@@ -223,6 +228,7 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             stroke,
             disc_area,
             initial_position,
+            leakage,
         } => {
             req!("area", area);
             req!("cd", cd);
@@ -233,6 +239,7 @@ fn visit_component(f: Visitor<'_>, p: &str, c: &mut BranchComponent) {
             req!("damping", damping);
             req!("stroke", stroke);
             optional!("initialPosition", initial_position);
+            optional!("leakage", leakage);
         }
         BranchComponent::ReliefValve {
             crack_pressure,

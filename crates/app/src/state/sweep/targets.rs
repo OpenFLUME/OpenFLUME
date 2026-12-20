@@ -157,6 +157,7 @@ const VALVE: &Table = &[
     ("cd", DIMLESS.positive()),
     ("position", DIMLESS.range(0.0, 1.0)),
     // positionSchedule: array — excluded.
+    ("leakage", DIMLESS.range(0.0, 1.0)),
 ];
 const CHECK_VALVE: &Table = &[("area", AREA.positive()), ("cd", DIMLESS.positive())];
 const DYNAMIC_CHECK_VALVE: &Table = &[
@@ -170,6 +171,7 @@ const DYNAMIC_CHECK_VALVE: &Table = &[
     ("damping", DIMLESS.raw("N·s/m").nonneg()),
     ("stroke", LEN.positive()),
     ("initialPosition", DIMLESS.range(0.0, 1.0)),
+    ("leakage", DIMLESS.range(0.0, 1.0)),
 ];
 const RELIEF_VALVE: &Table = &[
     ("crackPressure", fs(Q::Pressure).nonneg()),

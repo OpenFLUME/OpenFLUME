@@ -6,8 +6,20 @@ use crate::js_compat::js_max;
 use crate::scalar::Scalar;
 use crate::schema::Pair;
 
-/// Valve: effective CdA scales with position; position = 0 uses a floor area
-/// so the Jacobian stays non-singular.
+/// Valve: effective CdA scales with position, down to a floor that keeps the
+/// pressure drop finite at position 0.
+///
+/// With `leakage` λ set, the floor is λ·C_d A: a closed valve passes the
+/// fraction λ of its open flow at the same ΔP, the way seat leakage is rated
+/// (ANSI/FCI 70-2-2013, *Control Valve Seat Leakage*, Classes II to IV, as a
+/// fraction of rated capacity). Without it the floor is an absolute
+/// 1e-9 m², whatever the valve size.
+///
+/// The floor is all the closed valve needs for a non-singular Jacobian:
+/// below the solver's zero-flow threshold ṁ_0 the drop is the secant
+/// ΔP = ṁ ṁ_0/(2ρ A_eff²), a finite linear resistance for any A_eff > 0, so
+/// the pressure of a node isolated behind closed valves stays determined in a
+/// steady solve.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Valve {
     pub area: f64,
@@ -19,6 +31,8 @@ pub struct Valve {
     /// design — controllers write it between steps without rebuilding the
     /// solver context.
     pub position_override: Option<f64>,
+    /// Closed-valve leakage λ as a fraction of the open C_d A, in (0, 1).
+    pub leakage: Option<f64>,
 }
 
 impl Valve {
@@ -29,7 +43,15 @@ impl Valve {
             position,
             position_schedule: schedule,
             position_override: None,
+            leakage: None,
         }
+    }
+
+    /// Set the closed-valve leakage fraction (`None`: the 1e-9 m² floor).
+    #[must_use]
+    pub fn with_leakage(mut self, leakage: Option<f64>) -> Self {
+        self.leakage = leakage;
+        self
     }
 
     pub fn get_position(&self, t: Option<f64>) -> f64 {
@@ -46,8 +68,18 @@ impl Valve {
 
     pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S, t: Option<f64>) -> S {
         let pos = self.get_position(t);
-        let eff_area = js_max(self.cd * self.area * pos, 1e-9);
+        let eff_area = closed_floor_area(self.cd * self.area, pos, self.leakage);
         (mdot * mdot.abs()) / (rho * 2.0 * eff_area * eff_area)
+    }
+}
+
+/// Effective area \[m²\] of a valve of open area `cd_a` at fractional opening
+/// `pos`: `cd_a · max(pos, λ)` with a leakage fraction λ, else
+/// `max(cd_a · pos, 1e-9)`. Shared with `DynamicCheckValve`.
+pub(crate) fn closed_floor_area(cd_a: f64, pos: f64, leakage: Option<f64>) -> f64 {
+    match leakage {
+        Some(l) => cd_a * js_max(pos, l),
+        None => js_max(cd_a * pos, 1e-9),
     }
 }
 

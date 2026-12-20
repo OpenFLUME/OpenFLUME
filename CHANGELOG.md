@@ -9,6 +9,15 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Added
+
+- `valve` and `dynamicCheckValve` take an optional `leakage`: the closed-valve leak as a fraction of the open CdA, in (0, 1). A closed valve then passes at most that fraction of its open flow at the same pressure drop. Without it a closed valve keeps the absolute 1e-9 m² floor and gives the same results as before.
+
+### Fixed
+
+- `regulator` locks up when its outlet is above the set point: it passes no flow and the outlet pressure follows the downstream side, then reopens and holds the set point once the outlet falls to it. A line prepressurized above the set point converged with a regulator that neither closed nor held the set point. Regulators that never see their outlet above the set point give the same results.
+- `checkValve` passes the orifice flow of its CdA in forward flow at any flow rate. A switch of fixed width 1e-3 kg/s added a blocking resistance to forward flows below a few g/s, and a check valve that should pass 1.8e-4 kg/s of helium passed 0.6 % of it. Reverse flow is blocked as before.
+
 ## [0.5.2] - 2026-12-18
 
 ### Added
