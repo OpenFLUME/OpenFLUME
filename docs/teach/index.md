@@ -11,7 +11,7 @@ hand, build or open the matching model, run it, and explain the difference.
 Each lab ends with an answer key you can strip out before handing it to
 students.
 
-OpenFLUME 0.5.0 is alpha software. In every lab the hand calculation comes
+In every lab the hand calculation comes
 first, and the solver result is something to check.
 
 ## Classroom features

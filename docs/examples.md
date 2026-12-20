@@ -507,5 +507,5 @@ no acoustic or water-hammer wave propagation; fluid inertia is lumped per
 branch. Cavitation is modeled only at the venturi closure, turbomachinery only
 as lumped maps on a shaft, and two-phase flow only as homogeneous equilibrium (HEM).
 Unlike fluids mix only in reacting junctions. A steady closed ideal-gas
-loop needs a pressure anchor. OpenFLUME is alpha software. The full list
+loop needs a pressure anchor. The full list
 is in user manual §1.7.

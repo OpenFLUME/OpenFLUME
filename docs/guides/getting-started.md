@@ -10,7 +10,7 @@ transient, then save your work. Local and Python installs are optional. The
 [user manual](../user-manual.md) covers each step in depth; its §2.3 is this
 walkthrough in reference form.
 
-OpenFLUME 0.5.0 is alpha software. Check it before you trust it. The first two
+Check OpenFLUME against a case you know before you rely on it. The first two
 steps show you how.
 
 ## 1. Open the app

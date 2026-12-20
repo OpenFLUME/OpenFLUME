@@ -131,8 +131,6 @@ them against your model before rebuilding.
   transient run.
 - Neither code's input decks can be imported.
 
-OpenFLUME 0.5.0 is alpha software.
-
 ## Rebuilding a model
 
 1. Inventory. List every lump or node, every path or branch, every thermal

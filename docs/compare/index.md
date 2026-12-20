@@ -11,9 +11,9 @@ attached. The best-known tools in this class are NASA's GFSSP and C&R
 Technologies' SINDA/FLUINT; several commercial 1-D system-simulation packages
 overlap with it.
 
-OpenFLUME is **Alpha software (version 0.5.0)**. The other tools have years or
-decades of production use behind them. OpenFLUME's case rests on access,
-transparency, and auditability.
+The other tools have years or decades of production use behind them.
+OpenFLUME is used in industry, and its case rests on access, transparency,
+and auditability.
 
 ## What OpenFLUME is
 
@@ -44,7 +44,7 @@ unverified here, not that the capability is missing.
 | **Installation**                  | None (browser) or a native desktop build                                                        | Installed desktop software                                                   | Installed desktop software                                     | Installed desktop software, or a toolbox inside a host platform (e.g. Simscape needs MATLAB/Simulink)                  |
 | **Source code available**         | Yes (MIT)                                                             | Check distributor                                                            | No (commercial)                                                | Generally no. Modelica libraries are often readable source                                                             |
 | **Data locality**                 | Runs locally in the browser; nothing leaves the machine               | Local                                                                        | Local                                                          | Local desktop. Check vendor for cloud options                                                                          |
-| **Maturity / heritage**           | Alpha; no flight or program qualification heritage                    | Long NASA use in propulsion and fluid systems                                | Long industry use in spacecraft and aerospace thermal analysis | Long industrial use in their target sectors                                                                            |
+| **Maturity / heritage**           | Used in industry; verification record published                       | Long NASA use in propulsion and fluid systems                                | Long industry use in spacecraft and aerospace thermal analysis | Long industrial use in their target sectors                                                                            |
 | **Formulation**                   | Node/branch finite volume, Newton–Raphson, backward Euler             | Node/branch finite volume (the formulation OpenFLUME follows)                | Lumped thermal network (SINDA) and fluid network (FLUINT)      | Varies by product                                                                                                      |
 | **Component library**             | 24 branch types plus user Rhai components                       | Extensive; user subroutines                                                  | Extensive; user logic                                          | Typically large, sector-specific libraries                                                                             |
 | **Two-phase**                     | HEM only (no Lockhart–Martinelli yet)                                 | Check documentation                                                          | Check vendor                                                   | Varies; check vendor                                                                                                   |
@@ -53,14 +53,13 @@ unverified here, not that the capability is missing.
 | **Verification evidence**         | Thirteen reports generated from live solves; tests in public CI       | Published NASA reports and papers                                            | Vendor documentation and sample problems                       | Vendor documentation                                                                                                   |
 | **Scripting**                     | Python package; `openflume` command line; Rust core library; plain-text `.fn` model files | Input files; check documentation                                             | Input decks with user logic                                    | Varies (APIs, co-simulation, FMI for some)                                                                             |
 | **Sharing a model**               | Exchange plain-text `.fn` files; the recipient needs only a browser   | Exchange input files                                                         | Exchange input files                                           | Exchange project files; recipient needs a license                                                                      |
-| **Support**                       | GitHub issues; no commercial support                                  | Check NASA                                                                   | Commercial support from C&R                                    | Commercial support from vendor                                                                                         |
+| **Support**                       | GitHub issues                                                       | Check NASA                                                                   | Commercial support from C&R                                    | Commercial support from vendor                                                                                         |
 
 ## Where OpenFLUME is weaker
 
 The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries).
 
-- **Alpha.** Version 0.5.0. Interfaces and file formats may change. Results
-  have no program, flight, or certification heritage.
+- **Pre-1.0.** Version 0.5.2. Interfaces and file formats may change.
 - **No shock capture.** Quasi-1-D compressible duct flow (Fanno and Rayleigh
   choking, converging–diverging nozzles) is supported. Normal shocks,
   separated nozzles, and supersonic-to-subsonic transitions are not. The
@@ -84,7 +83,7 @@ The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundarie
 - **Cryogenic chilldown** is validated only to about a factor-of-1.6 band on
   chilldown time at three segments, with the subcooled-nitrogen rows at its edge
   and sensitive to unpublished inputs ([§8.4](../user-manual.md#_8-4-validation-against-experiment)).
-- **No commercial support.**
+- **Support** is through GitHub issues.
 
 ## Where OpenFLUME is stronger
 

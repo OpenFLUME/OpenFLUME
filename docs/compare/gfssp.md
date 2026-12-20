@@ -9,8 +9,7 @@ OpenFLUME is a GFSSP-style network solver you can open in a browser, read,
 script, and share. It reproduces several published GFSSP results; for work
 that needs GFSSP's features or heritage, GFSSP remains the right tool.
 
-OpenFLUME is not affiliated with or endorsed by NASA. It is Alpha software
-(version 0.5.0) with none of GFSSP's program heritage.
+OpenFLUME is not affiliated with or endorsed by NASA.
 
 ## About GFSSP
 
@@ -169,8 +168,9 @@ From [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries):
 - **Smaller, younger component library** (24 branch types plus user
   sandboxed Rhai components). User code is sandboxed but still decides the physics it returns.
 - **Steady closed ideal-gas loops** need a pressure anchor.
-- **Alpha, no flight or program qualification.** Check results against the
-  [verification record](../validation/index.md).
+- **Qualification.** OpenFLUME carries no NASA program qualification. The
+  [verification record](../validation/index.md) shows what the results are
+  checked against.
 
 ## Example links
 

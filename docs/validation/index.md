@@ -5,7 +5,7 @@ description: How OpenFLUME is checked. Analytic verification, code-to-code bench
 
 # Verification and validation
 
-OpenFLUME is alpha software. Check a result before you rely on it. The
+Check a result before you rely on it. The
 evidence is below: what class each result belongs to, how the reports are
 produced, how often the checks run, and where the evidence stops.
 

@@ -9,8 +9,7 @@ OpenFLUME is an open-source thermal and fluid network solver that overlaps
 with SINDA/FLUINT, reproduces some of its sample results, and falls short of
 it in several specific areas listed below.
 
-OpenFLUME is not affiliated with C&R Technologies. It is Alpha software
-(version 0.5.0).
+OpenFLUME is not affiliated with C&R Technologies.
 
 ## About SINDA/FLUINT
 
@@ -142,7 +141,7 @@ _Radiation–convection equilibrium, from the
 From [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries), plus
 the thermal-specific points above:
 
-- **Alpha, no flight heritage, no commercial support.**
+- **Support** is through GitHub issues.
 - **Segregated solid–fluid coupling** does not converge at very high NTU per
   node (see Sample F above). A two-stream exchanger built as one
   `heatExchanger` element
