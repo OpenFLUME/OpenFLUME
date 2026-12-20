@@ -308,7 +308,7 @@ fn every_real_fluid_example_and_builder_has_a_case() {
 }
 
 // ── examples ────────────────────────────────────────────────────────────
-// Measured 3.8e-8 (.conductors.ax6.heatFlux); 1 → 1 iterations.
+// Measured 3.9e-8 (.conductors.ax6.heatFlux); 0 → 0 iterations.
 case!(
     spacecraft_radiator,
     "examples",
@@ -364,7 +364,7 @@ case!(
     "n2o-self-pressurizing-feed",
     tol(1e-10)
 );
-// Measured 1.0e-7 (.branches.FT1LV.dP[3222]); Newton 38530 → 38530.  The
+// Measured 1.1e-7 (.branches.FT1LV.dP[3222]); Newton 22569 → 22569.  The
 // twelve 4.4 N thrusters do not fire, and their flow sources carry
 // 1e-27 kg/s of linear-solve noise in both runs, so numbers below 1e-20
 // count as zero.  HEOS answers 93 % of the backend updates: the tables
@@ -378,103 +378,95 @@ case!(
 );
 
 // ── builders ────────────────────────────────────────────────────────────
-// Measured 1.1e-9 (.conductors.conv3.heatFlux[1]); Newton 6684 → 6684.
+// Measured 1.1e-9 (.conductors.conv3.heatFlux[1]); Newton 5892 → 5892.
 case!(
     chilldown2p_default,
     "builders",
     "chilldown2p-default",
     tol(5e-9)
 );
-// Measured 9.8e-7 (.conductors.cond1.heatRate[8]); Newton 3386 → 3386.
+// Measured 1.3e-8 (.conductors.conv4.heatFlux[1]); Newton 2198 → 2198.
 case!(
     chilldown2p_n4,
     "builders",
     "chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
     tol(2e-6)
 );
-// Measured 8.8e-8 (.conductors.conv2.heatFlux[5]); Newton 4122 → 4122.
+// Measured 4.5e-8 (.nodes.f2.thermalConductivity[5]); Newton 2367 → 2367.
 case!(
     chilldown2p_n3,
     "builders",
     "chilldown2p-n3-l60.96-p0.4257e6-dt10-end300",
     tol(2e-7)
 );
-// Dome-edge bifurcation at the t = 40→50 s step (sample 5), the step whose
-// Newton count jumps (HEOS 221, tabular 269): node f2 quenches into the dome
-// and the ≤ 1e-7 property difference selects a different branch of the
-// non-smooth dome-edge fixed point (docs/solver-convergence.md §2), the same
-// mechanism as the TypeScript-vs-HEOS bifurcation of
-// `chilldown2p_nbs_sub74` in `examples_golden.rs`.  Both solves certify
-// every step.  Through sample 4: measured 1.1e-7
-// (`.conductors.conv2.heatFlux[1]`); whole trajectory 1.1e-1 (f2 quality
-// at t = 100 s: 0.0056 vs 0.0050), Newton 2260 → 2319 (+2.6 %).
+// Compared through sample 4, the last step before the steps without a
+// reachable fixed point (from t = 40→50 s, `examples_golden.rs`), which
+// report non-converged in both runs: measured 7.3e-10
+// (`.nodes.f1.specificHeat[0]`).  Whole trajectory 1.3e-6
+// (`.conductors.cond2.heatFlux[20]`); Newton 27259 → 27304 (+0.2 %).
 case!(
     chilldown2p_subcooled,
     "builders",
     "chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
     prefix(5e-7, 5)
 );
-// Measured 3.5e-8 (.conductors.cond2.heatFlux[28]); Newton 11767 → 11767.
+// Measured 4.3e-8 (.conductors.cond2.heatRate[16]); Newton 2731 → 2731.
 case!(
     chilldown2p_lh2_dh,
     "builders",
     "chilldown2p-n3-lh2-darr-hartwig-p74.97psia-dt5-end150",
     tol(1e-7)
 );
-// Measured 3.3e-9 (.conductors.cond1.heatFlux[2]); Newton 364 → 364.
+// Measured 3.0e-9 (.conductors.cond1.heatRate[2]); Newton 364 → 364.
 case!(
     chilldown2p_ttwf,
     "builders",
     "chilldown2p-n2-l6-ttwf-dt2.5-end5",
     tol(1e-8)
 );
-// Measured 5.9e-10 (.conductors.cond1.heatFlux[2]); Newton 190 → 190.
+// Measured 1.6e-9 (.conductors.cond1.heatFlux[2]); Newton 193 → 193.
 case!(
     chilldown2p_ttwf_front,
     "builders",
     "chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5",
     tol(2e-9)
 );
-// Dome-edge bifurcation at the t = 45→50 s step (sample 10), after the
-// two-phase passage of node f1 (samples 8–9): HEOS certifies it in 42 Newton
-// iterations, tabular in 101, and the trajectories separate (whole
-// trajectory 3.3e-1 in `.conductors.conv0.heatFlux[10]`, Newton 1488 →
-// 1659, +11.5 %).  Same mechanism as `chilldown2p_subcooled`.  Through
-// sample 9: measured 8.2e-7 (`.nodes.f1.enthalpy[8]`).
+// Measured 6.9e-7 (`.nodes.f2.thermalConductivity[7]`); Newton 2403 → 2403.
+// The dome-edge steps from t = 35→40 s report non-converged in both runs
+// (`examples_golden.rs`); both land on the same states.
 case!(
     chilldown2p_nbs_sub61,
     "builders",
     "chilldown2p-nbs-subLN2-P61.74-flow-n3-end60",
-    prefix(2e-6, 10)
+    tol(2e-6)
 );
-// The case that already bifurcates between TypeScript and HEOS at sample
-// 15 (`examples_golden.rs`).  Against tabular the first separation is
-// earlier, at the t = 35→40 s step (sample 8), right after node f1's
-// two-phase sample 7 (Newton 110 → 104 on that step): 5.5e-3 at sample 8,
-// then 9.8e-1 at sample 16, where f2 is two-phase in one run and liquid in
-// the other; Newton 3170 → 3377 (+6.5 %).  Through sample 7: measured
-// 4.2e-9.
+// Compared through sample 6, the last step before the dome-edge steps that
+// report non-converged in both runs (from t = 30→35 s, `examples_golden.rs`):
+// measured 3.6e-9 (`.conductors.cond2.heatFlux[6]`).  From those steps the
+// ≤ 1e-7 property difference selects different outer iterates: 8.7e-8 at
+// sample 7, whole trajectory 1.4e-1 (`.nodes.f3.quality[20]`); Newton
+// 3903 → 3904.
 case!(
     chilldown2p_nbs_sub74,
     "builders",
     "chilldown2p-nbs-subLN2-P74.97-flow-n3-end100",
-    prefix(1e-8, 8)
+    prefix(1e-8, 7)
 );
-// Measured 9.6e-8 (.conductors.cond2.heatFlux[7]); Newton 1868 → 1868.
+// Measured 6.5e-9 (.conductors.cond2.heatRate[7]); Newton 1518 → 1518.
 case!(
     chilldown2p_nbs_sat86,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-flow-n3-end60",
     tol(2e-7)
 );
-// Measured 1.1e-8 (.nodes.f1.enthalpy[7]); Newton 2225 → 2225.
+// Measured 6.3e-9 (.conductors.conv3.heatFlux[1]); Newton 1879 → 1879.
 case!(
     chilldown2p_nbs_sat86_noinertia,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60",
     tol(5e-8)
 );
-// Measured 1.1e-9 (.conductors.conv3.heatFlux[1]); Newton 6684 → 6684.
+// Measured 1.1e-9 (.conductors.conv3.heatFlux[1]); Newton 5892 → 5892.
 case!(
     cryogenic_line_chilldown_two_phase,
     "builders",
