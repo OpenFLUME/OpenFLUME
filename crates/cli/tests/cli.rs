@@ -433,6 +433,16 @@ fn mode_override_runs_a_transient_model_steady() {
     assert!(v["iterations"].is_number());
 }
 
+/// The model is validated as written (transient, where controllers are
+/// valid), by the CLI and by the solver entry point alike, so `--mode steady`
+/// runs a model that has a controller.
+#[test]
+fn mode_override_runs_a_transient_model_with_a_controller_steady() {
+    let v = solve_json(&["example:electric-pump-feed-speed-ramp", "--mode", "steady"]);
+    assert!(v.get("times").is_none());
+    assert_eq!(v["converged"], Value::Bool(true));
+}
+
 #[test]
 fn transient_solve_with_a_shortened_end_time() {
     let v = solve_json(&["example:tank-blowdown", "--set", "settings.endTime=1"]);

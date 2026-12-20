@@ -70,6 +70,9 @@ openflume solve model.fn --variant "Big orifice"
   `kind.id.quantity` per history. Nested values (mass fractions, capillary
   state) are not flattened; use `--json` for those. A non-finite number is
   written as `nan`.
+- `--mode steady|transient` picks the solver. The model is validated as
+  written, in its own `settings.mode`, so `--mode steady` runs a transient
+  model that has controllers.
 - `--set PATH=VALUE` edits the model before it runs; see
   [Addressing values](#addressing-values). `--set` is applied after `--variant`.
 - `--variant NAME` runs a named [variant](user-manual.md) of the model,

@@ -11,7 +11,7 @@ use super::admissibility::{
 };
 use super::conductor_h::{compute_conductor_h_map, effective_h};
 use super::context::{
-    build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_config,
+    build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_valid_config,
 };
 use super::derived_properties::{branch_derived_properties, conductor_heat_flux, node_derived_map};
 use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
@@ -62,13 +62,16 @@ pub struct SteadyOptions<'a> {
 /// Picard iteration with an inner Newton–Raphson solver: hybrid
 /// analytic/finite-difference Jacobians, pseudo-transient continuation for
 /// real fluids, trust-region or line-search globalization.
+///
+/// A model that [`validate_network`](crate::validate::validate_network)
+/// rejects is refused with [`SolverError::InvalidModel`].
 pub fn solve_steady(
     input: &NetworkConfig,
     options: SteadyOptions<'_>,
 ) -> SolverResult<SteadyResult> {
-    // Defense in depth: replace any formula-bound fields with their static
-    // numbers and solve the resolved clone.
-    let resolved = resolve_config(input, "solveSteady")?;
+    // Replace any formula-bound fields with their static numbers, refuse an
+    // invalid model, and solve the resolved clone.
+    let resolved = resolve_valid_config(input, "solveSteady")?;
     let config: &NetworkConfig = &resolved;
     let mut ctx = build_solver_context_resolved(&resolved)?;
     let mut state = create_initial_state(&ctx, config)?;

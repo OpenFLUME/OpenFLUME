@@ -15,8 +15,9 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ### Fixed
 
-- `regulator` locks up when its outlet is above the set point: it passes no flow and the outlet pressure follows the downstream side, then reopens and holds the set point once the outlet falls to it. A line prepressurized above the set point converged with a regulator that neither closed nor held the set point. Regulators that never see their outlet above the set point give the same results.
+- `regulator` locks up when its outlet is above the set point: it passes no flow and the outlet pressure follows the downstream side, then reopens and holds the set point once the outlet falls to it. A transient with the line prepressurized above the set point did not converge: the regulator neither closed nor held the set point. Regulators that never see their outlet above the set point give the same results.
 - `checkValve` passes the orifice flow of its CdA in forward flow at any flow rate. A switch of fixed width 1e-3 kg/s added a blocking resistance to forward flows below a few g/s, and a check valve that should pass 1.8e-4 kg/s of helium passed 0.6 % of it. Reverse flow is blocked as before.
+- `solve_steady` and `solve_transient` refuse a model that `validate_network` rejects with a typed `SolverError::InvalidModel` that carries the validation issues. They used to solve it, and some invalid models converged to a non-physical state: a `ceaTable` reacting junction with `settings.kineticEnergy` off gave an 80.7 K combustion chamber. The command line, Python and the editor validated before solving and are unchanged. `openflume solve --mode` and Python `solve(mode=…)` validate the model in its own `settings.mode`, as before.
 
 ## [0.5.2] - 2026-12-18
 
