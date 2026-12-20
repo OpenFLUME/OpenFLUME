@@ -144,6 +144,23 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   hydraulics unchanged). Two hand-calculation tests take the pump work into
   their reference: `incomp_coolant_network.rs` (radiator rejects Q + W) and
   `examples.rs` (CDU duty = rack load + W).
+- **Regulator lockup** (issue #86). 0.4.1 to 0.5.2 had no closed state:
+  an outlet held above the set point by the downstream side had no
+  consistent solution. 0.5.3 adds the lockup complementarity
+  0 ≤ ṁ ⟂ P_out − P_set ≥ 0 to the row (`components/regulator.rs`). The
+  regulating and wide-open rows are bit-identical to 0.5.2
+  (`valve_closures.rs`). No golden and no validation report moves. One
+  shipped result moves: the MESSENGER example in steady mode, a degenerate
+  zero-flow state in which a regulated line may sit anywhere at or above the
+  set point; its regulated lines rise 0.011 and 0.089 Pa and its
+  zero-flow orifice drops move by ~1e-9 Pa. With `--backend heos` that
+  steady solve did not converge in 0.5.2 and converges in 0.5.3.
+- **Check-valve switch** (issue #87). 0.4.1 to 0.5.2 blended the reverse
+  blocking resistance into forward flow through a tanh of fixed width
+  1e-3 kg/s, so forward flows below a few g/s met most of R₀ = 1e11
+  Pa/(kg/s). 0.5.3 switches on the sign of ṁ: forward is the orifice law,
+  reverse adds R₀ṁ (`components/check_valve.rs`). No golden, report or
+  shipped example uses a check valve.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations
