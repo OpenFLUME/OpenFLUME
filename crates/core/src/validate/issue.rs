@@ -499,18 +499,11 @@ pub enum ValidationIssue {
     ControllerPumpCanStopWithoutLockedRotor { id: String, target: BranchId },
 
     // ---- valves ----
-    /// A warning, not an error: see [`super::valves::valve_leakage_warnings`].
-    #[error(
-        "{} {branch} has no leakage, so closed it keeps a flow-area floor of {} m² and passes {leak} of its open flow. Set leakage to the closed-valve leak as a fraction of the open flow, from the seat leakage class or vendor data",
-        .kind.issue_label(),
-        crate::js_compat::js_number_to_string(crate::components::valve::CLOSED_FLOOR_AREA)
-    )]
-    ValveFloorLeaks {
-        branch: BranchId,
-        kind: ComponentKind,
-        /// The closed flow over the open flow at the same ΔP, as a
-        /// percentage to two significant figures, e.g. `0.14 %`.
-        leak: String,
+    /// See [`super::valves::validate_steady_isolation`].
+    #[error("{}", isolation_message(.nodes, .valves))]
+    NodesIsolatedByClosedValves {
+        nodes: Vec<NodeId>,
+        valves: Vec<BranchId>,
     },
 
     // ---- settings ----
@@ -589,8 +582,8 @@ impl ValidationIssue {
             | ValidationIssue::InterfaceSteadyUndetermined { id } => {
                 Some((EntityKind::Interface, id.as_str()))
             }
-            ValidationIssue::ValveFloorLeaks { branch, .. } => {
-                Some((EntityKind::Branch, branch.as_str()))
+            ValidationIssue::NodesIsolatedByClosedValves { nodes, .. } => {
+                nodes.first().map(|n| (EntityKind::Node, n.as_str()))
             }
             ValidationIssue::NodeComplianceValue { node }
             | ValidationIssue::NodeComplianceBoundary { node }
@@ -666,6 +659,38 @@ impl ComponentKind {
 }
 
 /// Render typed issues as the legacy message strings.
+/// Ids in a sentence: `a`, `a and b`, `a, b and c`.
+fn id_list<T: AsRef<str>>(ids: &[T]) -> String {
+    match ids {
+        [] => String::new(),
+        [one] => one.as_ref().to_string(),
+        [head @ .., last] => format!(
+            "{} and {}",
+            head.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(", "),
+            last.as_ref()
+        ),
+    }
+}
+
+/// The message of [`ValidationIssue::NodesIsolatedByClosedValves`].
+fn isolation_message(nodes: &[NodeId], valves: &[BranchId]) -> String {
+    let (valve, cuts) = if valves.len() == 1 {
+        ("valve", "cuts")
+    } else {
+        ("valves", "cut")
+    };
+    let (node, pronoun) = if nodes.len() == 1 {
+        ("node", "it")
+    } else {
+        ("nodes", "them")
+    };
+    format!(
+        "Closed {valve} {} {cuts} {node} {} off from every boundary, so a steady solve has no pressure for {pronoun}. Open a valve, set its leakage, or solve a transient",
+        id_list(valves),
+        id_list(nodes)
+    )
+}
+
 pub fn issue_messages(issues: Vec<ValidationIssue>) -> Vec<String> {
     issues.into_iter().map(|i| i.to_string()).collect()
 }

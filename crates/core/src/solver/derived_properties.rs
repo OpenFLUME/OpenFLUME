@@ -201,6 +201,8 @@ pub fn branch_derived_properties(
         // State-dependent closure (fill / pinned status): at convergence the
         // momentum row IS P_from − P_to.
         || comp.as_any().is::<CapillaryChannel>()
+        // A shut valve's row is ṁ = 0; its drop is the endpoint difference.
+        || comp.closed(t)
     {
         p_from - p_to
     } else {

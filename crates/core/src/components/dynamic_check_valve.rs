@@ -1,6 +1,6 @@
 use std::any::Any;
 
-use super::valve::closed_floor_area;
+use super::valve::{effective_area, shut};
 use super::{BranchComponent, ComponentResult, ComponentSnapshot, DropContext};
 use crate::dual::Dual;
 use crate::js_compat::{js_max, js_min};
@@ -18,9 +18,9 @@ use crate::scalar::Scalar;
 /// `preload` is the spring's closing force at x = 0 (sets the cracking
 /// pressure ≈ preload / discArea, the ΔP at which the net force first turns
 /// positive). `position = x / stroke` in [0, 1] then drives the same
-/// effective-CdA orifice relation as Valve, with the same floor (`leakage`
-/// fraction of the open C_d A, else 1e-9 m²) so the drop stays finite fully
-/// shut.
+/// effective-CdA orifice relation as Valve. A seated poppet (x = 0) without
+/// `leakage` passes no flow, the shut valve of `Valve`: its momentum row is
+/// ṁ = 0. With `leakage` λ the seated poppet passes λ of its open flow.
 ///
 /// The ODE is integrated by `advance_state` — semi-implicit (symplectic)
 /// Euler with an inelastic hard stop at x = 0 and x = stroke — ONCE PER
@@ -94,7 +94,7 @@ impl DynamicCheckValve {
         }
     }
 
-    /// Set the seated-poppet leakage fraction (`None`: the 1e-9 m² floor).
+    /// Set the seated-poppet leakage fraction (`None`: a seated poppet seals).
     #[must_use]
     pub fn with_leakage(mut self, leakage: Option<f64>) -> Self {
         self.leakage = leakage;
@@ -110,8 +110,10 @@ impl DynamicCheckValve {
         }
     }
 
+    /// The orifice drop at the effective area; unbounded when the poppet is
+    /// seated without `leakage` ([`BranchComponent::closed`]).
     pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S) -> S {
-        let eff_area = closed_floor_area(self.cd * self.area, self.position(), self.leakage);
+        let eff_area = effective_area(self.cd * self.area, self.position(), self.leakage);
         (mdot * mdot.abs()) / (rho * 2.0 * eff_area * eff_area)
     }
 }
@@ -155,6 +157,10 @@ impl BranchComponent for DynamicCheckValve {
 
     fn area(&self) -> Option<f64> {
         Some(self.area)
+    }
+
+    fn closed(&self, _t: Option<f64>) -> bool {
+        shut(self.cd * self.area, self.position(), self.leakage)
     }
 
     fn is_stateful(&self) -> bool {
