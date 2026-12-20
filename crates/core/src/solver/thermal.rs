@@ -659,41 +659,52 @@ impl WallResponse {
         }
         t
     }
+}
 
-    /// Largest heat-rate mismatch \[W\] over the tied fluid nodes between the
-    /// walls as solved in `state` and the walls this response predicts at the
-    /// fluid temperatures of `state`: Σ G·(T_s − T_s(T_f)) per fluid node.
-    /// It is the energy a fluid balance that read this response failed to
-    /// receive.
-    pub fn mismatch(
-        &self,
-        ctx: &SolverContext,
-        state: &StepState,
-        h_map: Option<&HMap>,
-        t: Option<f64>,
-    ) -> SolverResult<f64> {
-        let t_f: Vec<f64> = self.fluid_nodes.iter().map(|&n| state.node_t[n]).collect();
-        let mut per_node = vec![0.0; self.fluid_nodes.len()];
-        for (ci, cond) in ctx.conductors.iter().enumerate() {
-            let Some((i, node)) = solid_fluid_tie(ctx, ci) else {
+/// Largest convection mismatch \[W\] of an internal fluid node: the heat its
+/// convection conductors carry at `state` with the h map `h_now`, against the
+/// heat its energy balance received, with the h map `h_used` and the walls
+/// read through `wall` at the fluid temperatures of `state`.  It is the
+/// energy by which that balance and the reported conductor heat disagree.
+pub fn convection_mismatch(
+    ctx: &SolverContext,
+    state: &StepState,
+    wall: Option<&WallResponse>,
+    h_used: &HMap,
+    h_now: &HMap,
+) -> f64 {
+    let t_f: Vec<f64> = wall.map_or_else(Vec::new, |w| {
+        w.fluid_nodes.iter().map(|&n| state.node_t[n]).collect()
+    });
+    let mut worst = 0.0;
+    for &node in &ctx.internal_nodes {
+        let n = &ctx.nodes[node];
+        let in_response = wall.is_some_and(|w| w.slot(node).is_some());
+        let mut diff = 0.0;
+        for &k in &ctx.convection_conductors[node] {
+            let cond = &ctx.conductors[k];
+            let ConductorKind::Convection { area, .. } = cond.kind else {
                 continue;
             };
-            let Some(slot) = self.slot(node) else {
-                continue;
+            let other = if cond.from == n.id {
+                cond.to_ref
+            } else {
+                cond.from_ref
             };
-            let g = conductance(
-                ctx,
-                ci,
-                cond.from_ref.temperature(state),
-                cond.to_ref.temperature(state),
-                h_map,
-                t,
-            )?;
-            let t_s = state.solid_t[ctx.solid_unknowns[i]];
-            per_node[slot] += g * (t_s - self.temperature(i, &t_f));
+            let t_now = other.temperature(state);
+            let t_read = match (other, wall) {
+                (TempRef::Solid(s), Some(w)) if in_response => {
+                    ctx.solid_index[s].map_or(t_now, |i| w.temperature(i, &t_f))
+                }
+                _ => t_now,
+            };
+            let t_node = state.node_t[node];
+            diff += effective_h(ctx, Some(h_now), k) * area * (t_now - t_node)
+                - effective_h(ctx, Some(h_used), k) * area * (t_read - t_node);
         }
-        Ok(per_node.iter().fold(0.0, |m: f64, v| js_max(m, v.abs())))
+        worst = js_max(worst, diff.abs());
     }
+    worst
 }
 
 /// `(thermal unknown, fluid node)` of convection conductor `ci` when it ties

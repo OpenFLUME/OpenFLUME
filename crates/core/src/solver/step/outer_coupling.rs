@@ -13,7 +13,9 @@ use crate::js_compat::js_max;
 use crate::solver::conductor_h::compute_conductor_h_map;
 use crate::solver::interfaces::InterfaceHistory;
 use crate::solver::kernel::KernelIo;
-use crate::solver::thermal::{ThermalOptions, WallResponse, solve_thermal_subsystem};
+use crate::solver::thermal::{
+    ThermalOptions, WallResponse, convection_mismatch, solve_thermal_subsystem,
+};
 use crate::solver::types::{SolverContext, SolverResult, StepState};
 
 use super::certification::{UNWEIGHTED, certifying_scaled_norm};
@@ -306,6 +308,7 @@ impl OuterLoop<'_> {
 
         // Recompute correlation-based h after the state update, then solve the
         // thermal subsystem.
+        let h_used = self.kernel.conductor_h_map.clone();
         self.kernel.conductor_h_map = compute_conductor_h_map(
             ctx,
             state,
@@ -338,20 +341,24 @@ impl OuterLoop<'_> {
             } else {
                 res.max_delta_t
             };
+        }
+        // The heat the fluid balances of this outer received against the
+        // conductor heat at the just-solved walls and the refreshed h map.
+        self.wall_mismatch = convection_mismatch(
+            ctx,
+            state,
+            self.kernel.wall_response.as_ref(),
+            &h_used,
+            &self.kernel.conductor_h_map,
+        );
+        if ctx.n_solid > 0 {
             let options = ThermalOptions {
                 dt: self.cfg.dt,
                 prev_state: self.cfg.prev_state,
                 t: self.cfg.t,
             };
-            let h_map = Some(&self.kernel.conductor_h_map);
-            // The heat the fluid balances of this outer missed: the walls
-            // they read (the response of the previous wall solve) against
-            // the walls just solved.
-            self.wall_mismatch = match &self.kernel.wall_response {
-                Some(w) => w.mismatch(ctx, state, h_map, self.cfg.t)?,
-                None => 0.0,
-            };
-            self.kernel.wall_response = WallResponse::build(ctx, state, options, h_map)?;
+            self.kernel.wall_response =
+                WallResponse::build(ctx, state, options, Some(&self.kernel.conductor_h_map))?;
         }
         Ok(max_delta_solid_t)
     }

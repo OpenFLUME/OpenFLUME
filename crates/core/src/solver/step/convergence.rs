@@ -158,12 +158,11 @@ impl OuterLoop<'_> {
             {
                 return Some(OuterExit::ResidualStagnated);
             }
-        } else if max_delta_t < fluid_tol && junctions_settled {
+        } else if max_delta_t < fluid_tol && junctions_settled && self.walls_settled() {
             // Legacy stalled-step test (non-extended paths): the state
             // stopped moving but the inner Newton did not meet tolerance.  A
-            // still-moving junction property lag is NOT a stall — the
-            // properties keep the residual moving, so let the iteration
-            // continue.
+            // still-moving junction property lag or wall is NOT a stall —
+            // they keep the residual moving, so let the iteration continue.
             self.stalled_outers += 1;
             if self.stalled_outers >= STALLED_OUTERS_LIMIT {
                 return Some(OuterExit::StateStalled);

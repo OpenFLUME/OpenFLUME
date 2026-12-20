@@ -9,6 +9,10 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- A convection conductor between a `solid` node with heat capacity and a fluid node conserves energy at any hA, in steady and transient solves and for every fluid model: the heat the fluid gains equals the heat the solid loses. At large hA the fluid used to gain more than the solid gave, by 32 % for a helium tank at hA = 1e5 W/K, and a steady wall heat input of 1000 W could be reported as converged with none of it in the fluid. Results of models with such ties move toward the fully converged solution: the **Cryogenic line cooldown** first step by 6.2 K, **Phase-change battery buffer** by up to 0.40 K, **MESSENGER dual-mode propulsion** by up to 15 mK and the **Spacecraft radiator panel** loop by 6.4 mK; the other shipped examples by less than 1 mK.
+
 ## [0.5.2] - 2026-12-18
 
 ### Added

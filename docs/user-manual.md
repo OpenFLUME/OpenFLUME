@@ -839,7 +839,13 @@ object discriminated by `kind`.
 
 The convection conductor is the only coupling between fluid and solid. It is
 implicit: the fluid node's and the solid node's energy residuals carry the same
-heat rate with opposite signs.
+heat rate with opposite signs. The solid temperatures are solved in their own
+Newton iteration, and each fluid energy balance reads a tied solid node through
+the solid's linear response to the fluid temperatures. A step is accepted only
+when the heat the fluid received and the conductor heat agree within
+`tolerance`·10⁷ W per fluid node (10 W at 10⁻⁶). With a constant `h`, a
+constant `cp` and only conduction and convection between the solid nodes, they
+agree to rounding at any hA.
 
 A `correlation` block computes $h$ from the local flow state. Its `model` is
 `dittusBoelter`, `miropolskii`, `darrHartwig` (also needs `axialPosition`),

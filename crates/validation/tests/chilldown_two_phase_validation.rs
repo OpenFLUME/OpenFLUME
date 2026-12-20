@@ -633,6 +633,12 @@ mod subcooled_flashing_chilldown_energy_conservation_invariant {
             // heatRate = G·(T_fluid − T_solid) ⇒ heat INTO the fluid CV is −wallHeat.
             let resid = in_flux - out_flux - wall_heat - storage;
             let rel = resid.abs() / in_flux.abs().max(1.0);
+            eprintln!(
+                "DBG t={} rel={rel:.4} resid={resid:.1} wall={wall_heat:.1} outers={:?} scaled={:?}",
+                res.times[k],
+                res.step_outer_iterations.as_ref().map(|v| v[k - 1]),
+                res.step_residuals_scaled.as_ref().map(|v| v[k - 1])
+            );
             if rel > worst_rel {
                 worst_rel = rel;
                 worst_k = k;
