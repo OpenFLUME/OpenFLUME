@@ -498,10 +498,21 @@ golden!(
 /// Newton iterates of step 1 now reproduce TypeScript bit for bit; measured
 /// 8.6e-13 (`seg1.dP[8]`, the same cancellation) at the analytic bar, every
 /// iteration count matching.  Scientific tier: ~9 s in the test profile.
+///
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-11 the 0.5.2 solver and this one agree to 1.9e-9 K; the golden's
+/// tolerance leaves the 0.5.2 result 18.8 µK from its own 1e-11 solution
+/// and this one 0.32 µK.  The largest wall heat a fluid balance missed at a
+/// step's final outer iteration falls from 12 mW to 1.6e-11 W.  Measured
+/// move 18.8 µK (`.nodes.chamberCoolant.temperature[2]`).
 #[cfg(feature = "scientific")]
 #[test]
 fn lox_rp1_thruster_transient() {
-    check_with("examples", "lox-rp-1-thruster-transient-startup", ANALYTIC);
+    check_with(
+        "examples",
+        "lox-rp-1-thruster-transient-startup",
+        moved(ANALYTIC, 5e-5),
+    );
 }
 // Golden move (#89), group A: the golden carries outer-iteration error.
 // The 0.5.2 solver does not converge this case at 1e-12; at 1e-10 it is
