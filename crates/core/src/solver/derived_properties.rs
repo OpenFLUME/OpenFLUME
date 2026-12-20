@@ -12,6 +12,7 @@
 
 use std::f64::consts::PI;
 
+use super::kernel::two_phase_restriction_inlet;
 use super::pressure_drop::component_pressure_drop;
 use super::types::{
     ConductorEntry, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
@@ -186,6 +187,11 @@ pub fn branch_derived_properties(
         )
         .is_some();
 
+    // A restriction fed by a two-phase mixture uses the homogeneous-equilibrium
+    // flow law, so its dP is the endpoint drop too.
+    let restriction_hem = matches!(b.closure, MomentumClosure::Orifice | MomentumClosure::Valve)
+        && two_phase_restriction_inlet(ctx, state, up);
+
     let p_from = state.node_p[b.from_idx];
     let p_to = state.node_p[b.to_idx];
     let d_p = if matches!(
@@ -198,6 +204,7 @@ pub fn branch_derived_properties(
             | MomentumClosure::Turbine
             | MomentumClosure::Compressor
     ) || orifice_uses_y
+        || restriction_hem
         // State-dependent closure (fill / pinned status): at convergence the
         // momentum row IS P_from − P_to.
         || comp.as_any().is::<CapillaryChannel>()

@@ -34,7 +34,7 @@ use crate::combustion::model::CombustionModel;
 use crate::components::factory::FactoryError;
 use crate::components::{
     BranchComponent, CavitatingVenturi, ComponentError, Compressor, FlowSource, Injector, Nozzle,
-    Orifice, Regulator, SharedFluid, Turbine,
+    Orifice, Regulator, SharedFluid, Turbine, Valve,
 };
 use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
@@ -222,9 +222,15 @@ fn issue_list(issues: &[ValidationIssue]) -> String {
 pub enum MomentumClosure {
     /// `ṁ − ṁ_imposed(t)` (FlowSource).
     FlowSource,
-    /// Y-factor closure in pressure units when the high-pressure node's fluid
-    /// supplies κ; otherwise the Bernoulli ΔP row (Orifice).
+    /// The homogeneous-equilibrium flow law in pressure units when the
+    /// high-pressure node is two-phase, the Y-factor closure in pressure
+    /// units when its fluid supplies κ; otherwise the Bernoulli ΔP row
+    /// (Orifice).
     Orifice,
+    /// The homogeneous-equilibrium flow law in pressure units when the
+    /// high-pressure node is two-phase; otherwise the ΔP row of its
+    /// Bernoulli drop (Valve).
+    Valve,
     /// `ṁ − ṁ_venturi(P_up, P_down, T_up)` (CavitatingVenturi).
     CavitatingVenturi,
     /// `P_down − softmin(P_set, P_up − ΔP)` (Regulator).
@@ -254,6 +260,8 @@ impl MomentumClosure {
             MomentumClosure::FlowSource
         } else if any.is::<Orifice>() {
             MomentumClosure::Orifice
+        } else if any.is::<Valve>() {
+            MomentumClosure::Valve
         } else if any.is::<CavitatingVenturi>() {
             MomentumClosure::CavitatingVenturi
         } else if any.is::<Regulator>() {
@@ -317,6 +325,11 @@ impl SolverBranch {
     /// The component of a [`MomentumClosure::Orifice`] branch.
     pub fn orifice(&self) -> SolverResult<&Orifice> {
         self.typed_component(MomentumClosure::Orifice)
+    }
+
+    /// The component of a [`MomentumClosure::Valve`] branch.
+    pub fn valve(&self) -> SolverResult<&Valve> {
+        self.typed_component(MomentumClosure::Valve)
     }
 
     /// The component of a [`MomentumClosure::CavitatingVenturi`] branch.
