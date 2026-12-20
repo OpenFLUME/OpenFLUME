@@ -19,18 +19,18 @@ from about 178.3 F and 163.7 F toward the cold end. The model is a
 resolved network of the extruded tubes, the sheet fins, radiation to a -280 F
 sink and imposed leg flows, solved panel by panel with the OpenFLUME steady
 solver. Over the 16 panel outlets of the two points the OpenFLUME
-error against the test is RMS 5.21, max 7.71, bias +4.98 F at the baseline resolution of 8
+error against the test is RMS 5.22, max 7.72, bias +4.99 F at the baseline resolution of 8
 segments per tube, against RMS 3.77, max 7.40, bias -1.66 F for the 1973 model and
 RMS 3.47, max 4.97, bias +2.69 F for the independent hand calculation. The OpenFLUME
-panel temperatures differ from the hand calculation by 2.61 F RMS
-(max 4.58 F) at N = 8 and by 0.51 F RMS (max 0.84 F)
+panel temperatures differ from the hand calculation by 2.62 F RMS
+(max 4.59 F) at N = 8 and by 0.52 F RMS (max 0.86 F)
 after the first-order discretization error is removed by extrapolation from
-4 and 8 segments. The model is warmer than the test by +4.98 F on average
-(+3.13 F extrapolated) and the hand calculation, which does not use
+4 and 8 segments. The model is warmer than the test by +4.99 F on average
+(+3.14 F extrapolated) and the hand calculation, which does not use
 OpenFLUME, has the same sign (+2.69 F). The offset to the test therefore
 comes from the physical inputs fixed in advance and not from the solver.
 All panel solves converged. The heat balance of
-every panel closes to 2.0e-4 and the mass balance to 2.3e-16.
+every panel closes to 6.5e-6 and the mass balance to 4.6e-16.
 The case checks the thermal network (conduction, radiation, convection to a
 fluid with externally supplied transport properties, series and parallel
 bookkeeping of imposed flows). It does not check hydraulics.
@@ -123,14 +123,14 @@ No parameter was adjusted after seeing a result.
 | 1-3-4-2 | 1 | 178.3 | 139.2 | 142.7 | 144.0 | 145.1 | +3.5 | +4.8 | +5.9 | +1.1 |
 | 1-3-4-2 | 3 | 145.1 | 118.0 | 119.8 | 122.5 | 123.8 | +1.8 | +4.5 | +5.8 | +1.3 |
 | 1-3-4-2 | 4 | 123.8 | 105.0 | 105.8 | 109.7 | 110.9 | +0.8 | +4.7 | +5.9 | +1.2 |
-| 1-3-4-2 | 2 | 110.9 | 98.0 | 97.2 | 101.8 | 102.8 | -0.8 | +3.8 | +4.8 | +1.0 |
-| 5-7-8-6 | 5 | 178.3 | 141.1 | 143.3 | 144.3 | 145.3 | +2.2 | +3.2 | +4.2 | +1.1 |
-| 5-7-8-6 | 7 | 145.3 | 119.0 | 120.8 | 123.1 | 124.5 | +1.8 | +4.1 | +5.5 | +1.3 |
+| 1-3-4-2 | 2 | 110.9 | 98.0 | 97.2 | 101.8 | 102.9 | -0.8 | +3.8 | +4.9 | +1.0 |
+| 5-7-8-6 | 5 | 178.3 | 141.1 | 143.3 | 144.3 | 145.4 | +2.2 | +3.2 | +4.3 | +1.1 |
+| 5-7-8-6 | 7 | 145.4 | 119.0 | 120.8 | 123.1 | 124.5 | +1.8 | +4.1 | +5.5 | +1.3 |
 | 5-7-8-6 | 8 | 124.5 | 105.0 | 106.5 | 110.0 | 111.2 | +1.5 | +5.0 | +6.2 | +1.2 |
 | 5-7-8-6 | 6 | 111.2 | 98.0 | 97.7 | 102.0 | 103.0 | -0.3 | +4.0 | +5.0 | +1.0 |
-| RMS |  |  |  |  |  |  | 1.84 | 4.29 | 5.45 | 1.17 |
-| Max abs |  |  |  |  |  |  | 3.50 | 4.97 | 6.19 | 1.33 |
-| Bias |  |  |  |  |  |  | +1.31 | +4.26 | +5.42 | +1.16 |
+| RMS |  |  |  |  |  |  | 1.84 | 4.29 | 5.46 | 1.18 |
+| Max abs |  |  |  |  |  |  | 3.50 | 4.97 | 6.21 | 1.34 |
+| Bias |  |  |  |  |  |  | +1.31 | +4.26 | +5.43 | +1.17 |
 
 Temperatures in F. The inlet column is the OpenFLUME chain inlet. The test
 values are read from the printed correlation maps to the printed precision, which is
@@ -155,9 +155,9 @@ per tube and give the discretization spread._
 | 5-7 | 7 | 63.3 | -2.6 | -8.5 | -4.8 | -0.2 | -5.9 | -2.2 | +2.4 | +4.6 |
 | 6-8 | 6 | 163.7 | 57.4 | 56.3 | 61.3 | 65.1 | -1.1 | +3.9 | +7.7 | +3.8 |
 | 6-8 | 8 | 65.1 | -3.7 | -8.4 | -2.3 | 2.2 | -4.7 | +1.5 | +5.9 | +4.5 |
-| RMS |  |  |  |  |  |  | 5.00 | 2.39 | 4.95 | 3.51 |
-| Max abs |  |  |  |  |  |  | 7.40 | 3.94 | 7.71 | 4.58 |
-| Bias |  |  |  |  |  |  | -4.63 | +1.12 | +4.54 | +3.41 |
+| RMS |  |  |  |  |  |  | 5.00 | 2.39 | 4.96 | 3.52 |
+| Max abs |  |  |  |  |  |  | 7.40 | 3.94 | 7.72 | 4.59 |
+| Bias |  |  |  |  |  |  | -4.63 | +1.12 | +4.55 | +3.42 |
 
 ![TP54 outlet temperature along the chains](figures/mrs/fig02-tp54-chain.svg)
 
@@ -178,14 +178,14 @@ disagree with the enthalpy balance through the leg flow inconsistency.
 
 | Point | Panel solves | All converged | Max energy imbalance of a panel | Heat rejected less absorbed [W] | Fluid enthalpy drop [W] | Max mass imbalance | Max pressure offset [Pa] | Solve time [s] |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| TP1A | 8 | yes | 2.0e-4 | 6350.1 | 6351.3 | 2.0e-16 | 23.0 | 6.2 |
-| TP54 | 8 | yes | 1.4e-4 | 19171.3 | 19173.0 | 2.3e-16 | 18.4 | 7.1 |
+| TP1A | 8 | yes | 6.5e-6 | 6350.6 | 6350.6 | 0.0e+0 | 23.0 | 10.8 |
+| TP54 | 8 | yes | 4.5e-6 | 19171.2 | 19171.2 | 4.6e-16 | 18.4 | 12.2 |
 
 Heat rejected less absorbed is the sum of the radiation conductor heat rates
 less the absorbed flux over the panels of the point. The fluid enthalpy drop is
 the imposed flow times the CoolProp enthalpy change between panel inlet and
 outlet. The ratio is the energy closure. The 16 panel solves of the
-baseline took 13.3 s of solver time in total on one core.
+baseline took 23.1 s of solver time in total on one core.
 
 ### Pooled over the 16 panel outlets
 
@@ -193,9 +193,9 @@ baseline took 13.3 s of solver time in total on one core.
 | --- | --- | --- | --- |
 | 1973 model - test | 3.77 | 7.40 | -1.66 |
 | Hand calculation - test | 3.47 | 4.97 | +2.69 |
-| OpenFLUME N=8 - test | 5.21 | 7.71 | +4.98 |
-| OpenFLUME N=8 extrapolated - test | 3.72 | 5.18 | +3.13 |
-| OpenFLUME N=8 - hand calculation | 2.61 | 4.58 | +2.29 |
+| OpenFLUME N=8 - test | 5.22 | 7.72 | +4.99 |
+| OpenFLUME N=8 extrapolated - test | 3.74 | 5.19 | +3.14 |
+| OpenFLUME N=8 - hand calculation | 2.62 | 4.59 | +2.30 |
 
 The extrapolated row uses 2 T(8) - T(4) along each chain and is shown only as a
 discretization diagnostic. It is not the baseline.
@@ -211,41 +211,41 @@ TP1A. The extrapolated columns apply 2 T(2N) - T(N) to each chain.
 
 | Panel | Hand calc | N=4 | N=8 | N=16 | Extrapolated 4 and 8 | Extrapolated 8 and 16 | N=8 - hand | N=16 - hand |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 144.00 | 145.94 | 145.08 | 144.62 | 144.21 | 144.16 | +1.08 | +0.62 |
-| 3 | 122.49 | 124.91 | 123.82 | 123.25 | 122.73 | 122.69 | +1.33 | +0.76 |
-| 4 | 109.66 | 111.90 | 110.88 | 110.36 | 109.86 | 109.83 | +1.22 | +0.70 |
-| 2 | 101.82 | 103.70 | 102.84 | 102.41 | 101.98 | 101.97 | +1.02 | +0.59 |
-| 5 | 144.27 | 146.21 | 145.34 | 144.89 | 144.48 | 144.44 | +1.07 | +0.62 |
-| 7 | 123.14 | 125.53 | 124.45 | 123.89 | 123.38 | 123.33 | +1.31 | +0.75 |
-| 8 | 109.97 | 112.21 | 111.19 | 110.67 | 110.18 | 110.15 | +1.22 | +0.70 |
-| 6 | 101.99 | 103.87 | 103.01 | 102.57 | 102.15 | 102.13 | +1.02 | +0.58 |
+| 1 | 144.00 | 145.95 | 145.09 | 144.63 | 144.23 | 144.17 | +1.09 | +0.63 |
+| 3 | 122.49 | 124.91 | 123.83 | 123.26 | 122.75 | 122.70 | +1.34 | +0.77 |
+| 4 | 109.66 | 111.90 | 110.89 | 110.37 | 109.88 | 109.84 | +1.23 | +0.71 |
+| 2 | 101.82 | 103.71 | 102.85 | 102.41 | 102.00 | 101.97 | +1.03 | +0.59 |
+| 5 | 144.27 | 146.21 | 145.35 | 144.90 | 144.50 | 144.44 | +1.08 | +0.63 |
+| 7 | 123.14 | 125.53 | 124.46 | 123.90 | 123.40 | 123.34 | +1.32 | +0.76 |
+| 8 | 109.97 | 112.22 | 111.21 | 110.68 | 110.19 | 110.15 | +1.24 | +0.71 |
+| 6 | 101.99 | 103.88 | 103.02 | 102.58 | 102.16 | 102.14 | +1.03 | +0.59 |
 
 ### TP54
 
 | Panel | Hand calc | N=4 | N=8 | Extrapolated 4 and 8 | N=8 - hand |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 96.92 | 101.43 | 99.44 | 97.46 | +2.52 |
-| 3 | 60.13 | 65.02 | 62.82 | 60.63 | +2.69 |
-| 2 | 94.80 | 99.51 | 97.43 | 95.35 | +2.63 |
-| 4 | 57.80 | 62.81 | 60.56 | 58.31 | +2.76 |
-| 5 | 59.40 | 66.34 | 63.27 | 60.20 | +3.87 |
-| 7 | -4.76 | 3.55 | -0.18 | -3.92 | +4.58 |
-| 6 | 61.34 | 68.09 | 65.11 | 62.13 | +3.77 |
-| 8 | -2.25 | 5.88 | 2.23 | -1.42 | +4.48 |
+| 1 | 96.92 | 101.43 | 99.45 | 97.47 | +2.53 |
+| 3 | 60.13 | 65.02 | 62.83 | 60.64 | +2.70 |
+| 2 | 94.80 | 99.51 | 97.44 | 95.37 | +2.64 |
+| 4 | 57.80 | 62.82 | 60.57 | 58.33 | +2.77 |
+| 5 | 59.40 | 66.35 | 63.28 | 60.22 | +3.88 |
+| 7 | -4.76 | 3.56 | -0.17 | -3.90 | +4.59 |
+| 6 | 61.34 | 68.09 | 65.12 | 62.14 | +3.78 |
+| 8 | -2.25 | 5.90 | 2.25 | -1.40 | +4.50 |
 
-On TP1A the N = 8 temperatures are 1.16 F on average above the hand
-calculation (max 1.33 F) and the N = 16 temperatures are 0.67 F on
-average above it (max 0.76 F). The extrapolation from 4 and 8 segments
-leaves 0.24 F at most and the extrapolation from 8 and 16 leaves 0.20 F.
-On TP54 the N = 8 difference to the hand calculation is +3.41 F on average (max
-4.58 F) and the extrapolation from 4 and 8 segments leaves 0.84 F
+On TP1A the N = 8 temperatures are 1.17 F on average above the hand
+calculation (max 1.34 F) and the N = 16 temperatures are 0.67 F on
+average above it (max 0.77 F). The extrapolation from 4 and 8 segments
+leaves 0.26 F at most and the extrapolation from 8 and 16 leaves 0.21 F.
+On TP54 the N = 8 difference to the hand calculation is +3.42 F on average (max
+4.59 F) and the extrapolation from 4 and 8 segments leaves 0.86 F
 at most. The N = 8 grid is therefore not discretization converged. TP54 has
 steeper axial gradients (a coolant drop of 101 to 164 F over two panels against 75 F over four for TP1A) and
 its N = 8 difference is 2.9 times that of TP1A. The difference between OpenFLUME
 and the hand calculation shrinks under refinement, as expected for a first
 order scheme, and the hand calculation marches explicitly from below and has a
 discretization error of its own, which was 0.3 F on one tube at 24 segments.
-The N = 16 solves were accepted at a solver tolerance of 3.0e-10 with a worst panel energy imbalance of 2.0e-4, after the tighter default of 1e-10 did not converge, so their solve time is not comparable with the N = 8 time of the closure table. The protocol baseline of 8 segments is kept as the primary result and the
+The N = 16 solves were accepted at a solver tolerance of 3.0e-10 with a worst panel energy imbalance of 4.9e-5, after the tighter default of 1e-10 did not converge, so their solve time is not comparable with the N = 8 time of the closure table. The protocol baseline of 8 segments is kept as the primary result and the
 extrapolated values are given as a diagnostic.
 
 ## Sensitivity of TP1A
@@ -256,14 +256,14 @@ segment baseline. The baseline RMS error against the test at N = 4 is 6.41 F.
 
 | Change | Panel 1 [F] | Chain end, mean [F] | Max over 8 outlets [F] | Mixed outlet [F] | Bank heat [%] | RMS error vs test [F] |
 | --- | --- | --- | --- | --- | --- | --- |
-| viscosity +25 % | +0.16 | +0.17 | 0.20 | +0.17 | -0.22 | 6.59 |
-| viscosity -25 % | -0.16 | -0.17 | 0.21 | -0.17 | +0.22 | 6.22 |
+| viscosity +25 % | +0.16 | +0.17 | 0.21 | +0.17 | -0.22 | 6.59 |
+| viscosity -25 % | -0.16 | -0.17 | 0.21 | -0.17 | +0.22 | 6.23 |
 | fluid conductivity +15 % | -0.11 | -0.11 | 0.13 | -0.11 | +0.14 | 6.29 |
-| fluid conductivity -15 % | +0.13 | +0.14 | 0.17 | +0.14 | -0.18 | 6.56 |
-| absorbed flux +5 % | +1.93 | +4.90 | 4.91 | +4.90 | -6.42 | 10.04 |
+| fluid conductivity -15 % | +0.14 | +0.14 | 0.17 | +0.14 | -0.18 | 6.56 |
+| absorbed flux +5 % | +1.93 | +4.90 | 4.91 | +4.90 | -6.42 | 10.05 |
 | absorbed flux -5 % | -1.94 | -4.99 | 5.00 | -4.99 | +6.51 | 3.03 |
 | emissivity 0.92 | -1.27 | -2.63 | 2.63 | -2.63 | +3.43 | 4.38 |
-| emissivity 0.88 | +1.29 | +2.69 | 2.69 | +2.69 | -3.52 | 8.53 |
+| emissivity 0.88 | +1.29 | +2.69 | 2.69 | +2.69 | -3.52 | 8.54 |
 
 Absorbed flux -5 % has the largest effect, 5.00 F at most.
 A 5 percent change of the absorbed flux moves the chain end by 4.99 F
@@ -310,9 +310,9 @@ not a calibration, and no input of the baseline was changed after seeing a resul
 A resolved, a-priori network of one radiator panel, chained in series, runs in
 the OpenFLUME steady solver with an R21 fluid whose transport comes from outside the
 fluid library. It agrees with an independent hand calculation of the same physics
-to 2.61 F RMS at the baseline resolution of 8 segments and to 0.51 F RMS
+to 2.62 F RMS at the baseline resolution of 8 segments and to 0.52 F RMS
 after extrapolation, and it closes its energy and mass balances. Against the
-measured outlet temperatures of two test points the error is RMS 5.21, max 7.71, bias +4.98 F,
+measured outlet temperatures of two test points the error is RMS 5.22, max 7.72, bias +4.99 F,
 to be compared with RMS 3.77, max 7.40, bias -1.66 F for the 1973 model and RMS 3.47, max 4.97, bias +2.69 F for the
 hand calculation. The case verifies the thermal network and the series and
 parallel bookkeeping of imposed flows. It is not a validation of hydraulics.

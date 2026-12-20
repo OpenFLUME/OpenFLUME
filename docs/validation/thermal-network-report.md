@@ -384,7 +384,7 @@ against the ε–NTU value of 0.6595, a deviation of
 analytic values of 334.05 K and 343.97 K
 (deviations of 1.730 K and
 1.153 K). The hot- and cold-side duties agree to
-1.7e-5 %: the wall nodes store nothing in steady state and relay the heat. The axial profiles (Figure 7) track
+1.4e-5 %: the wall nodes store nothing in steady state and relay the heat. The axial profiles (Figure 7) track
 the analytic exponentials within 1.730 K everywhere on
 both streams.
 
@@ -401,14 +401,14 @@ passes.
 
 | N segments | ε numerical | ε deviation | T_h,out [K] | T_c,out [K] | hot/cold duty imbalance |
 | ---------- | ----------- | ----------- | ----------- | ----------- | ----------------------- |
-| 2 | 0.5193 | 21.26 % | 348.07 | 334.62 | 7.6e-6 % |
-| 3 | 0.5590 | 15.24 % | 344.10 | 337.27 | 9.7e-6 % |
-| 5 | 0.5953 | 9.73 % | 340.47 | 339.69 | 9.5e-6 % |
-| 8 | 0.6179 | 6.31 % | 338.21 | 341.19 | 9.1e-6 % |
-| 12 | 0.6312 | 4.30 % | 336.88 | 342.08 | 1.2e-5 % |
-| 16 | 0.6380 | 3.26 % | 336.20 | 342.54 | 1.5e-5 % |
-| 20 | 0.6422 | 2.62 % | 335.78 | 342.82 | 1.7e-5 % |
-| 28 | 0.6471 | 1.89 % | 335.29 | 343.14 | 2.2e-5 % |
+| 2 | 0.5193 | 21.26 % | 348.07 | 334.62 | 1.6e-6 % |
+| 3 | 0.5590 | 15.24 % | 344.10 | 337.27 | 2.7e-6 % |
+| 5 | 0.5953 | 9.73 % | 340.47 | 339.69 | 3.9e-6 % |
+| 8 | 0.6179 | 6.31 % | 338.21 | 341.19 | 4.8e-6 % |
+| 12 | 0.6312 | 4.30 % | 336.88 | 342.08 | 6.9e-6 % |
+| 16 | 0.6380 | 3.26 % | 336.20 | 342.54 | 1.0e-5 % |
+| 20 | 0.6422 | 2.62 % | 335.78 | 342.82 | 1.4e-5 % |
+| 28 | 0.6471 | 1.89 % | 335.29 | 343.14 | 1.9e-5 % |
 
 ![Figure 7](figures/thermal/fig07-hx-profiles.svg)
 
@@ -427,8 +427,8 @@ wall temperature at a station is interpolated linearly between the two
 neighboring wall nodes. All 42 solves of the sweep converged
 with 0 stalled steps, and the global energy balance (change of
 wall and fluid enthalpy against the enthalpy carried out of the tube) closed to
-at most 1.2e-11 in relative terms. The sweep of
-42 solves takes about 2 s in total.
+at most 7.6e-15 in relative terms. The sweep of
+42 solves takes about 4 s in total.
 
 Maximum error, b = 0.94 1/m (total NTU 0.62)
 
