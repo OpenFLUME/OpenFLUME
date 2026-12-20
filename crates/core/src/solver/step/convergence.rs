@@ -31,17 +31,25 @@ const SOFT_EXIT_SETTLE_FACTOR: f64 = 10000.0;
 /// step stalled.
 const STALLED_OUTERS_LIMIT: usize = 3;
 
-/// The wall-tie mismatch (`thermal::convection_mismatch`) judged on two
-/// bars, both at `tol`·CERTIFY_SCALED_BAR_FACTOR: as a fraction of each fluid
-/// node's tie heat, so the bar scales with the heat the ties carry, and in
-/// watts on the CERTIFY_FLOOR_POWER scale of a certifying energy row, so a
-/// step is never certified with more wall heat outside a fluid balance than
-/// that row's bar allows.  The fraction decides for ties below
-/// CERTIFY_FLOOR_POWER (a 10 kW Darr–Hartwig wall carries ~1 kW of tie heat
-/// per node), the watts for larger ones (a 90 kW TT-WF step).
-pub(super) fn walls_settled(mismatch: WallMismatch, tol: f64) -> bool {
+/// The wall-tie mismatch (`thermal::convection_mismatch`) judged in watts
+/// on the CERTIFY_FLOOR_POWER scale of a certifying energy row, at
+/// `tol`·CERTIFY_SCALED_BAR_FACTOR, so a step is never certified with more
+/// wall heat outside a fluid balance than that row's bar allows (the watts
+/// decide on large ties: a 90 kW TT-WF step).  A transient step (`transient`)
+/// must also pass the same bar as a fraction of each fluid node's tie heat,
+/// so the bar scales with the heat the ties carry: a Darr–Hartwig LH₂ wall
+/// carries ~1 kW per node, and on the watt bar alone its chilldown times at
+/// tol = 1e-5 sit 98 ms from the converged ones instead of 9 ms.  A steady
+/// solve keeps the watt bar alone: at the tolerances steady models use the
+/// inner residual of a large network sits at its round-off floor above
+/// `tol`, the step can only take the soft exit, and the fraction would ask
+/// for a settling the inner Newton does not hold (an MRS radiator panel,
+/// 16 segments, tol = 3e-10: the fraction falls by half per outer to 1e-6
+/// while the inner residual rises from 1.2e-9 to 1.4e-7, and no solve
+/// certifies).
+pub(super) fn walls_settled(mismatch: WallMismatch, tol: f64, transient: bool) -> bool {
     let bar = tol * CERTIFY_SCALED_BAR_FACTOR;
-    mismatch.fraction < bar && mismatch.heat_w / CERTIFY_FLOOR_POWER < bar
+    mismatch.heat_w / CERTIFY_FLOOR_POWER < bar && (!transient || mismatch.fraction < bar)
 }
 
 impl OuterLoop<'_> {
@@ -132,7 +140,7 @@ impl OuterLoop<'_> {
     /// Do the fluid energy balances of this outer iteration agree with the
     /// conductor heat at the walls just solved?  See [`walls_settled`].
     fn walls_settled(&self) -> bool {
-        walls_settled(self.wall_mismatch, self.cfg.tol)
+        walls_settled(self.wall_mismatch, self.cfg.tol, self.cfg.dt.is_some())
     }
 
     /// Outer-loop non-convergence detection.

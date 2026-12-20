@@ -496,7 +496,7 @@ impl<'a> OuterLoop<'a> {
             self.totals.last_inner_best_res_scaled = self.progress.best_scaled;
             if dt.is_some() {
                 outer_converged = self.progress.best_scaled < tol * CERTIFY_SCALED_BAR_FACTOR
-                    && walls_settled(self.progress.best_wall_mismatch, tol);
+                    && walls_settled(self.progress.best_wall_mismatch, tol, true);
             }
         }
 

@@ -167,9 +167,11 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   wall, and certified steps whose fluid had not received the wall heat.
   0.5.3 reads the walls through their linearized response (static
   condensation) and certifies a step only when each fluid node's balance
-  agrees with the conductor heat at the solved walls, to `tol`·1e3 of the
-  node's tie heat and on the energy-row bar (`tol`·1e7 W); the best-iterate
-  rescue of a non-converged exit uses the same condition. With the
+  agrees with the conductor heat at the solved walls, on the energy-row bar
+  (`tol`·1e7 W) and, in a transient step, to `tol`·1e3 of the node's tie
+  heat; the best-iterate rescue of a non-converged exit uses the same
+  condition. With the fraction in steady solves as well, no 16-segment MRS
+  panel certifies at tol = 1e-10 to 1e-9 (docs/solver-convergence.md §3.5). With the
   energy-row bar alone the Darr–Hartwig LH₂ line (`Darr__t31`, ~1 kW per
   node) certifies at tol = 1e-5 with station chilldown times 98 ms from
   its converged solution; with the relative bar, 9 ms. Under
