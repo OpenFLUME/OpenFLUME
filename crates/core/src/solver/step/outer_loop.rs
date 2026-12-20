@@ -156,6 +156,9 @@ pub(super) struct OuterLoop<'a> {
     pub(super) stalled_outers: usize,
     /// Outer iterations started (counts the iteration in progress).
     pub(super) outers_run: usize,
+    /// Largest heat-rate mismatch \[W\] of a fluid node's wall ties in this
+    /// outer iteration (`WallResponse::mismatch`).
+    pub(super) wall_mismatch: f64,
 }
 
 /// One complete solve attempt (`attempt_inner`): the outer loop to its exit,
@@ -278,6 +281,7 @@ impl<'a> OuterLoop<'a> {
             },
             stalled_outers: 0,
             outers_run: 0,
+            wall_mismatch: 0.0,
         })
     }
 

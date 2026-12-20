@@ -55,6 +55,7 @@ use super::law_memo::{LawMemo, lift};
 use super::matrix::Matrix;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
+use super::thermal::{ThermalOptions, WallResponse};
 use super::turbomachinery::{
     MachineIn, ideal_gas, pump_power_into_fluid, thermally_perfect, work_into_fluid,
 };
@@ -349,6 +350,9 @@ pub struct NewtonKernel {
     pub dof: DofMap,
     /// Rebound per outer Picard iteration (h-map under-relaxation).
     pub conductor_h_map: HMap,
+    /// The walls as the fluid energy rows see them, rebuilt with the h map
+    /// after every wall solve (see [`WallResponse`]).
+    pub wall_response: Option<WallResponse>,
     /// Enthalpy is the primary energy state (h columns exist).
     h_primary: bool,
     /// Node properties come from statePH(P, h) rather than (P, T), decided
@@ -526,6 +530,17 @@ impl NewtonKernel {
             }
         }
 
+        let wall_response = WallResponse::build(
+            ctx,
+            state,
+            ThermalOptions {
+                dt,
+                prev_state: io.prev_state,
+                t,
+            },
+            Some(&conductor_h_map),
+        )?;
+
         Ok(NewtonKernel {
             dt,
             t,
@@ -533,6 +548,7 @@ impl NewtonKernel {
             use_coupled_h,
             dof,
             conductor_h_map,
+            wall_response,
             h_primary,
             use_ph,
             any_ph,
@@ -1987,6 +2003,7 @@ impl NewtonKernel {
         } else {
             self.pump_work(io, mode, x)?
         };
+        let wall_t = self.wall_temperatures(io, mode, x)?;
         for i in 0..n_int {
             let node = ctx.internal_nodes[i];
             let Some(energy_idx) = self.energy_col_h(node) else {
@@ -2055,7 +2072,8 @@ impl NewtonKernel {
             if !pump_w.is_empty() {
                 h_sum = self.add_pump_work(io, i, &pump_w, h_sum);
             }
-            let (q_conv, convects) = self.convection_heat_rate(io, mode, node, t_curr, x)?;
+            let (q_conv, convects) =
+                self.convection_heat_rate(io, mode, node, t_curr, x, &wall_t)?;
             has_energy_coupling |= convects;
             let q = ctx.heat_input_of_node(node);
 
@@ -2272,8 +2290,33 @@ impl NewtonKernel {
         h_sum
     }
 
+    /// Solid-unknown temperatures at the iterate through the wall response,
+    /// by thermal unknown; empty without one.
+    fn wall_temperatures<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        x: &[S],
+    ) -> SolverResult<Vec<S>> {
+        let Some(resp) = &self.wall_response else {
+            return Ok(Vec::new());
+        };
+        let mut t_f = Vec::with_capacity(resp.fluid_nodes().len());
+        for &o in resp.fluid_nodes() {
+            let p_o = self.pressure_at(io, o, x);
+            let h_o = self.node_h_from_x(io, o, x)?;
+            t_f.push(mode.ph(io, o, p_o, h_o)?.t);
+        }
+        Ok((0..io.ctx.n_solid)
+            .map(|i| resp.temperature(i, &t_f))
+            .collect())
+    }
+
     /// Convection heat rate into the node, Σ h_eff·A·(T_other − T_node) \[W\];
-    /// the flag is true when any convection conductor touches the node.
+    /// the flag is true when any convection conductor touches the node.  A
+    /// solid unknown is read from `wall_t` (see [`WallResponse`]) when the
+    /// node is one the response depends on.
+    #[allow(clippy::too_many_arguments)]
     fn convection_heat_rate<S: DropScalar, M: Mode<S>>(
         &mut self,
         io: &KernelIo<'_>,
@@ -2281,6 +2324,7 @@ impl NewtonKernel {
         node: usize,
         t_curr: S,
         x: &[S],
+        wall_t: &[S],
     ) -> SolverResult<(S, bool)> {
         let ctx = io.ctx;
         let state = io.state;
@@ -2305,6 +2349,18 @@ impl NewtonKernel {
                     let p_o = self.pressure_at(io, o, x);
                     let h_o = self.node_h_from_x(io, o, x)?;
                     mode.ph(io, o, p_o, h_o)?.t
+                }
+                super::types::TempRef::Solid(k)
+                    if !wall_t.is_empty()
+                        && self
+                            .wall_response
+                            .as_ref()
+                            .is_some_and(|r| r.slot(node).is_some()) =>
+                {
+                    match ctx.solid_index[k] {
+                        Some(si) => wall_t[si],
+                        None => S::constant(other.temperature(state)),
+                    }
                 }
                 other => S::constant(other.temperature(state)),
             };

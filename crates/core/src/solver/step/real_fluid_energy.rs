@@ -18,8 +18,11 @@ use crate::fluids::FluidModel;
 use crate::js_compat::{js_max, js_min};
 use crate::solver::conductor_h::{HMap, effective_h};
 use crate::solver::props::{safe_internal_energy_ph, safe_state_ph};
+use crate::solver::thermal::WallResponse;
 use crate::solver::turbomachinery::{pump_ends, pump_power_into_fluid};
-use crate::solver::types::{ConductorKind, SolverContext, SolverError, SolverResult, StepState};
+use crate::solver::types::{
+    ConductorKind, SolverContext, SolverError, SolverResult, StepState, TempRef,
+};
 
 use super::node_properties::{publish_ph, set_h};
 
@@ -52,6 +55,7 @@ pub(super) fn update_segregated_real_fluid_node(
     state: &mut StepState,
     x: &[f64],
     h_map: &HMap,
+    wall: Option<&WallResponse>,
     node: usize,
     p_curr: f64,
     h_relax: f64,
@@ -67,7 +71,7 @@ pub(super) fn update_segregated_real_fluid_node(
     }
     let h_curr = state.h_or_nan(node);
     let ph_curr = safe_state_ph(fluid, p_curr, h_curr)?;
-    let q_conv = convection_heat_rate(ctx, state, h_map, node, ph_curr.t);
+    let q_conv = convection_heat_rate(ctx, state, h_map, wall, node, ph_curr.t);
     let (mut h_sum, sum_out) = branch_enthalpy_flows(ctx, state, x, node);
     h_sum = add_branch_heat(ctx, state, x, node, fluid, h_sum)?;
     h_sum = add_pump_work(ctx, state, x, node, h_sum)?;
@@ -108,15 +112,30 @@ pub(super) fn update_segregated_real_fluid_node(
 }
 
 /// Convection heat rate \[W\] into the fluid node at temperature `t_curr`:
-/// Σ h_eff·A·(T_other − T_node) over its convection conductors.
+/// Σ h_eff·A·(T_other − T_node) over its convection conductors, with the
+/// solid unknowns the wall response covers read through it at the current
+/// fluid temperatures.
 fn convection_heat_rate(
     ctx: &SolverContext,
     state: &StepState,
     h_map: &HMap,
+    wall: Option<&WallResponse>,
     node: usize,
     t_curr: f64,
 ) -> f64 {
     let n = &ctx.nodes[node];
+    let wall = wall.filter(|w| w.slot(node).is_some());
+    let wall_t: Vec<f64> = match wall {
+        Some(w) => {
+            let t_f: Vec<f64> = w
+                .fluid_nodes()
+                .iter()
+                .map(|&f| if f == node { t_curr } else { state.node_t[f] })
+                .collect();
+            (0..ctx.n_solid).map(|i| w.temperature(i, &t_f)).collect()
+        }
+        None => Vec::new(),
+    };
     let mut q_conv = 0.0;
     for &k in &ctx.convection_conductors[node] {
         let cond = &ctx.conductors[k];
@@ -129,7 +148,14 @@ fn convection_heat_rate(
             cond.from_ref
         };
         let g = effective_h(ctx, Some(h_map), k) * area;
-        q_conv += g * (other.temperature(state) - t_curr);
+        let t_other = match other {
+            TempRef::Solid(s) if !wall_t.is_empty() => match ctx.solid_index[s] {
+                Some(si) => wall_t[si],
+                None => other.temperature(state),
+            },
+            _ => other.temperature(state),
+        };
+        q_conv += g * (t_other - t_curr);
     }
     q_conv
 }

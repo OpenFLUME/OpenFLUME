@@ -14,8 +14,8 @@ use crate::solver::types::{SolverContext, StepState};
 use super::outer_coupling::JunctionLag;
 use super::outer_loop::{OuterExit, OuterLoop};
 use super::thresholds::{
-    CERTIFY_SCALED_BAR_FACTOR, JUNCTION_PARAM_SETTLE_REL, OUTER_PROGRESS_PATIENCE,
-    SETTLE_FACTOR_ANALYTIC, SETTLE_FACTOR_REAL, SETTLE_FACTOR_TWO_PHASE,
+    CERTIFY_FLOOR_POWER, CERTIFY_SCALED_BAR_FACTOR, JUNCTION_PARAM_SETTLE_REL,
+    OUTER_PROGRESS_PATIENCE, SETTLE_FACTOR_ANALYTIC, SETTLE_FACTOR_REAL, SETTLE_FACTOR_TWO_PHASE,
 };
 
 /// Outer iterations that must have run before the soft-convergence rule may
@@ -97,7 +97,11 @@ impl OuterLoop<'_> {
         // this outer iteration must not certify (see
         // JUNCTION_PARAM_SETTLE_REL).
         let junctions_settled = lag.max_param_delta < JUNCTION_PARAM_SETTLE_REL;
-        if max_delta_t < fluid_tol && self.inner_residual_meets_bar(ctx) && junctions_settled {
+        if max_delta_t < fluid_tol
+            && self.inner_residual_meets_bar(ctx)
+            && junctions_settled
+            && self.walls_settled()
+        {
             return Some(OuterExit::Certified);
         }
         if let Some(exit) =
@@ -109,6 +113,14 @@ impl OuterLoop<'_> {
             return Some(OuterExit::SoftConverged);
         }
         None
+    }
+
+    /// Do the fluid energy balances of this outer iteration agree with the
+    /// walls just solved?  The mismatch is a heat rate into a fluid node
+    /// \[W\], judged on the certifying bar of an energy row: below
+    /// `tol`·CERTIFY_SCALED_BAR_FACTOR on the CERTIFY_FLOOR_POWER scale.
+    fn walls_settled(&self) -> bool {
+        self.wall_mismatch / CERTIFY_FLOOR_POWER < self.cfg.tol * CERTIFY_SCALED_BAR_FACTOR
     }
 
     /// Outer-loop non-convergence detection.
@@ -196,7 +208,8 @@ impl OuterLoop<'_> {
             && !self.any_node_two_phase
             && outer >= SOFT_EXIT_MIN_OUTER
             && self.totals.return_residual < self.cfg.tol * SOFT_EXIT_RESIDUAL_FACTOR
-            && max_delta_t < SOFT_EXIT_SETTLE_FACTOR * fluid_tol)
+            && max_delta_t < SOFT_EXIT_SETTLE_FACTOR * fluid_tol
+            && self.walls_settled())
         {
             return false;
         }

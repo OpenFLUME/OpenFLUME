@@ -10,13 +10,14 @@
 //! can never drift.
 
 use super::conductor_h::{HMap, effective_h};
-use super::linalg::solve_dense;
+use super::linalg::{solve_dense, solve_dense_multi};
 use super::matrix::Matrix;
 use super::types::{
-    ConductorEntry, ConductorKind, SolverContext, SolverError, SolverResult, StepState,
+    ConductorEntry, ConductorKind, SolverContext, SolverError, SolverResult, StepState, TempRef,
 };
 use crate::dual::{constant, variable};
 use crate::js_compat::{js_max, js_min, js_pow};
+use crate::scalar::Scalar;
 use crate::schema::{HeatPipeSteadyResult, NodeId, ThermoelectricSteadyResult};
 
 pub const STEFAN_BOLTZMANN: f64 = 5.670374419e-8;
@@ -508,6 +509,206 @@ pub fn solve_thermal_subsystem(
         max_delta_t,
         max_change_t,
     })
+}
+
+/// Linearized response of the solid-node temperatures to the temperatures of
+/// the internal fluid nodes they convect with: T_s(T_f) = T_base + S·(T_f −
+/// T_f0), with S = −J_ss⁻¹·J_sf and T_base one Newton step of the wall rows
+/// from the current state, all at the frozen h map.
+///
+/// The wall subsystem is solved segregated from the fluid unknowns.  A fluid
+/// energy balance that reads the walls at their last solved temperatures
+/// makes the outer loop a block Gauss–Seidel iteration whose contraction
+/// factor per outer, for one tie of conductance G between capacity rates
+/// C_f and C_s, is G²/((G + C_f)(G + C_s)): it tends to 1 as G grows, the
+/// state-settling bar stops it early, and the heat the fluid received
+/// differs from the heat the wall gave by G times the last wall change.
+/// Reading the walls through this response instead eliminates the wall rows
+/// from the linearized coupled system (the Schur complement, static
+/// condensation in the sense of Felippa, Park and Farhat, "Partitioned
+/// analysis of coupled mechanical systems", Comput. Methods Appl. Mech.
+/// Engrg. 190 (2001) 3247–3270).  For walls that are linear in T (constant or
+/// time-frozen cp, conduction, convection) the response is exact, so the wall
+/// solve that follows reproduces the temperatures the fluid used and both
+/// ends of every tie carry the same heat to rounding.
+#[derive(Debug, Clone)]
+pub struct WallResponse {
+    /// Internal fluid nodes with a convection conductor to a solid unknown,
+    /// in conductor order.
+    fluid_nodes: Vec<usize>,
+    /// Position in `fluid_nodes` by fluid node index.
+    fluid_slot: Vec<Option<usize>>,
+    /// Fluid temperatures of the linearization \[K\], by slot.
+    t_fluid0: Vec<f64>,
+    /// Solid temperatures at `t_fluid0` \[K\], by thermal unknown.
+    t_base: Vec<f64>,
+    /// ∂T_s/∂T_f, thermal unknowns by slots.
+    sens: Matrix,
+}
+
+impl WallResponse {
+    /// The response at the current state, or `None` when no solid unknown
+    /// convects with an internal fluid node.
+    pub fn build(
+        ctx: &SolverContext,
+        state: &StepState,
+        options: ThermalOptions<'_>,
+        h_map: Option<&HMap>,
+    ) -> SolverResult<Option<Self>> {
+        let n = ctx.n_solid;
+        if n == 0 {
+            return Ok(None);
+        }
+        let mut fluid_slot = vec![None; ctx.nodes.len()];
+        let mut fluid_nodes = Vec::new();
+        let mut ties = Vec::new();
+        for (ci, cond) in ctx.conductors.iter().enumerate() {
+            let Some((i, node)) = solid_fluid_tie(ctx, ci) else {
+                continue;
+            };
+            let slot = *fluid_slot[node].get_or_insert_with(|| {
+                fluid_nodes.push(node);
+                fluid_nodes.len() - 1
+            });
+            let g = conductance(
+                ctx,
+                ci,
+                cond.from_ref.temperature(state),
+                cond.to_ref.temperature(state),
+                h_map,
+                options.t,
+            )?;
+            ties.push((i, slot, g));
+        }
+        if ties.is_empty() {
+            return Ok(None);
+        }
+        let m = fluid_nodes.len();
+        let mut f = vec![0.0; n];
+        let mut jac = Matrix::square(n);
+        assemble(ctx, state, options, h_map, None, &mut f, &mut jac)?;
+        // Right-hand sides: −f (the Newton step), then −∂f/∂T_f per slot.
+        // The convection heat into the wall, G·(T_f − T_s), has ∂/∂T_f = G.
+        let mut rhs = Matrix::zeros(n, m + 1);
+        for i in 0..n {
+            rhs[i][0] = -f[i];
+        }
+        for &(i, slot, g) in &ties {
+            rhs[i][slot + 1] -= g;
+        }
+        let sol = solve_dense_multi(&jac, &rhs);
+        let mut t_base = vec![0.0; n];
+        let mut sens = Matrix::zeros(n, m);
+        for i in 0..n {
+            // The step limit of `solve_thermal_subsystem`.
+            let step = js_max(-100.0, js_min(100.0, sol[i][0]));
+            t_base[i] = state.solid_t[ctx.solid_unknowns[i]] + step;
+            for g in 0..m {
+                sens[i][g] = sol[i][g + 1];
+            }
+        }
+        let finite = t_base.iter().all(|v| v.is_finite())
+            && sens.rows().all(|row| row.iter().all(|v| v.is_finite()));
+        if !finite {
+            return Ok(None);
+        }
+        let t_fluid0 = fluid_nodes.iter().map(|&node| state.node_t[node]).collect();
+        Ok(Some(Self {
+            fluid_nodes,
+            fluid_slot,
+            t_fluid0,
+            t_base,
+            sens,
+        }))
+    }
+
+    /// The fluid nodes the response depends on, by slot.
+    pub fn fluid_nodes(&self) -> &[usize] {
+        &self.fluid_nodes
+    }
+
+    /// The slot of fluid node `node`.
+    pub fn slot(&self, node: usize) -> Option<usize> {
+        self.fluid_slot.get(node).copied().flatten()
+    }
+
+    /// Fluid temperature of slot `g` at the linearization \[K\].
+    pub fn t_fluid0(&self, g: usize) -> f64 {
+        self.t_fluid0[g]
+    }
+
+    /// Solid temperature of thermal unknown `i` at the linearization \[K\].
+    pub fn t_base(&self, i: usize) -> f64 {
+        self.t_base[i]
+    }
+
+    /// ∂T_s/∂T_f of thermal unknown `i` and slot `g`.
+    pub fn sensitivity(&self, i: usize, g: usize) -> f64 {
+        self.sens[i][g]
+    }
+
+    /// Temperature of thermal unknown `i` at the fluid temperatures `t_f`
+    /// (by slot) \[K\].
+    pub fn temperature<S: Scalar>(&self, i: usize, t_f: &[S]) -> S {
+        let mut t = S::constant(self.t_base[i]);
+        for (g, &tf) in t_f.iter().enumerate() {
+            let s = self.sens[i][g];
+            if s != 0.0 {
+                t += (tf - S::constant(self.t_fluid0[g])) * s;
+            }
+        }
+        t
+    }
+
+    /// Largest heat-rate mismatch \[W\] over the tied fluid nodes between the
+    /// walls as solved in `state` and the walls this response predicts at the
+    /// fluid temperatures of `state`: Σ G·(T_s − T_s(T_f)) per fluid node.
+    /// It is the energy a fluid balance that read this response failed to
+    /// receive.
+    pub fn mismatch(
+        &self,
+        ctx: &SolverContext,
+        state: &StepState,
+        h_map: Option<&HMap>,
+        t: Option<f64>,
+    ) -> SolverResult<f64> {
+        let t_f: Vec<f64> = self.fluid_nodes.iter().map(|&n| state.node_t[n]).collect();
+        let mut per_node = vec![0.0; self.fluid_nodes.len()];
+        for (ci, cond) in ctx.conductors.iter().enumerate() {
+            let Some((i, node)) = solid_fluid_tie(ctx, ci) else {
+                continue;
+            };
+            let Some(slot) = self.slot(node) else {
+                continue;
+            };
+            let g = conductance(
+                ctx,
+                ci,
+                cond.from_ref.temperature(state),
+                cond.to_ref.temperature(state),
+                h_map,
+                t,
+            )?;
+            let t_s = state.solid_t[ctx.solid_unknowns[i]];
+            per_node[slot] += g * (t_s - self.temperature(i, &t_f));
+        }
+        Ok(per_node.iter().fold(0.0, |m: f64, v| js_max(m, v.abs())))
+    }
+}
+
+/// `(thermal unknown, fluid node)` of convection conductor `ci` when it ties
+/// a solid unknown to an internal fluid node.
+fn solid_fluid_tie(ctx: &SolverContext, ci: usize) -> Option<(usize, usize)> {
+    let cond = &ctx.conductors[ci];
+    if !matches!(cond.kind, ConductorKind::Convection { .. }) {
+        return None;
+    }
+    let (solid, fluid) = match (cond.from_ref, cond.to_ref) {
+        (TempRef::Solid(k), TempRef::Fluid(f)) | (TempRef::Fluid(f), TempRef::Solid(k)) => (k, f),
+        _ => return None,
+    };
+    let i = ctx.solid_index[solid]?;
+    ctx.nodes[fluid].internal.is_some().then_some((i, fluid))
 }
 
 /// Fraction λ ∈ (0, 1] of the Newton step `step` at which the first heat
