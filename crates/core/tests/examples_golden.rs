@@ -164,7 +164,10 @@ const fn real(tol: f64) -> Expect {
 /// case is compared with the leak given back as `leakage` = 1e-9 m² /
 /// (C_d A), the same effective area to one ulp, at its plain tolerance.  The
 /// move of the shipped model without the leak is stated at each call site
-/// and in docs/dev/verification-record.md.
+/// and in docs/dev/verification-record.md.  In every one of them the t = 0
+/// sample of a valve shut at t = 0, the flow seed and not a solved flow,
+/// also moves: from the 0.1 kg/s default guess to 0, the known flow of a
+/// shut valve.
 fn with_the_0_4_1_closed_valve_leak(config: &mut NetworkConfig) {
     let mut patched = 0;
     for b in &mut config.branches {
@@ -889,8 +892,9 @@ golden!(
 );
 /// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
 /// The valve is closed only at t = 0, the unsolved seed: without the leak
-/// only its t = 0 ΔP moves, to the endpoint difference (60000 Pa) from the
-/// drop of the 0.1 kg/s guess through the leak (5.0e12 Pa).
+/// only its t = 0 sample moves, ṁ from the 0.1 kg/s guess to 0 and ΔP to
+/// the endpoint difference (60000 Pa) from the drop of that guess through
+/// the leak (5.0e12 Pa).  Step 1 moves by rounding (seg3 2.5e-9 Pa).
 golden!(
     pump_startup,
     "builders",
