@@ -250,6 +250,15 @@ pub trait BranchComponent: Send + Sync + fmt::Debug {
         Err(ComponentError::NoDualPath(self.type_name()))
     }
 
+    /// True when the branch passes no flow at time `t` (`None`: steady): a
+    /// valve at position 0 or a seated dynamic check valve, either without
+    /// `leakage`.  The solver then closes the momentum row with ṁ = 0 instead
+    /// of the pressure balance, and `pressure_drop` is unbounded.  Like
+    /// `pressure_drop`, a pure function of `t` and the frozen state.
+    fn closed(&self, _t: Option<f64>) -> bool {
+        false
+    }
+
     /// Flow area \[m²\] (`area`).
     fn area(&self) -> Option<f64> {
         None

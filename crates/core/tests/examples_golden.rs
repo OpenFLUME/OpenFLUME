@@ -229,6 +229,43 @@ const fn real(tol: f64) -> Expect {
     Expect { tol, ..ANALYTIC }
 }
 
+/// Exemption (issue #88): 0.4.1 closed a `valve` or `dynamicCheckValve`
+/// without `leakage` to an effective area of max(C_d A·pos, 1e-9 m²), so its
+/// goldens include that artificial leak; a closed valve passes no flow.  The
+/// case is compared with the leak given back as `leakage` = 1e-9 m² /
+/// (C_d A), the same effective area to one ulp, at its plain tolerance.  The
+/// move of the shipped model without the leak is stated at each call site
+/// and in docs/dev/verification-record.md.  In every one of them the t = 0
+/// sample of a valve shut at t = 0, the flow seed and not a solved flow,
+/// also moves: from the 0.1 kg/s default guess to 0, the known flow of a
+/// shut valve.
+fn with_the_0_4_1_closed_valve_leak(config: &mut NetworkConfig) {
+    let mut patched = 0;
+    for b in &mut config.branches {
+        let (BranchComponent::Valve {
+            area, cd, leakage, ..
+        }
+        | BranchComponent::DynamicCheckValve {
+            area, cd, leakage, ..
+        }) = &mut b.component
+        else {
+            continue;
+        };
+        if leakage.is_none() {
+            let cd_a = cd.value().unwrap() * area.value().unwrap();
+            *leakage = Some(Param::from(1e-9 / cd_a));
+            patched += 1;
+        }
+    }
+    assert!(patched > 0, "no valve without leakage");
+}
+
+/// [`ANALYTIC`] on the 0.4.1 closed-valve leak.
+const ANALYTIC_041_LEAK: Expect = Expect {
+    config_patch: Some(with_the_0_4_1_closed_valve_leak),
+    ..ANALYTIC
+};
+
 /// Compare one case; returns the case and the full (untruncated) Rust result.
 fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
     let mut case = load_case(kind, id);
@@ -348,6 +385,12 @@ macro_rules! golden {
             check_with($kind, $id, moved($e, $k));
         }
     };
+    ($name:ident, $kind:literal, $id:literal, analytic_041_leak) => {
+        #[test]
+        fn $name() {
+            check_with($kind, $id, ANALYTIC_041_LEAK);
+        }
+    };
     ($name:ident, $kind:literal, $id:literal, analytic) => {
         #[test]
         fn $name() {
@@ -419,11 +462,18 @@ golden!(
     "capillary-circuit-stop-plus-trigger-valve",
     analytic
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     entrapped_air_line,
     "examples",
     "entrapped-air-line",
-    analytic
+    analytic_041_leak
 );
 // Golden move (#89), group A: the golden carries outer-iteration error.
 // Neither solver converges this case at 1e-10; at the golden's tolerance the
@@ -484,22 +534,14 @@ golden!(
 /// iteration is needed; the trajectory itself agrees to 5e-11.  Only that
 /// counter, only by ±1, at most six steps.
 ///
-/// Exemption: the shipped example sets `leakage: 1e-4` on the vent (an
-/// assumed ANSI/FCI 70-2 Class IV seat), and the golden was solved on the
-/// 0.4.1 vent without it, which leaks through the absolute 1e-9 m² floor.
-/// The case is compared on the example with that one field removed; the
-/// leaky-vent result is checked against the orifice law in
-/// `examples.rs::cryo_vent_leaks_its_class_iv_fraction_when_closed`.
+/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+/// Without it the closed vent passes nothing instead of 1.7e-5 to 1.9e-5
+/// kg/s, the tank refills faster, three of the six vent openings come one
+/// 0.2 s step earlier (8.8, 14.6 and 17.6 s instead of 9, 14.8 and 17.8 s),
+/// the peak pressure rises from 322413 to 322737 Pa, and the tank pressure
+/// is at most 14.3 kPa apart at a shifted step.
 #[test]
 fn cryo_tank_vent_control() {
-    fn without_leakage(config: &mut NetworkConfig) {
-        let vent = config.branches.iter_mut().find(|b| b.id == "vent").unwrap();
-        let BranchComponent::Valve { leakage, .. } = &mut vent.component else {
-            panic!("vent is a valve");
-        };
-        assert_eq!(leakage.as_ref().and_then(Param::value), Some(1e-4));
-        *leakage = None;
-    }
     check_with(
         "examples",
         "extension-cryo-tank-vent-control-transient",
@@ -509,7 +551,7 @@ fn cryo_tank_vent_control() {
                 max_diff: 1.0,
                 max_entries: 6,
             }],
-            config_patch: Some(without_leakage),
+            config_patch: Some(with_the_0_4_1_closed_valve_leak),
             ..real(1e-10)
         },
     );
@@ -549,41 +591,82 @@ fn lh2_tank_no_vent_fill() {
 }
 
 // ── builders ────────────────────────────────────────────────────────────
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_default,
     "builders",
     "lee-martin-default",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 133 Pa (step 1); after
+// the opening every node pressure stays within 15 Pa and the node 12 peak
+// moves from 1900854.61 to 1900856.19 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_dt0_003,
     "builders",
     "lee-martin-dt0.003-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_dt0_01,
     "builders",
     "lee-martin-dt0.01-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 26 Pa (step 1); after
+// the opening every node pressure stays within 12 Pa and the node 12 peak
+// moves from 582628.19 to 582628.22 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_pr3_5,
     "builders",
     "lee-martin-pr3.5-dt0.01-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1351457.51 to 1351457.80 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_alpha0_55,
     "builders",
     "lee-martin-alpha0.55-dt0.01-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// The closed anchor valve leaked 1.2e-6 to 5.6e-6 kg/s out of the heated
+// loop; sealed, the loop keeps that gas, its pressures end 45 Pa higher
+// (at most 1.9e-5 relative), temperatures move by at most 2.0e-6 and the
+// loop flows by at most 1.3e-5 relative.  The anchor flow is 0 to rounding
+// (below 2e-21 kg/s).
 golden!(
     gfr_transient_default,
     "builders",
     "gfr-transient-default",
-    analytic
+    analytic_041_leak
 );
 golden!(
     gfr_steady_default,
@@ -1089,7 +1172,12 @@ golden!(
     "sanity-conduction-ladder-cooldown",
     analytic
 );
-golden!(pump_startup, "builders", "pump-startup", analytic);
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// The valve is closed only at t = 0, the unsolved seed: without the leak
+// only its t = 0 sample moves, ṁ from the 0.1 kg/s guess to 0 and ΔP to
+// the endpoint difference (60000 Pa) from the drop of that guess through
+// the leak (5.0e12 Pa).  Step 1 moves by rounding (seg3 2.5e-9 Pa).
+golden!(pump_startup, "builders", "pump-startup", analytic_041_leak);
 /// Golden move (#89), group B: the golden's first step is certified before
 /// its fluid received the wall heat.  At step 1 the five convection ties
 /// carry 0.2348 W into `air_mid`, whose enthalpy the golden leaves unchanged;

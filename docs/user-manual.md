@@ -442,11 +442,12 @@ system, network or clock, and every call bounded in operations, depth and size
 (section 5.6). A component cannot harm the machine, but it can return any
 pressure drop it likes. Review component files like any other model input.
 
-**A sealed ideal-gas section needs a pressure anchor in steady state.** In a
-closed loop, or a section trapped behind a closed valve, no boundary fixes the
-pressure level, and for an ideal gas the Jacobian is singular. Connect a
-boundary node to the section, or run the model as a transient, where the initial
-pressure anchors it.
+**A sealed section needs a pressure anchor in steady state.** In a closed
+loop no boundary fixes the pressure level, and for an ideal gas the Jacobian is
+singular. A section that closed valves cut off from every boundary has no
+steady pressure at all, and a steady solve refuses it (section 4.3.6). Connect
+a boundary node to the section, or run the model as a transient, where the
+initial state anchors it.
 
 ### 1.8 How to read this manual
 
@@ -1847,27 +1848,30 @@ Reynolds number.
 Effective discharge area scales with position $p(t)$, optionally driven by a
 schedule:
 
-$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \begin{cases} C_d A \max\left(p, \lambda\right) & \text{with } \texttt{leakage} = \lambda \\ \max\left(pC_d A, 10^{-9}\ \text{m}^2\right) & \text{without} \end{cases}$$
+$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \begin{cases} C_d A \max\left(p, \lambda\right) & \text{with } \texttt{leakage} = \lambda \\ pC_d A & \text{without} \end{cases}$$
 
-The floor keeps the pressure drop finite at $p = 0$, so a closed valve leaks.
-Set `leakage`, the closed-valve leak as a fraction $\lambda$ of the open
-$C_d A$ in (0, 1), to bound that leak by the valve's own size: a closed valve
-then passes at most the fraction $\lambda$ of its open flow at the same
-$\Delta P$, the way seat leakage is rated (ANSI/FCI 70-2 gives 0.5 %, 0.1 %
-and 0.01 % of rated capacity for Classes II, III and IV). Below the zero-flow
-threshold of 10⁻⁷ kg/s the solver uses the secant $\Delta P = \dot m\,\dot
-m_0/(2\rho (C_dAp)_\text{eff}^2)$, which leaks less still. Any $\lambda > 0$
-keeps the Jacobian non-singular, and a node isolated behind closed valves keeps
-a defined pressure in a steady solve. Without `leakage` the floor is an absolute
-10⁻⁹ m², which is a large fraction of the open flow of a small valve: a closed
-valve of $C_d A$ = 10⁻⁸ m² passes 10 % of its open flow.
-A valve or dynamic check valve without `leakage` that can close and whose
-floor passes more than 10⁻⁴ of its open flow, any $C_d A$ below 10⁻⁵ m², draws
-a warning in the readiness checklist (**Check closed-valve leakage**) and a
-`warning:` line of the CLI that names the valve and its closed leak. 10⁻⁴ is the Class IV limit.
-A valve can close when its `position` is 0, a `positionSchedule` point is 0,
-or a `valvePosition` controller drives it without a `limits.min` above 0. A
-dynamic check valve can always close.
+At $p = 0$ without `leakage` the valve is shut and passes no flow: its
+momentum row is $\dot m = 0$ in place of the pressure balance. That row is
+the $p \to 0$ limit of the orifice row multiplied by $p^2$, and a Newton step
+does not depend on a constant row scale [65], so the Jacobian stays
+non-singular as the valve closes and opens again.
+The reported $\Delta P$ of a shut valve is the endpoint difference
+$P_\text{from} - P_\text{to}$.
+
+Set `leakage` to model real seat leakage from the seat leakage class or vendor
+data: the closed-valve leak as a fraction $\lambda$ of the open $C_d A$ in
+(0, 1). A closed valve then passes the fraction $\lambda$ of its open flow at
+the same $\Delta P$, the way seat leakage is rated (ANSI/FCI 70-2-2013 gives
+0.5 %, 0.1 % and 0.01 % of rated capacity for Classes II, III and IV). Below
+the zero-flow threshold of 10⁻⁷ kg/s the solver uses the secant
+$\Delta P = \dot m\,\dot m_0/(2\rho (C_dAp)_\text{eff}^2)$, which leaks less.
+
+A node whose every path to a boundary node runs through shut valves has no
+steady pressure: its mass balance is a sum of zero flows. A steady model with
+such nodes is refused with a validation error that names the nodes and the
+valves (**Closed valves … cut nodes … off from every boundary**). Open a valve,
+set its `leakage`, or solve a transient, where the node's stored mass holds
+its pressure. A transient model solved in steady mode is refused the same way.
 
 #### 4.3.7 Check valve
 
@@ -1902,8 +1906,10 @@ relation as `valve`/`checkValve`:
 
 $$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}$$
 
-with the floor of `valve` (§4.3.6): $C_dA\max(p, \lambda)$ with `leakage`
-$\lambda$, else $\max(pC_dA, 10^{-9}\ \text{m}^2)$.
+with the effective area of `valve` (§4.3.6): $C_dA\max(p, \lambda)$ with
+`leakage` $\lambda$, else $pC_dA$. A seated poppet ($x = 0$) without `leakage`
+is shut and passes no flow, like a `valve` at $p = 0$, and a steady model in
+which it cuts nodes off from every boundary is refused the same way.
 
 The ODE is integrated once per accepted transient step (semi-implicit Euler)
 with the pressure differential of the step just solved, never inside the Newton
@@ -4539,8 +4545,7 @@ parasitic heat leak. A vent valve must hold pressure inside a band.
 
 **Model.** Two fluid nodes and one branch. Logic rules open and close the vent
 on a 5 psi hysteresis band between `P_high` and `P_low`, and registers track
-`ventOpen`, peak pressure and a vent-event count. Closed, the vent leaks
-`leakage` = 10⁻⁴ of its open flow: ANSI/FCI 70-2-2013 Class IV seat leakage (0.01 % of rated capacity), an assumed class, not vendor data.
+`ventOpen`, peak pressure and a vent-event count.
 
 **Check.** Pressure cycles within the band, the valve toggles at the thresholds,
 and the final register values report the peak pressure and the number of vent
@@ -4784,8 +4789,7 @@ pressure peak at the valve with and without the accumulator.
 **Model.** Ten inertial pipe segments of 5 m. Each line node has a wall
 compliance $C = V(1/K + D/(Ee))$ with $K$ = 2.2 GPa and $E$ = 200 GPa, which
 sets $a$ = 1430 m/s. The gas is an ideal-gas node joined to the valve-inlet node
-by a `diaphragm` interface of 0.01 m². Closed, the valve leaks `leakage` =
-10⁻⁴ of its open flow: ANSI/FCI 70-2-2013 Class IV seat leakage (0.01 % of rated capacity), an assumed class, not vendor data. The **No accumulator** variant removes
+by a `diaphragm` interface of 0.01 m². The **No accumulator** variant removes
 the gas node and the interface with it.
 
 **Check.** Without the accumulator the valve inlet rises 14.5 bar above its
@@ -4919,8 +4923,7 @@ diaphragm with the tank cross-section as its area. Each regulator is a
 `regulator` branch from the helium tank to a 0.1 L regulated line. The latch
 valves FT1LV and FT2LV are `valve` branches whose position schedules make the
 20 s swaps over one step. The LVA valves close at 634 s into the run, and the
-C thrusters open for the 27 s trim. Closed, FT1LV, FT2LV and the two LVA
-valves leak `leakage` = 10⁻⁴ of their open flow: ANSI/FCI 70-2-2013 Class IV seat leakage (0.01 % of rated capacity), an assumed class, not vendor data. Two solid nodes carry the heat capacity
+C thrusters open for the 27 s trim. Two solid nodes carry the heat capacity
 of the helium tank wall, and two convection conductors tie them to the gas.
 
 | Quantity | Value | Source |
@@ -5320,11 +5323,11 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `type`              | Label               | Parameters                                                                                           | Relation | Restrictions                                                   |
 | ------------------- | ------------------- | ---------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------- |
 | `pipe`              | Pipe                | `length`, `diameter`, `roughness`, `elevationChange?`, `inertia?`, `frictionFactor?`, `diameterOut?` | §4.3.1   | `inertia` transient-only                                       |
-| `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`, `leakage?`                                            | §4.3.6   | `position` on [0,1]; `leakage` on (0,1)                        |
+| `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`, `leakage?`                                            | §4.3.6   | `position` on [0,1]; `leakage` on (0,1); shut at 0 without `leakage` |
 | `orifice`           | Orifice             | `area`, `cd`                                                                                         | §4.3.2   | $Y(r,\kappa)$ from the branch fluid; chokes when $r < r_*$     |
 | `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm), `efficiency?`, `lockedRotorK?`, `lockedRotorArea?` | §4.3.10  | rise must decrease monotonically; locked-rotor fields at `speed` 0 and on a shaft |
 | `checkValve`        | Check valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
-| `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`, `leakage?` | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1]; `leakage` on (0,1) |
+| `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`, `leakage?` | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1]; `leakage` on (0,1); seated poppet shut without `leakage` |
 | `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
 | `flowSource`        | Flow source         | `massFlow`, `massFlowSchedule?`                                                                      | §4.3.13  | —                                                              |
 | `cavitatingVenturi` | Cavitating venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid`                                           |
@@ -5615,6 +5618,8 @@ the active one first. Runs are filed under the variant that produced them.
 64. Toray Composite Materials America, _TORAYCA T1000G Technical Data
     Sheet_, 2024.
     [https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf](https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf)
+65. Deuflhard, P., _Newton Methods for Nonlinear Problems: Affine Invariance
+    and Adaptive Algorithms_, Springer, 2004, section 1.2.
 
 ## Companion documentation
 

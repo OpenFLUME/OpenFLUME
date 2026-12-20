@@ -28,7 +28,11 @@ fn closed_valve_column(initial_mdot: Option<f64>) -> Value {
             { "id": "out", "type": "boundary", "pressure": 1e5, "temperature": 300 }
         ],
         "branches": [
-            { "id": "valve", "from": "tank", "to": "mid", "component": { "type": "valve", "area": 5e-4, "cd": 0.6, "position": 0 } },
+            // Leakage 1e-9 m² / (C_d A): the closed valve passes a trickle
+            // that lets the column stop after the unbalanced first step.
+            // Sealed, no step has a root: decelerating the incompressible
+            // column to rest needs the outlet below 0 Pa at every step.
+            { "id": "valve", "from": "tank", "to": "mid", "component": { "type": "valve", "area": 5e-4, "cd": 0.6, "position": 0, "leakage": 1e-9 / (0.6 * 5e-4) } },
             line
         ]
     })

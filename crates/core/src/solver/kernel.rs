@@ -1116,6 +1116,11 @@ impl NewtonKernel {
                 r[row] = mdot - b.flow_source()?.get_mdot(t);
                 continue;
             }
+            // A shut valve passes no flow (`BranchComponent::closed`).
+            if b.component.closed(t) {
+                r[row] = mdot;
+                continue;
+            }
 
             let up = self.upstream_state(io, mode, j, x)?;
             if self.closure_momentum_row(io, mode, j, &up, p_from, p_to, x, r, sc)? {

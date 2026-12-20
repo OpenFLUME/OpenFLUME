@@ -215,6 +215,11 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
         )));
     }
 
+    // Graph-wide: meaningful only once every branch and node is well formed.
+    if errors.is_empty() {
+        errors.extend(valves::validate_steady_isolation(config));
+    }
+
     errors
 }
 

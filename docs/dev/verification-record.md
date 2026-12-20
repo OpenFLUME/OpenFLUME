@@ -38,11 +38,8 @@ The documented exceptions sit next to their assertions:
   20 K temperatures, carries a constant 7.4e-15 W offset. Its two fields use a
   series floor of 1e-4 of the peak; every other field holds 2e-7.
 - `extension-cryo-tank-vent-control-transient`: 6 per-step Newton counts
-  differ by ±1 near the relief valve's switching point. From 0.5.3 the
-  shipped example sets `leakage: 1e-4` on its vent, so the case is compared
-  on the example with that field removed, the 0.4.1 vent. The app's
-  `config_hashes.json` golden is checked the same way, with the field and the
-  note sentence that states it removed (`crates/app/tests/provenance.rs`).
+  differ by ±1 near the relief valve's switching point. The case is compared
+  on the 0.4.1 closed-valve leak (section 2, issue #88).
 
 Model-level utilities have their own goldens. Validation messages, their order
 and their paths are byte-identical on about 950 cases
@@ -221,22 +218,38 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
     (`chilldown_flow_model.rs`, `chilldown_two_phase_validation.rs`).
   One test changes its claim: the hand-built NTU 120 exchanger with wall
   nodes converges (`heat_exchanger.rs`, closure 2.3e-5).
-- **Class IV leakage on the closing valves of three examples** (issue #88).
-  0.4.1 to 0.5.2 closed every valve to the absolute 1e-9 m² floor. 0.5.3
-  sets `leakage: 1e-4`, an assumed ANSI/FCI 70-2-2013 Class IV seat, on the
-  closing valves of `extension-cryo-tank-vent-control-transient` (vent),
-  `water-hammer-accumulator` (valve) and the MESSENGER example (FT1LV,
-  FT2LV, lvaFuel, lvaOx). Each closed valve then leaks 1e-4 of its open
-  flow, checked against the orifice law to 1e-9 in `examples.rs`. The
-  closed cryo vent leaks 5.2e-7 kg/s against 1.8e-5 kg/s through the floor;
-  the tank refills faster, so three of its six vent openings come one 0.2 s
-  step earlier and the peak pressure rises from 322413 to 322651 Pa (tank
-  pressure at most 14.3 kPa apart at a shifted step). The water hammer
-  peak moves from 23.1864 to 23.1865 bar and the No accumulator peak from
-  34.1932 to 34.1936 bar; MESSENGER nodes move by at most 24 Pa and the OT
-  end load from 7.6829 to 7.6841 kg. No quoted figure changes at its printed
-  precision, no validation report moves, and the TS → HEOS golden of the cryo
-  vent is compared without the leakage (section 1).
+- **A closed valve passes no flow** (issue #88). 0.4.1 to 0.5.2 closed a
+  `valve` at position 0 and a seated `dynamicCheckValve` to an effective
+  area of max(C_d A·pos, 1e-9 m²), a leak of up to 10 % of the open flow of
+  a small valve. 0.5.3 closes a valve without `leakage` with the momentum
+  row ṁ = 0 (`components/valve.rs`, `solver/kernel.rs`), starts its flow at
+  0 and refuses a steady model whose closed valves cut nodes off from every
+  boundary. Open rows are bit-identical. Nine goldens carry the old leak:
+  entrapped-air-line, the five Lee–Martin builders, gfr-transient-default,
+  pump-startup and the cryo vent. Each is compared with the leak given back
+  as `leakage` = 1e-9 m²/(C_d A), the same effective area to one ulp, at
+  its plain tolerance (`examples_golden.rs`, `with_the_0_4_1_closed_valve_leak`).
+  The TypeScript result of the K-Site tank is compared the same way
+  (`crates/validation/tests/tank_self_pressurization.rs`); without the leak
+  its rates move by up to 0.15 %, onto the analytic rate.
+  Without it the Lee–Martin and entrapped-air step-1 fill pressures fall by
+  up to 40 Pa (133 Pa at dt = 0.003 s) and the peaks move by less than
+  1.6 Pa; the GFR loop, sealed in steady mode by its anchor valve, sits
+  45 Pa (1.9e-5) higher; pump-startup moves only its t = 0 seed; the cryo
+  vent no longer leaks 1.8e-5 kg/s closed, so three of its six openings
+  come one 0.2 s step earlier and its peak rises from 322413 to 322737 Pa.
+  The t = 0 sample of a valve shut at t = 0 reports ṁ = 0 instead of the
+  0.1 kg/s guess. Five shipped examples move against 0.5.2: entrapped-air
+  step-1 pressures (40 Pa), the cryo vent as above, MESSENGER (closed
+  valves 1.4–5.5e-5 kg/s to below 1e-26, nodes at most 33 Pa, interface
+  positions 4e-6 m), the water hammer peak 23.1864 → 23.1869 bar and the No
+  accumulator peak 34.1932 → 34.1956 bar, and piston-tank-blowdown, whose piston no longer
+  creeps 3e-6 m before the run valve opens (injector flow 1.5 % higher
+  just before bottom-out, still at 16.6 s). No quoted figure changes at its
+  printed precision. Two validation reports move: the K-Site tank agrees
+  with the analytic homogeneous rate to 4.1e-10 instead of 0.15 %, and the
+  two-tank equalization lands on its equilibrium to 2.1e-7 % instead of
+  1.1e-3 %, both because their closed boundary valves no longer leak.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

@@ -695,32 +695,7 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
         ));
     }
 
-    // 4e. Closed valves whose absolute area floor leaks more than a
-    // Class IV seat.  Pushed only when there is something to report, like 4b.
-    let valves = crate::validate::valves::valve_leakage_warnings(config);
-    if !valves.is_empty() {
-        let targets: Vec<ReadinessTarget> = valves
-            .iter()
-            .filter_map(|w| w.subject())
-            .map(|(_, id)| ReadinessTarget {
-                kind: ReadinessTargetKind::Branch,
-                id: id.to_string(),
-            })
-            .collect();
-        checks.push(check(
-            "valve-leakage",
-            "Check closed-valve leakage",
-            ReadinessStatus::Warning,
-            valves
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(" "),
-            Some(targets),
-        ));
-    }
-
-    // 4f. A steady tolerance the real-fluid solve path cannot meet.
+    // 4e. A steady tolerance the real-fluid solve path cannot meet.
     let tolerance = crate::validate::solver_settings::solver_settings_warnings(config);
     if !tolerance.is_empty() {
         checks.push(check(

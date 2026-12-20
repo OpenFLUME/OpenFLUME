@@ -23,8 +23,9 @@ use super::thermal::{
     compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
 };
 use super::turbomachinery::{balance_shafts, shaft_result, turbomachine_warnings};
-use super::types::{SolverContext, SolverError, SolverResult, StepState};
+use super::types::{MomentumClosure, SolverContext, SolverError, SolverResult, StepState};
 use crate::fluids::FluidModelExt;
+use crate::isolation::{Link, cut_off_by_shut_links};
 use crate::js_compat::js_number_to_string;
 use crate::logic_runtime::{
     LogicEventInfo, LogicRuntime, create_logic_runtime, logic_result_fields,
@@ -34,6 +35,7 @@ use crate::schema::{
     NozzleRegime, PtcDeltaTau, SolidSteadyResult, SteadyBranchResult, SteadyNodeResult,
     SteadyResult,
 };
+use crate::validate::valves::isolated_nodes_issue;
 
 /// Cap on re-seeded re-solves after an inadmissible root.  Each retry must
 /// shrink the total defect by 10 %; a 40-segment Fanno duct needed six retries
@@ -74,6 +76,7 @@ pub fn solve_steady(
     let resolved = resolve_valid_config(input, "solveSteady")?;
     let config: &NetworkConfig = &resolved;
     let mut ctx = build_solver_context_resolved(&resolved)?;
+    refuse_isolated_nodes(&ctx)?;
     let mut state = create_initial_state(&ctx, config)?;
 
     // User-logic runtime.  Steady lifecycle: init once at the initial state;
@@ -213,6 +216,43 @@ pub fn solve_steady(
         result.shafts = Some(shafts);
     }
     Ok(result)
+}
+
+/// Refuse a steady solve in which shut valves cut internal nodes off from
+/// every boundary: their mass rows are sums of zero flows and fix no
+/// pressure.  The rule of [`crate::validate::valves`], applied to the built
+/// components; it also covers a transient model solved in steady mode, which
+/// validation checks in its own mode.
+fn refuse_isolated_nodes(ctx: &SolverContext) -> SolverResult<()> {
+    let links: Vec<(usize, usize, Link)> = ctx
+        .branches
+        .iter()
+        .map(|b| {
+            let link = if b.closure == MomentumClosure::FlowSource {
+                Link::Imposed
+            } else if b.component.closed(None) {
+                Link::Shut
+            } else {
+                Link::Open
+            };
+            (b.from_idx, b.to_idx, link)
+        })
+        .collect();
+    let cut = cut_off_by_shut_links(ctx.nodes.len(), &ctx.boundary_nodes, &links);
+    let valves = ctx
+        .branches
+        .iter()
+        .zip(&links)
+        .filter(|(_, (a, b, l))| *l == Link::Shut && (cut.contains(a) || cut.contains(b)))
+        .map(|(b, _)| b.id.clone())
+        .collect();
+    let nodes = cut.iter().map(|&i| ctx.nodes[i].id.clone()).collect();
+    match isolated_nodes_issue(nodes, valves) {
+        Some(issue) => Err(SolverError::InvalidModel {
+            issues: vec![issue],
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Transonic second-law audit (settings.transonicAdmissibility, default

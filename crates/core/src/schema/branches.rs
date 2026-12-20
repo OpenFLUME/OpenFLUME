@@ -306,7 +306,7 @@ pub enum BranchComponent {
         position_schedule: Option<Vec<Pair>>,
         /// Closed-valve leakage as a fraction of the open `C_d A`, in (0, 1).
         /// The effective area never falls below `leakage · C_d A`. Omitted:
-        /// the effective area never falls below 1e-9 m².
+        /// at position 0 the valve is shut and passes no flow.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         leakage: Option<Param>,
     },
