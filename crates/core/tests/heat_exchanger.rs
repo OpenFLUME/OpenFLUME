@@ -398,11 +398,12 @@ fn hand_built(n: usize, ua: f64) -> NetworkConfig {
 }
 
 /// GFSSP Example 5 streams at UA = 6·10⁵ W/K over 3 segments: NTU ≈ 120 per
-/// segment.  The hand-built model's segregated solid–fluid coupling does not
-/// converge (energy closure off by more than 10 %); the element converges to
-/// the ε-NTU duty (ε → 1 at NTU = 357, C_r = 0.16) with closure below 1e-12.
+/// segment.  The hand-built wall model converges through the wall response
+/// (#89) and closes its energy balance within the steady closure bound,
+/// 1e-4 of the throughput; the element converges to the ε-NTU duty (ε → 1
+/// at NTU = 357, C_r = 0.16) with closure below 1e-12.
 #[test]
-fn high_ntu_exchanger_converges_where_the_segregated_wall_model_does_not() {
+fn high_ntu_exchanger_converges_as_an_element_and_as_a_wall_model() {
     let ua = 6.0e5;
     let hand = steady(&hand_built(3, ua));
     let hand_closure = hand.energy_closure.as_ref().unwrap();
@@ -410,8 +411,8 @@ fn high_ntu_exchanger_converges_where_the_segregated_wall_model_does_not() {
         "hand-built N=3 UA={ua}: converged={} closure={:.3e}",
         hand.converged, hand_closure.global_relative
     );
-    assert!(!hand.converged);
-    assert!(hand_closure.global_relative.abs() > 0.1);
+    assert!(hand.converged);
+    assert!(hand_closure.global_relative.abs() < 1e-4);
 
     let res = steady(&gfssp_ex5(ua));
     assert!(res.converged);

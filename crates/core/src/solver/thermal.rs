@@ -661,25 +661,22 @@ impl WallResponse {
     }
 }
 
-/// Largest convection mismatch \[W\] of an internal fluid node: the heat its
-/// convection conductors carry at `state` with the h map `h_now`, against the
-/// heat its energy balance received, with the h map `h_used` and the walls
-/// read through `wall` at the fluid temperatures of `state`.  It is the
-/// energy by which that balance and the reported conductor heat disagree.
+/// Largest convection mismatch \[W\] of an internal fluid node tied to a
+/// solid unknown: the heat its convection conductors carry at `state`
+/// against the heat its energy balance received with the walls read through
+/// `wall` at the fluid temperatures of `state`, both at the h map `h_map`.
+/// It is the energy by which that balance and the reported conductor heat
+/// disagree.
 pub fn convection_mismatch(
     ctx: &SolverContext,
     state: &StepState,
-    wall: Option<&WallResponse>,
-    h_used: &HMap,
-    h_now: &HMap,
+    wall: &WallResponse,
+    h_map: &HMap,
 ) -> f64 {
-    let t_f: Vec<f64> = wall.map_or_else(Vec::new, |w| {
-        w.fluid_nodes.iter().map(|&n| state.node_t[n]).collect()
-    });
+    let t_f: Vec<f64> = wall.fluid_nodes.iter().map(|&n| state.node_t[n]).collect();
     let mut worst = 0.0;
-    for &node in &ctx.internal_nodes {
+    for &node in &wall.fluid_nodes {
         let n = &ctx.nodes[node];
-        let in_response = wall.is_some_and(|w| w.slot(node).is_some());
         let mut diff = 0.0;
         for &k in &ctx.convection_conductors[node] {
             let cond = &ctx.conductors[k];
@@ -691,16 +688,14 @@ pub fn convection_mismatch(
             } else {
                 cond.from_ref
             };
-            let t_now = other.temperature(state);
-            let t_read = match (other, wall) {
-                (TempRef::Solid(s), Some(w)) if in_response => {
-                    ctx.solid_index[s].map_or(t_now, |i| w.temperature(i, &t_f))
-                }
-                _ => t_now,
+            let Some(i) = (match other {
+                TempRef::Solid(s) => ctx.solid_index[s],
+                _ => None,
+            }) else {
+                continue;
             };
-            let t_node = state.node_t[node];
-            diff += effective_h(ctx, Some(h_now), k) * area * (t_now - t_node)
-                - effective_h(ctx, Some(h_used), k) * area * (t_read - t_node);
+            let t_read = wall.temperature(i, &t_f);
+            diff += effective_h(ctx, Some(h_map), k) * area * (other.temperature(state) - t_read);
         }
         worst = js_max(worst, diff.abs());
     }

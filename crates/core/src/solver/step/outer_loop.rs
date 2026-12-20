@@ -335,8 +335,11 @@ impl<'a> OuterLoop<'a> {
 
         if std::env::var_os("FN_DEBUG_OUTER").is_some() {
             eprintln!(
-                "[outer {outer}] res={:e} maxDeltaT={max_delta_t:e} jnParamDelta={:e} newton={}",
-                self.totals.return_residual, lag.max_param_delta, self.inner.newton_iters
+                "[outer {outer}] res={:e} maxDeltaT={max_delta_t:e} jnParamDelta={:e} newton={} wallW={:e}",
+                self.totals.return_residual,
+                lag.max_param_delta,
+                self.inner.newton_iters,
+                self.wall_mismatch
             );
         }
         if let Some(cb) = options.on_progress.as_mut() {

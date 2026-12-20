@@ -116,7 +116,8 @@ impl OuterLoop<'_> {
     }
 
     /// Do the fluid energy balances of this outer iteration agree with the
-    /// walls just solved?  The mismatch is a heat rate into a fluid node
+    /// conductor heat at the walls just solved?  The mismatch
+    /// (`thermal::convection_mismatch`) is a heat rate into a fluid node
     /// \[W\], judged on the certifying bar of an energy row: below
     /// `tol`·CERTIFY_SCALED_BAR_FACTOR on the CERTIFY_FLOOR_POWER scale.
     fn walls_settled(&self) -> bool {

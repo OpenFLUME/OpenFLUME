@@ -308,7 +308,6 @@ impl OuterLoop<'_> {
 
         // Recompute correlation-based h after the state update, then solve the
         // thermal subsystem.
-        let h_used = self.kernel.conductor_h_map.clone();
         self.kernel.conductor_h_map = compute_conductor_h_map(
             ctx,
             state,
@@ -343,14 +342,10 @@ impl OuterLoop<'_> {
             };
         }
         // The heat the fluid balances of this outer received against the
-        // conductor heat at the just-solved walls and the refreshed h map.
-        self.wall_mismatch = convection_mismatch(
-            ctx,
-            state,
-            self.kernel.wall_response.as_ref(),
-            &h_used,
-            &self.kernel.conductor_h_map,
-        );
+        // conductor heat at the just-solved walls.
+        self.wall_mismatch = self.kernel.wall_response.as_ref().map_or(0.0, |w| {
+            convection_mismatch(ctx, state, w, &self.kernel.conductor_h_map)
+        });
         if ctx.n_solid > 0 {
             let options = ThermalOptions {
                 dt: self.cfg.dt,
