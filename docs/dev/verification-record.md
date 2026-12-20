@@ -173,6 +173,9 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   pump-startup and the cryo vent. Each is compared with the leak given back
   as `leakage` = 1e-9 m²/(C_d A), the same effective area to one ulp, at
   its plain tolerance (`examples_golden.rs`, `with_the_0_4_1_closed_valve_leak`).
+  The TypeScript result of the K-Site tank is compared the same way
+  (`crates/validation/tests/tank_self_pressurization.rs`); without the leak
+  its rates move by up to 0.15 %, onto the analytic rate.
   Without it the Lee–Martin and entrapped-air step-1 fill pressures fall by
   up to 40 Pa (133 Pa at dt = 0.003 s) and the peaks move by less than
   1.6 Pa; the GFR loop, sealed in steady mode by its anchor valve, sits
