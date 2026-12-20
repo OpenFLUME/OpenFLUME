@@ -167,13 +167,21 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   wall, and certified steps whose fluid had not received the wall heat.
   0.5.3 reads the walls through their linearized response (static
   condensation) and certifies a step only when each fluid node's balance
-  agrees with the conductor heat at the solved walls, on the energy-row bar;
-  the best-iterate rescue of a non-converged exit uses the same condition.
-  The wall gate excludes the lag of a correlation h between outer
-  iterations: judged as well, it caps every step of a dry-out line under
-  `closureFluidState: "current"`, whose h has no fixed point (the outer
-  iteration cycles with period 9 between 20 100 and 5 W/(m²·K) at the
-  first node) (`tests/closure_fluid_state.rs`).
+  agrees with the conductor heat at the solved walls, to `tol`·1e3 of the
+  node's tie heat and on the energy-row bar (`tol`·1e7 W); the best-iterate
+  rescue of a non-converged exit uses the same condition. With the
+  energy-row bar alone the Darr–Hartwig LH₂ line (`Darr__t31`, ~1 kW per
+  node) certifies at tol = 1e-5 with station chilldown times 98 ms from
+  its converged solution; with the relative bar, 9 ms. Under
+  `closureFluidState: "current"` the dry-out taper of
+  `tests/closure_fluid_state.rs` has no h fixed point (period-9 cycle,
+  node f1's h between 20 100 and 5 W/(m²·K)), and its dry-out steps run to
+  the outer cap and report non-converged (7 of 64 at a cap of 150 outers);
+  `"lagged"` certifies every step. The gate does not also require the h map
+  to have settled between outers: with that requirement Darr t31 comes to
+  4 ms, but step 1 of `chilldown2p-n2-l6-ttwf-fluidfront`, which has more
+  than one self-consistent state, moves 7.9 K from its golden onto another
+  one.
   25 goldens move; each is held to its largest temperature deviation, about
   twice the measured move, with the evidence next to its assertion
   (`examples_golden.rs`, `GoldenMove`):
@@ -389,6 +397,19 @@ Headline cells (current values from the
 | four-row subset, N = 30, MAE | 25.5 % | 24.2 % |
 | 61.74 psia, N = 3, outlet 12.05 psia | +174.3 % | +99.6 % |
 | 61.74 psia, N = 30, outlet 12.05 psia | stopped at the time limit | 240.6 s (+86.5 %), flagged |
+
+0.5.3 (issue #89): steps at the saturated-liquid dome edge that have no
+reachable fixed point report non-converged (section 2). They flag all five
+subcooled-LN₂ rows and the subcooled-LH₂ rows at 61.74, 86.73 and 136.72 psia
+at N = 3; no step of them certifies at any tolerance from 1e-5 to 1e-12 or
+relaxation from 0.3 to 0.9, and their best iterates leave 12 W to 22 kW of
+wall heat outside the fluid balances (subcooled LH₂). The mean absolute error
+over the eighteen rows is 22.0 % (0.5.2: 19.7 %), 12.0 % over the ten
+unflagged rows (GFSSP 8.8 %). Finding: the energy closure of the rows other
+than subcooled LN₂ is within ±0.1 %, against up to +9.1 % in 0.5.2 (subcooled
+LH₂ 161.7 psia), whose fluid balances had not received all the wall heat of
+their certified steps; the subcooled-LN₂ rows close to −1.9 … −5.2 %. Their
+N = 3 knees (tabular) stay inside the committed ensemble envelopes.
 
 During the port a fresh TypeScript run gave a 30-segment subset MAE of 22.9 %.
 It is not archived and cannot be reproduced; no number here uses it.

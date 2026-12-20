@@ -22,7 +22,7 @@
 <rect x="76" y="46" width="580" height="326" fill="none" stroke="#333" stroke-width="1.2"/>
 <text x="366" y="416" text-anchor="middle" font-size="12.5">Time t [s]</text>
 <text x="20" y="209" text-anchor="middle" font-size="12.5" transform="rotate(-90 20 209)">Wall temperature [K]</text>
-<path d="M76.0,72.4 L108.5,99.2 L141.1,125.8 L173.6,148.0 L206.2,169.2 L238.7,199.3 L271.3,222.4 L303.8,241.1 L336.4,256.0 L368.9,275.5 L401.5,279.7 L434.0,282.1 L466.6,284.3" fill="none" stroke="#1f5fa8" stroke-width="1.8"/>
+<path d="M76.0,72.4 L108.5,99.6 L141.1,126.1 L173.6,148.2 L206.2,186.4 L238.7,210.7 L271.3,230.1 L303.8,247.6 L336.4,255.7 L368.9,276.4 L401.5,282.0 L434.0,284.9 L466.6,286.9" fill="none" stroke="#1f5fa8" stroke-width="1.8"/>
 <circle cx="76" cy="72.05962499999998" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
 <circle cx="86.74074074074073" cy="98.87312499999996" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
 <circle cx="97.48148148148148" cy="125.6968125" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
@@ -63,7 +63,7 @@
 <circle cx="473.40740740740745" cy="287.85125" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
 <circle cx="484.1481481481482" cy="288.2995" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
 <circle cx="494.88888888888886" cy="288.7579375" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<path d="M76.0,72.4 L108.5,73.9 L141.1,76.4 L173.6,80.5 L206.2,86.8 L238.7,92.9 L271.3,101.6 L303.8,111.5 L336.4,122.6 L368.9,144.3 L401.5,167.2 L434.0,190.4 L466.6,208.4" fill="none" stroke="#c0392b" stroke-width="1.8"/>
+<path d="M76.0,72.4 L108.5,74.0 L141.1,76.5 L173.6,81.2 L206.2,88.1 L238.7,96.0 L271.3,105.1 L303.8,115.5 L336.4,134.2 L368.9,157.0 L401.5,180.8 L434.0,200.5 L466.6,217.7" fill="none" stroke="#c0392b" stroke-width="1.8"/>
 <circle cx="76" cy="72.50787499999996" r="3.4" fill="none" stroke="#c0392b" stroke-width="1.4"/>
 <circle cx="86.74074074074073" cy="89.56175000000002" r="3.4" fill="none" stroke="#c0392b" stroke-width="1.4"/>
 <circle cx="97.48148148148148" cy="106.61562499999997" r="3.4" fill="none" stroke="#c0392b" stroke-width="1.4"/>
@@ -104,7 +104,7 @@
 <circle cx="473.40740740740745" cy="265.6425" r="3.4" fill="none" stroke="#c0392b" stroke-width="1.4"/>
 <circle cx="484.1481481481482" cy="265.662875" r="3.4" fill="none" stroke="#c0392b" stroke-width="1.4"/>
 <circle cx="494.88888888888886" cy="265.6730625" r="3.4" fill="none" stroke="#c0392b" stroke-width="1.4"/>
-<path d="M76.0,72.4 L108.5,72.5 L141.1,72.8 L173.6,73.2 L206.2,73.9 L238.7,74.6 L271.3,75.9 L303.8,77.6 L336.4,79.6 L368.9,82.9 L401.5,87.5 L434.0,93.3 L466.6,102.8 L499.1,108.7 L531.7,121.8 L564.2,142.5 L596.8,175.1 L629.3,194.2" fill="none" stroke="#1e8449" stroke-width="1.8"/>
+<path d="M76.0,72.4 L108.5,72.5 L141.1,72.8 L173.6,73.3 L206.2,74.0 L238.7,75.1 L271.3,76.6 L303.8,78.5 L336.4,81.4 L368.9,85.4 L401.5,90.7 L434.0,99.8 L466.6,111.9 L499.1,126.1 L531.7,159.5 L564.2,195.9 L596.8,225.6 L629.3,245.7" fill="none" stroke="#1e8449" stroke-width="1.8"/>
 <circle cx="173.64309764309763" cy="76.15500000000003" r="3.4" fill="none" stroke="#1e8449" stroke-width="1.4"/>
 <circle cx="186.17396184062852" cy="76.39949999999999" r="3.4" fill="none" stroke="#1e8449" stroke-width="1.4"/>
 <circle cx="198.7048260381594" cy="76.65418749999998" r="3.4" fill="none" stroke="#1e8449" stroke-width="1.4"/>
@@ -144,7 +144,7 @@
 <circle cx="624.7542087542088" cy="264.8376875" r="3.4" fill="none" stroke="#1e8449" stroke-width="1.4"/>
 <circle cx="637.2850729517396" cy="267.88374999999996" r="3.4" fill="none" stroke="#1e8449" stroke-width="1.4"/>
 <circle cx="649.8159371492706" cy="271.87725" r="3.4" fill="none" stroke="#1e8449" stroke-width="1.4"/>
-<path d="M76.0,72.4 L108.5,73.8 L141.1,75.2 L173.6,76.6 L206.2,77.9 L238.7,79.1 L271.3,80.4 L303.8,81.7 L336.4,83.0 L368.9,84.5 L401.5,86.5 L434.0,88.9 L466.6,92.2 L499.1,94.2 L531.7,98.7 L564.2,105.7 L596.8,116.8 L629.3,123.1" fill="none" stroke="#d68910" stroke-width="1.8"/>
+<path d="M76.0,72.4 L108.5,73.9 L141.1,75.3 L173.6,76.7 L206.2,78.0 L238.7,79.4 L271.3,80.7 L303.8,82.1 L336.4,83.7 L368.9,85.4 L401.5,87.7 L434.0,90.9 L466.6,95.1 L499.1,100.2 L531.7,110.5 L564.2,124.8 L596.8,146.5 L629.3,189.8" fill="none" stroke="#d68910" stroke-width="1.8"/>
 <circle cx="76" cy="72.36525" r="3.4" fill="none" stroke="#d68910" stroke-width="1.4"/>
 <circle cx="92.11111111111111" cy="72.58937500000002" r="3.4" fill="none" stroke="#d68910" stroke-width="1.4"/>
 <circle cx="108.22222222222223" cy="72.81349999999998" r="3.4" fill="none" stroke="#d68910" stroke-width="1.4"/>
