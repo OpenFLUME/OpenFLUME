@@ -79,17 +79,36 @@ struct Expect {
 
 #[derive(Clone, Copy)]
 struct PeakScaled {
-    /// JSON pointers of the series (e.g. `/conductors/c1/heatFlux`).
+    /// JSON pointers of the series (e.g. `/conductors/c1/heatFlux`); a `*`
+    /// segment stands for every key of that object.
     paths: &'static [&'static str],
     /// Bar on |tabular_i − heos_i| / max_j |heos_j| (dimensionless).
     tol: f64,
+}
+
+/// `path` with its `*` segment expanded over the keys of that object in `v`.
+fn expand_pointer(v: &Value, path: &str) -> Vec<String> {
+    match path.split_once("/*/") {
+        None => vec![path.to_string()],
+        Some((head, tail)) => v
+            .pointer(head)
+            .and_then(Value::as_object)
+            .map(|o| o.keys().map(|k| format!("{head}/{k}/{tail}")).collect())
+            .unwrap_or_default(),
+    }
 }
 
 /// Takes the series of `ps` out of both results and returns the largest
 /// |tabular_i − heos_i| / max_j |heos_j| over them, with its path.
 fn take_peak_scaled(id: &str, ps: PeakScaled, heos: &mut Value, tab: &mut Value) -> (f64, String) {
     let mut worst = (0.0_f64, String::new());
-    for path in ps.paths {
+    let paths: Vec<String> = ps
+        .paths
+        .iter()
+        .flat_map(|p| expand_pointer(heos, p))
+        .collect();
+    assert!(!paths.is_empty(), "{id}: no peak-scaled series");
+    for path in &paths {
         let h = heos.pointer_mut(path).map(Value::take);
         let t = tab.pointer_mut(path).map(Value::take);
         let (Some(Value::Array(h)), Some(Value::Array(t))) = (h, t) else {
@@ -371,28 +390,30 @@ case!(
     "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
     tol(1e-7)
 );
-// conv17 crosses zero near t = 11 s (−0.0156 W against a 2.1e4 W peak), so
-// a relative bar on that sample measures the tables' property error against
-// a value that is not resolvable: there the backends agree to 4.6e-7 W
-// (2.2e-5 relative), and the 0.5.2 solver at tolerance 1e-12 gives the same.
-// Its heat rate and flux are held to an absolute difference scaled to their
-// HEOS peak (`PeakScaled`, dimensionless).  Measured MEASURED_PS
-// (AT_PS); every other field keeps the relative rule, measured MEASURED_REL
-// (AT_REL); Newton 7549 → 7549.
+// Each convection conductor's heat changes sign when the cold front passes
+// its segment (conv17 at t = 11 s: −0.0188 W against a 2.07e4 W peak), so a
+// relative bar there measures the tables' property error against a value
+// that is not resolvable: at that sample the backends agree to 4.6e-7 W
+// (2.2e-5 relative, 2.2e-11 of the peak), the same with the 0.5.2 solver at
+// tolerance 1e-12.  The conductors' heat rate and flux are therefore held to
+// an absolute difference scaled to their HEOS peak (`PeakScaled`,
+// dimensionless), measured 2.7e-8 (`/conductors/conv3/heatFlux[21]`);
+// every other field keeps the relative rule, measured 2.0e-7
+// (`.nodes.n3.thermalConductivity[21]`); Newton 7585 → 7585.
 case!(
     cryogenic_line_cooldown,
     "examples",
     "cryogenic-line-cooldown",
     Expect {
         peak_scaled: Some(PeakScaled {
-            paths: &["/conductors/conv17/heatRate", "/conductors/conv17/heatFlux",],
-            tol: 1.0,
+            paths: &["/conductors/*/heatRate", "/conductors/*/heatFlux"],
+            tol: 1e-7,
         }),
         ..tol(5e-6)
     },
     slow
 );
-// Measured 5.9e-7 (.branches.vent.dynamicPressure[15]); Newton 924 → 922.
+// Measured 5.7e-7 (.branches.vent.dynamicPressure[15]); Newton 956 → 953.
 case!(
     cryo_tank_vent_control,
     "examples",
@@ -433,7 +454,7 @@ case!(
     "n2o-self-pressurizing-feed",
     tol(1e-10)
 );
-// Measured 1.1e-7 (.branches.FT1LV.dP[3222]); Newton 22569 → 22569.  The
+// Measured 1.3e-7 (.branches.FT1LV.dP[3222]); Newton 22571 → 22571.  The
 // twelve 4.4 N thrusters do not fire, and their flow sources carry
 // 1e-27 kg/s of linear-solve noise in both runs, so numbers below 1e-20
 // count as zero.  HEOS answers 93 % of the backend updates: the tables
@@ -479,7 +500,7 @@ case!(
     "chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
     prefix(5e-7, 5)
 );
-// Measured 4.3e-8 (.conductors.cond2.heatRate[16]); Newton 2731 → 2731.
+// Measured 4.3e-8 (.conductors.cond2.heatRate[16]); Newton 2755 → 2755.
 case!(
     chilldown2p_lh2_dh,
     "builders",
@@ -500,7 +521,7 @@ case!(
     "chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5",
     tol(2e-9)
 );
-// Measured 6.9e-7 (`.nodes.f2.thermalConductivity[7]`); Newton 2403 → 2403.
+// Measured 6.9e-7 (`.nodes.f2.thermalConductivity[7]`); Newton 2416 → 2416.
 // The dome-edge steps from t = 35→40 s report non-converged in both runs
 // (`examples_golden.rs`); both land on the same states.
 case!(
@@ -512,9 +533,9 @@ case!(
 // Compared through sample 6, the last step before the dome-edge steps that
 // report non-converged in both runs (from t = 30→35 s, `examples_golden.rs`):
 // measured 3.6e-9 (`.conductors.cond2.heatFlux[6]`).  From those steps the
-// ≤ 1e-7 property difference selects different outer iterates: 8.7e-8 at
-// sample 7, whole trajectory 1.4e-1 (`.nodes.f3.quality[20]`); Newton
-// 3903 → 3904.
+// ≤ 1e-7 property difference selects different outer iterates: whole
+// trajectory 9.8e-1 (`.conductors.conv1.heatTransferCoeff[16]`), Newton
+// 4058 → 4060.
 case!(
     chilldown2p_nbs_sub74,
     "builders",
