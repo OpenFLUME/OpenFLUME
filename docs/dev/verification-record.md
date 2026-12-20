@@ -27,11 +27,9 @@ The documented exceptions sit next to their assertions:
 - The five `chilldown-*` analytic-correlation cases use 5e-9. A one-ulp
   difference of `Math.pow` grows over hundreds of steps; three of the five are
   bit-identical, the worst is 2.0e-9.
-- `chilldown2p-nbs-subLN2-P74.97…` compares the first 16 samples only. At
-  t = 75–80 s the two EOS implementations take different branches at a
-  dome-edge state (finding 1). After the prefix the Rust trajectory must
-  converge, keep P, T and ρ finite and positive, keep 0 ≤ x ≤ 1, and close
-  mass per step to 1e-8 of the boundary flow.
+- 25 cases with fluid–solid convection ties are held to their temperatures
+  instead (issue #89, section 2): the goldens carry the outer-iteration
+  error of the 0.4.1 ties.
 - `chilldown2p-n3-lh2-darr-hartwig…`: the inlet sits at quality 0 exactly.
   `enthalpy_pq(P, 0)` lands 1 ulp above CoolProp, so the state reports as
   liquid and publishes cp, k, sound speed and Mach, which the TypeScript omits
@@ -161,6 +159,64 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   Pa/(kg/s). 0.5.3 switches on the sign of ṁ: forward is the orifice law,
   reverse adds R₀ṁ (`components/check_valve.rs`). No golden, report or
   shipped example uses a check valve.
+- **Fluid–solid convection ties** (issue #89). 0.4.1 to 0.5.2 read a tied
+  solid wall at its last solved temperature in the fluid energy balances, so
+  the outer iteration between fluid and walls was block Gauss–Seidel; its
+  settle test judged the wall's last Newton step, which is ~0 for a linear
+  wall, and certified steps whose fluid had not received the wall heat.
+  0.5.3 reads the walls through their linearized response (static
+  condensation) and certifies a step only when each fluid node's balance
+  agrees with the conductor heat at the solved walls, on the energy-row bar;
+  the best-iterate rescue of a non-converged exit uses the same condition.
+  The wall gate excludes the lag of a correlation h between outer
+  iterations: judged as well, it caps every step of a dry-out line under
+  `closureFluidState: "current"`, whose h has no fixed point (the outer
+  iteration cycles with period 9 between 20 100 and 5 W/(m²·K) at the
+  first node) (`tests/closure_fluid_state.rs`).
+  25 goldens move; each is held to its largest temperature deviation, about
+  twice the measured move, with the evidence next to its assertion
+  (`examples_golden.rs`, `GoldenMove`):
+  - Group A, convergence error of the golden (18 cases:
+    `chilldown-default`, `-n10-adaptive`, `-n10-fixed`, `-n15-dt1`,
+    `-n15-p3e6`, `chilldown2p-default`, `cryogenic-line-chilldown-two-phase`,
+    `chilldown2p-n2-l6-ttwf`, `-nbs-satLN2-P86.73` with and without inertia,
+    `-n3-lh2-darr-hartwig`, `gfssp-ex5`, `gfssp-n2-n2-counterflow-hx`, and the
+    examples heated pipe, water–water HX, LOX/RP-1 combustor, spacecraft
+    radiator and cryogenic line cooldown). At 1e-12 the 0.5.2 solver and
+    0.5.3 agree to 2.5e-8 K or better (6.0 mK for the Darr–Hartwig LH₂ case,
+    0.12 mK for `ttwf`; 0.55 mK at 1e-10 for the radiator, which the 0.5.2
+    solver does not converge at 1e-12; neither converges the combustor below
+    the golden's tolerance). The largest wall heat a fluid balance missed at a
+    step's final outer iteration falls from 0.2 mW–7.9 kW to 3e-12 W–92 W.
+    Moves: 1e-7 K to 13 K.
+  - `gfssp-ex13-conduction-rod`: the golden's step 1 certifies before
+    `air_mid` receives its 0.2348 W of wall heat; the 0.233 mK error does not
+    change between 1e-12 and 1e-14. 0.5.3 closes that step to 7.3e-7
+    (asserted).
+  - `chilldown2p-n2-l6-ttwf-fluidfront`: both solvers settle the ties of
+    step 1 and land 420 mK apart from 1e-12 to 1e-14. Held to its 0.55 K
+    move over its three samples.
+  - Group C, a step with two self-consistent states
+    (`chilldown2p-n3-l60.96…`, t = 110→120 s, 517 mK;
+    `chilldown2p-n4-l60.96…`, t = 120→135 s, 699 mK; both from 1e-12 to
+    1e-14). Before it the two solvers agree to 2.5e-8 K at 1e-12; compared
+    up to that step.
+  - Group D, steps without a reachable fixed point
+    (`chilldown2p-n3-subcooled-76K…` from t = 40→50 s,
+    `chilldown2p-nbs-subLN2-P61.74…` from 35→40 s,
+    `chilldown2p-nbs-subLN2-P74.97…` from 30→35 s). Before them the two
+    solvers agree to 3.6e-8 K at 1e-12. At those steps no attempt closes the
+    wall-tie energy balance at any tolerance from 1e-5 to 1e-12 or
+    relaxation from 0.3 to 0.9; the subcooled 76 K line's t = 90→100 s step
+    is an exact limit cycle of the outer iteration in both solvers. 0.5.2
+    rescued them as converged with 0.1–20 kW of wall heat outside the fluid
+    balances; 0.5.3 reports them non-converged. Compared up to the first
+    such step; after it the trajectory must keep P, T and ρ finite and
+    positive, keep 0 ≤ x ≤ 1 and close mass per step to 1e-8 of the boundary
+    flow. Four validation tests assert that outcome
+    (`chilldown_flow_model.rs`, `chilldown_two_phase_validation.rs`).
+  One test changes its claim: the hand-built NTU 120 exchanger with wall
+  nodes converges (`heat_exchanger.rs`, closure 2.3e-5).
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations
