@@ -14,7 +14,7 @@ button reads.
 
 **APA**
 
-> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (Version 0.5.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.22051608
+> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (Version 0.5.2) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.22051608
 
 **BibTeX**
 
@@ -23,7 +23,7 @@ button reads.
   author    = {Rising, John},
   title     = "{OpenFLUME}: Open {FLUid} Model Environment",
   year      = {2026},
-  version   = {0.5.0},
+  version   = {0.5.2},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.22051608},
   url       = {https://doi.org/10.5281/zenodo.22051608},
@@ -38,11 +38,12 @@ change the entry type to `@misc` and keep the fields.
 ## Citing a specific version
 
 Results depend on the solver version, so cite the version you ran. The
-citation above is for 0.5.0. Its DOI, 10.5281/zenodo.22051608, is the
+citation above is for 0.5.2. Its DOI, 10.5281/zenodo.22051608, is the
 concept DOI: it covers all versions and resolves to the latest release.
 Each release also has its own version DOI, listed on the
 [Zenodo record](https://doi.org/10.5281/zenodo.22051608). To pin the exact
-release, cite its version DOI. For reproducible work, also record:
+release, cite its version DOI. The version DOI of 0.5.2 is
+[10.5281/zenodo.25405833](https://doi.org/10.5281/zenodo.25405833). For reproducible work, also record:
 
 - the release tag or commit hash (`git rev-parse HEAD`), or the `openflume`
   Python package version;

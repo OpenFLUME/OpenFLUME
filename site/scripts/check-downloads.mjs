@@ -22,28 +22,28 @@ assert.equal(new Function("navigator", `return (${detectPlatform})(navigator)`)(
 
 const url = (name) => ({ name, browser_download_url: `https://example.test/${name}` });
 const release = {
-  tag_name: "v0.5.1",
+  tag_name: "v0.5.2",
   assets: [
-    "openflume-0.5.1-x86_64-apple-darwin.tar.gz",
-    "OpenFLUME-0.5.1-aarch64.dmg",
+    "openflume-0.5.2-x86_64-apple-darwin.tar.gz",
+    "OpenFLUME-0.5.2-aarch64.dmg",
     "OpenFLUME-aarch64.dmg",
-    "OpenFLUME-0.5.1-x86_64.dmg",
-    "OpenFLUME-0.5.1-x86_64.msi",
-    "openflume_0.5.1_amd64.deb",
+    "OpenFLUME-0.5.2-x86_64.dmg",
+    "OpenFLUME-0.5.2-x86_64.msi",
+    "openflume_0.5.2_amd64.deb",
     "openflume_amd64.deb",
-    "OpenFLUME-0.5.1-x86_64.AppImage",
+    "OpenFLUME-0.5.2-x86_64.AppImage",
     "SHA256SUMS",
   ].map(url),
 };
 assert.deepEqual(pickAssets(release), {
   macArm: "https://example.test/OpenFLUME-aarch64.dmg",
-  macIntel: "https://example.test/OpenFLUME-0.5.1-x86_64.dmg",
-  windows: "https://example.test/OpenFLUME-0.5.1-x86_64.msi",
+  macIntel: "https://example.test/OpenFLUME-0.5.2-x86_64.dmg",
+  windows: "https://example.test/OpenFLUME-0.5.2-x86_64.msi",
   deb: "https://example.test/openflume_amd64.deb",
-  appImage: "https://example.test/OpenFLUME-0.5.1-x86_64.AppImage",
+  appImage: "https://example.test/OpenFLUME-0.5.2-x86_64.AppImage",
 });
 assert.deepEqual(pickAssets({ assets: [url("openflume-0.5.0-x86_64-pc-windows-msvc.zip")] }), {}, "CLI only");
 assert.deepEqual(pickAssets(null), {});
-assert.equal(versionOf(release), "0.5.1");
+assert.equal(versionOf(release), "0.5.2");
 assert.equal(versionOf({ tag_name: "nightly" }), "");
 console.log("download button: all checks passed");

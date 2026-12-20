@@ -4,7 +4,7 @@
 
 # OpenFLUME user's manual
 
-_Open FLUid Model Environment_, version 0.5.0
+_Open FLUid Model Environment_, version 0.5.2
 
 John Rising
 
@@ -14,7 +14,7 @@ Where this manual and the code disagree, the persisted types in
 
 **How to cite.** See [CITATION.cff](../CITATION.cff), or:
 
-> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (v0.5.0).
+> Rising, J. (2026). _OpenFLUME: Open FLUid Model Environment_ (v0.5.2).
 > [https://github.com/OpenFLUME/OpenFLUME](https://github.com/OpenFLUME/OpenFLUME)
 
 ## Preface

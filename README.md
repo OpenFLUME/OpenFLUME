@@ -65,7 +65,7 @@ Validation cases and documented disagreements with published references are the 
 
 ## Cite
 
-> Rising, J. (2026). OpenFLUME: Open FLUid Model Environment (v0.5.0). Zenodo. [https://doi.org/10.5281/zenodo.22051608](https://doi.org/10.5281/zenodo.22051608)
+> Rising, J. (2026). OpenFLUME: Open FLUid Model Environment (v0.5.2). Zenodo. [https://doi.org/10.5281/zenodo.22051608](https://doi.org/10.5281/zenodo.22051608)
 
 Metadata is in [CITATION.cff](CITATION.cff); BibTeX and version DOIs are on the [citation page](https://openflume.github.io/cite.html).
 
