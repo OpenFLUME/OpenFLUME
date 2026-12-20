@@ -58,8 +58,10 @@ fn can_close(config: &NetworkConfig, id: &BranchId, component: &BranchComponent)
     }
 }
 
-/// Valves and dynamic check valves without `leakage` that can close
-/// ([`can_close`]) and whose closed effective area, the absolute floor
+/// Valves and dynamic check valves without `leakage` that can close (a
+/// dynamic check valve always; a valve at `position` 0, with a
+/// `positionSchedule` point at 0, or under a `valvePosition` controller
+/// without a `limits.min` above 0) and whose closed effective area, the absolute floor
 /// [`CLOSED_FLOOR_AREA`], is more than [`LEAKAGE_WARNING_FRACTION`] of their
 /// open `C_d A`.  The orifice flow scales with the effective area, so the
 /// floor passes `CLOSED_FLOOR_AREA / (C_d A)` of the open flow at the same
