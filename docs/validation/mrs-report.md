@@ -30,7 +30,7 @@ after the first-order discretization error is removed by extrapolation from
 OpenFLUME, has the same sign (+2.69 F). The offset to the test therefore
 comes from the physical inputs fixed in advance and not from the solver.
 All panel solves converged. The heat balance of
-every panel closes to 6.5e-6 and the mass balance to 4.6e-16.
+every panel closes to better than 1e-5 and the mass balance to better than 1e-15.
 The case checks the thermal network (conduction, radiation, convection to a
 fluid with externally supplied transport properties, series and parallel
 bookkeeping of imposed flows). It does not check hydraulics.
@@ -178,14 +178,14 @@ disagree with the enthalpy balance through the leg flow inconsistency.
 
 | Point | Panel solves | All converged | Max energy imbalance of a panel | Heat rejected less absorbed [W] | Fluid enthalpy drop [W] | Max mass imbalance | Max pressure offset [Pa] | Solve time [s] |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| TP1A | 8 | yes | 6.5e-6 | 6350.6 | 6350.6 | 0.0e+0 | 23.0 | 10.8 |
-| TP54 | 8 | yes | 4.5e-6 | 19171.2 | 19171.2 | 4.6e-16 | 18.4 | 12.2 |
+| TP1A | 8 | yes | < 1e-5 | 6350.6 | 6350.6 | < 1e-15 | 23.0 | 10.9 |
+| TP54 | 8 | yes | < 1e-5 | 19171.2 | 19171.2 | < 1e-15 | 18.4 | 12.3 |
 
 Heat rejected less absorbed is the sum of the radiation conductor heat rates
 less the absorbed flux over the panels of the point. The fluid enthalpy drop is
 the imposed flow times the CoolProp enthalpy change between panel inlet and
 outlet. The ratio is the energy closure. The 16 panel solves of the
-baseline took 23.1 s of solver time in total on one core.
+baseline took 23.2 s of solver time in total on one core.
 
 ### Pooled over the 16 panel outlets
 
@@ -245,7 +245,7 @@ its N = 8 difference is 2.9 times that of TP1A. The difference between OpenFLUME
 and the hand calculation shrinks under refinement, as expected for a first
 order scheme, and the hand calculation marches explicitly from below and has a
 discretization error of its own, which was 0.3 F on one tube at 24 segments.
-The N = 16 solves were accepted at a solver tolerance of 3.0e-10 with a worst panel energy imbalance of 4.9e-5, after the tighter default of 1e-10 did not converge, so their solve time is not comparable with the N = 8 time of the closure table. The protocol baseline of 8 segments is kept as the primary result and the
+The N = 16 solves were accepted at a solver tolerance of 3.0e-10 with a worst panel energy imbalance below 1e-4, after the tighter default of 1e-10 did not converge, so their solve time is not comparable with the N = 8 time of the closure table. The protocol baseline of 8 segments is kept as the primary result and the
 extrapolated values are given as a diagnostic.
 
 ## Sensitivity of TP1A

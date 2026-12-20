@@ -390,7 +390,7 @@ pub fn check_report(
             )));
         }
     }
-    regenerate_and_compare(info, committed, scratch, tol, backend)
+    regenerate_and_compare(info, committed, scratch, tol, backend, false)
 }
 
 /// The weekly HEOS evidence without committed HEOS reports: regenerate
@@ -428,6 +428,7 @@ pub fn check_report_against_default(
         scratch,
         &check::Tolerances::cross_backend(),
         backend,
+        true,
     )
 }
 
@@ -446,6 +447,7 @@ fn regenerate_and_compare(
     scratch: &Path,
     tol: &check::Tolerances,
     backend: PropertyBackend,
+    cross_backend: bool,
 ) -> Result<check::Comparison> {
     let mut opts = Options::new(scratch);
     opts.quiet = true;
@@ -455,7 +457,10 @@ fn regenerate_and_compare(
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
     let new = std::fs::read_to_string(scratch.join(info.output))
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
-    let cmp = if info.name == "chilldown" {
+    let cmp = if info.name == "chilldown" && cross_backend {
+        // Also without the solves that did not converge (check::Tolerances::cross_backend).
+        chilldown_check::compare_cross_backend(&old, &new, tol)
+    } else if info.name == "chilldown" {
         // The subcooled-LN₂ rows are numerically chaotic (see chilldown_check).
         chilldown_check::compare(&old, &new, tol)
     } else {

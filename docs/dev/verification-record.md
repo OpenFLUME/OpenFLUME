@@ -435,6 +435,26 @@ LH₂ 161.7 psia), whose fluid balances had not received all the wall heat of
 their certified steps; the subcooled-LN₂ rows close to −1.9 … −5.2 %. Their
 N = 3 knees (tabular) stay inside the committed ensemble envelopes.
 
+The committed envelopes are kept. They are the envelopes of the checked-in
+TypeScript and Rust perturbation ensembles, against which a regenerated knee
+on any platform is checked; NBS 9264 gives no measurement uncertainty and
+quotes the times in whole seconds. The same protocol on the 0.5.3 solver alone (842
+solves: the five rows, ε = 0, ±1e-15 … ±1e-4, HEOS and tabular; every solve
+non-converged) gives envelopes 1.5 to 3 times narrower:
+
+| Row | Committed envelope [s] | 0.5.3 envelope [s] | 0.5.3 sd [s] | Draws below the committed envelope − 1 s |
+| --- | --- | --- | --- | --- |
+| subLN2-P36.75 | 265.78 … 376.00 | 304.04 … 340.09 | 10.0 | 0 of 142 |
+| subLN2-P49.97 | 214.64 … 259.85 | 203.37 … 232.39 | 6.5 | 45 of 142 |
+| subLN2-P61.74 | 144.59 … 215.69 | 169.76 … 198.75 | 4.8 | 0 of 274 |
+| subLN2-P74.97 | 144.85 … 187.94 | 142.73 … 167.56 | 5.2 | 2 of 142 |
+| subLN2-P86.73 | 117.61 … 177.32 | 127.34 … 152.37 | 5.9 | 0 of 142 |
+
+Every unperturbed knee on either backend lies inside the committed envelope
+(subLN2-P49.97: 217.71 s HEOS, 232.39 s tabular). The 45 draws at 49.97 psia
+cluster at 208.3 s, 6 s below its lower edge; at 74.97 psia two draws reach
+142.73 s. No draw lies above a committed envelope.
+
 During the port a fresh TypeScript run gave a 30-segment subset MAE of 22.9 %.
 It is not archived and cannot be reproduced; no number here uses it.
 
