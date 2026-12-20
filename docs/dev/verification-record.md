@@ -40,7 +40,11 @@ The documented exceptions sit next to their assertions:
   20 K temperatures, carries a constant 7.4e-15 W offset. Its two fields use a
   series floor of 1e-4 of the peak; every other field holds 2e-7.
 - `extension-cryo-tank-vent-control-transient`: 6 per-step Newton counts
-  differ by ±1 near the relief valve's switching point.
+  differ by ±1 near the relief valve's switching point. From 0.5.3 the
+  shipped example sets `leakage: 1e-4` on its vent, so the case is compared
+  on the example with that field removed, the 0.4.1 vent. The app's
+  `config_hashes.json` golden is checked the same way, with the field and the
+  note sentence that states it removed (`crates/app/tests/provenance.rs`).
 
 Model-level utilities have their own goldens. Validation messages, their order
 and their paths are byte-identical on about 950 cases
@@ -161,6 +165,22 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   Pa/(kg/s). 0.5.3 switches on the sign of ṁ: forward is the orifice law,
   reverse adds R₀ṁ (`components/check_valve.rs`). No golden, report or
   shipped example uses a check valve.
+- **Class IV leakage on the closing valves of three examples** (issue #88).
+  0.4.1 to 0.5.2 closed every valve to the absolute 1e-9 m² floor. 0.5.3
+  sets `leakage: 1e-4`, an assumed ANSI/FCI 70-2-2013 Class IV seat, on the
+  closing valves of `extension-cryo-tank-vent-control-transient` (vent),
+  `water-hammer-accumulator` (valve) and the MESSENGER example (FT1LV,
+  FT2LV, lvaFuel, lvaOx). Each closed valve then leaks 1e-4 of its open
+  flow, checked against the orifice law to 1e-9 in `examples.rs`. The
+  closed cryo vent leaks 5.2e-7 kg/s against 1.8e-5 kg/s through the floor;
+  the tank refills faster, so three of its six vent openings come one 0.2 s
+  step earlier and the peak pressure rises from 322413 to 322651 Pa (tank
+  pressure at most 14.3 kPa apart at a shifted step). The water hammer
+  peak moves from 23.1864 to 23.1865 bar and the No accumulator peak from
+  34.1932 to 34.1936 bar; MESSENGER nodes move by at most 24 Pa and the OT
+  end load from 7.6829 to 7.6841 kg. No quoted figure changes at its printed
+  precision, no validation report moves, and the TS → HEOS golden of the cryo
+  vent is compared without the leakage (section 1).
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

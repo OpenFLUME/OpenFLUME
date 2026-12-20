@@ -363,6 +363,58 @@ fn extension_cryo_tank_vent_control_transient_converges() {
     transient_converges("extension-cryo-tank-vent-control-transient");
 }
 
+/// A closed valve with `leakage` λ passes λ times the orifice flow of its
+/// open CdA at the same state (user manual §4.3.6): ṁ = λ·C_d A·√(2ρΔP),
+/// ρ of the upstream node.  The examples set λ = 1e-4, an assumed ANSI/FCI
+/// 70-2 Class IV seat; above the solver's zero-flow threshold (1e-7 kg/s)
+/// the square law holds to round-off (bound 1e-9 relative).  A step is
+/// closed when its flow is below 1e-3 of the open flow; it is checked when
+/// the flow is also above 2e-7 kg/s.  Returns the number of steps checked.
+fn closed_steps_leak_the_class_iv_fraction(slug: &str, valve: &str, from: &str, cda: f64) -> usize {
+    let res = transient_converges(slug);
+    let b = &res.branches[valve];
+    let up = &res.nodes[from];
+    let dp = b.flow.d_p.as_ref().unwrap();
+    let mut closed = 0;
+    for k in 0..res.times.len() {
+        let open = cda * (2.0 * up.density[k] * dp[k]).sqrt();
+        if !(b.mdot[k] > 2e-7 && b.mdot[k] < 1e-3 * open) {
+            continue;
+        }
+        closed += 1;
+        let ratio = b.mdot[k] / open;
+        assert!(
+            (ratio / 1e-4 - 1.0).abs() < 1e-9,
+            "{slug} step {k}: {ratio}"
+        );
+    }
+    closed
+}
+
+#[test]
+fn cryo_vent_leaks_its_class_iv_fraction_when_closed() {
+    // Vent CdA 0.6 × 5e-7 m²; closed for about 70 of the 91 samples.
+    let n = closed_steps_leak_the_class_iv_fraction(
+        "extension-cryo-tank-vent-control-transient",
+        "vent",
+        "tank",
+        0.6 * 5e-7,
+    );
+    assert!(n > 60, "{n}");
+}
+
+#[test]
+fn water_hammer_valve_leaks_its_class_iv_fraction_when_closed() {
+    // Valve CdA 0.7 × 1.15e-5 m², closed from t = 0.12 s (about 2760 samples).
+    let n = closed_steps_leak_the_class_iv_fraction(
+        "water-hammer-accumulator",
+        "valve",
+        "n10",
+        0.7 * 1.15e-5,
+    );
+    assert!(n > 2700, "{n}");
+}
+
 #[test]
 fn lh2_tank_no_vent_fill_transient_converges() {
     transient_converges("lh2-tank-no-vent-fill");
