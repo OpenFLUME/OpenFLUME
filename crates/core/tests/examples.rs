@@ -363,6 +363,54 @@ fn extension_cryo_tank_vent_control_transient_converges() {
     transient_converges("extension-cryo-tank-vent-control-transient");
 }
 
+/// The cryo vent closes and reopens under its controller, six times.  The
+/// tank has no other branch, so while the vent is shut its mass is sealed:
+/// the density holds from step to step to rounding (bound 1e-13 relative)
+/// while 400 W heat it.  A step is shut when the vent passes less than
+/// 1e-12 kg/s, and then it passes less than 1e-20 kg/s, rounding of the
+/// 5e-3 kg/s it passes open.
+#[test]
+fn the_shut_cryo_vent_seals_the_tank() {
+    let res = transient_converges("extension-cryo-tank-vent-control-transient");
+    let m = &res.branches["vent"].mdot;
+    let rho = &res.nodes["tank"].density;
+    let p = &res.nodes["tank"].pressure;
+    let mut shut = 0;
+    for k in 1..res.times.len() {
+        if m[k].abs() >= 1e-12 {
+            assert!(m[k] > 1e-3, "step {k}: {} kg/s", m[k]);
+            continue;
+        }
+        shut += 1;
+        assert!(m[k].abs() < 1e-20, "step {k}: {} kg/s", m[k]);
+        assert!(
+            (rho[k] / rho[k - 1] - 1.0).abs() < 1e-13,
+            "step {k}: ρ {} → {}",
+            rho[k - 1],
+            rho[k]
+        );
+        assert!(p[k] > p[k - 1], "step {k}: the heated sealed tank pressurizes");
+    }
+    assert!(shut > 60, "{shut}");
+}
+
+/// After the fast valve has closed (t ≥ 0.12 s) it passes nothing: the
+/// line rings against a shut end.  Zero to rounding of the 0.49 kg/s
+/// initial flow (bound 1e-15 relative).
+#[test]
+fn the_shut_water_hammer_valve_passes_no_flow() {
+    let res = transient_converges("water-hammer-accumulator");
+    let m = &res.branches["valve"].mdot;
+    let mut shut = 0;
+    for k in 0..res.times.len() {
+        if res.times[k] >= 0.12 {
+            shut += 1;
+            assert!(m[k].abs() < 1e-15 * 0.491957, "t {}: {} kg/s", res.times[k], m[k]);
+        }
+    }
+    assert!(shut > 2700, "{shut}");
+}
+
 #[test]
 fn lh2_tank_no_vent_fill_transient_converges() {
     transient_converges("lh2-tank-no-vent-fill");

@@ -5,9 +5,10 @@
 //!   (OpenFLUME issue #86).
 //! * `checkValve` passes the incompressible orifice flow CdA·√(2ρΔP) at any
 //!   forward flow and blocks reverse flow with ΔP/R₀ (issue #87).
-//! * `valve` and `dynamicCheckValve` with `leakage` λ leak at most the
-//!   fraction λ of the open flow when closed, and a node isolated behind
-//!   closed valves keeps a defined steady pressure (issue #88).
+//! * `valve` and `dynamicCheckValve` pass no flow closed (position 0, a
+//!   seated poppet), with `leakage` λ at most the fraction λ of the open
+//!   flow, and a steady model whose closed valves cut nodes off from every
+//!   boundary is refused (issue #88).
 //!
 //! The repro networks are the ones attached to the issues.
 
@@ -317,12 +318,12 @@ mod valve_leakage {
     }
 
     #[test]
-    fn issue_88_without_leakage_the_absolute_floor_is_kept() {
-        // The documented default: 1e-9 m² for every valve size,
-        // 6.0493e-5 kg/s for both.
+    fn issue_88_without_leakage_a_closed_valve_passes_no_flow() {
+        // 0.5.2: 6.0493e-5 kg/s through both, the 1e-9 m² floor, 10 % of the
+        // open flow of the small valve.  The row of a closed valve is ṁ = 0
+        // and its column touches no internal node, so ṁ is 0 exactly.
         let (big, small) = closed(None);
-        assert!(rel(big, open_flow(1e-9)) < 1e-9);
-        assert!(rel(small, open_flow(1e-9)) < 1e-9);
+        assert_eq!((big, small), (0.0, 0.0));
     }
 
     #[test]
@@ -379,7 +380,7 @@ mod valve_leakage {
     }
 
     #[test]
-    fn a_seated_dynamic_check_valve_uses_the_same_floor() {
+    fn a_seated_dynamic_check_valve_closes_like_a_closed_valve() {
         let dcv = |l: Option<f64>| {
             DynamicCheckValve::new(1e-6, 1.0, 0.05, 5000.0, 50.0, 5.0, 0.005, None, 0.0)
                 .with_leakage(l)
@@ -387,10 +388,16 @@ mod valve_leakage {
         let ctx = DropContext::default();
         for l in [None, Some(1e-6)] {
             let valve = Valve::new(1e-6, 1.0, 0.0, None).with_leakage(l);
+            assert_eq!(dcv(l).closed(None), l.is_none(), "leakage {l:?}");
+            assert_eq!(valve.closed(None), l.is_none(), "leakage {l:?}");
             let a = dcv(l).pressure_drop(1e-5, RHO_N2H4, 1e-3, &ctx).unwrap();
             let b = valve.pressure_drop(1e-5, RHO_N2H4, 1e-3, &ctx).unwrap();
             assert_eq!(a.to_bits(), b.to_bits(), "leakage {l:?}");
         }
+        // Off the seat the poppet is open, however little.
+        let mut open = dcv(None);
+        open.x = 1e-12;
+        assert!(!open.closed(None));
     }
 
     #[test]
@@ -464,5 +471,287 @@ mod valve_leakage {
             );
         }
         assert!(validate_network(&cfg(model(1e-6))).is_empty());
+    }
+}
+
+/// A `valve` at position 0 and a seated `dynamicCheckValve`, both without
+/// `leakage`, close their momentum row with ṁ = 0 (issue #88).
+mod valve_closed {
+    use super::*;
+    use openflume_core::solver::SolverError;
+    use support::solve::{steady, try_steady, try_transient};
+
+    const P_MANIFOLD: f64 = 1822974.0;
+
+    fn closed_valve(id: &str, from: &str, to: &str) -> Value {
+        json!({ "id": id, "from": from, "to": to,
+                "component": { "type": "valve", "area": 1e-6, "cd": 1, "position": 0 } })
+    }
+
+    fn boundary(id: &str, p: f64) -> Value {
+        json!({ "id": id, "type": "boundary", "pressure": p, "temperature": 298.15 })
+    }
+
+    fn transient_settings(end: f64) -> Value {
+        json!({ "mode": "transient", "dt": 0.01, "endTime": end, "timeStepping": "fixed",
+                "tolerance": 1e-8, "maxIterations": 100 })
+    }
+
+    #[test]
+    fn a_closed_valve_between_two_boundaries_passes_no_flow_in_a_transient() {
+        // A guess of 0.1 kg/s goes to 0 in the first Newton step: the row is
+        // ṁ and the column touches no other row.  Without a guess a valve
+        // shut at t = 0 starts from 0.
+        let mut v = closed_valve("v", "a", "b");
+        v["initialMdot"] = json!(0.1);
+        let r = transient_json(json!({
+            "settings": transient_settings(0.05),
+            "fluid": hydrazine(),
+            "nodes": [boundary("a", P_MANIFOLD), boundary("b", 0.0)],
+            "branches": [v, closed_valve("w", "a", "b")]
+        }));
+        assert!(r.converged);
+        let m = &r.branches["v"].mdot;
+        assert_eq!(m.len(), 6);
+        assert_eq!(m[0], 0.1);
+        assert!(m[1..].iter().all(|m| *m == 0.0), "{m:?}");
+        assert!(r.branches["w"].mdot.iter().all(|m| *m == 0.0));
+        // ΔP of a closed valve is the endpoint difference.
+        let dp = r.branches["v"].flow.d_p.as_ref().unwrap();
+        assert!(dp[1..].iter().all(|d| *d == P_MANIFOLD), "{dp:?}");
+    }
+
+    fn isolated(mode: &str) -> Value {
+        json!({
+            "settings": { "mode": mode, "dt": 0.01, "endTime": 0.05, "timeStepping": "fixed",
+                          "tolerance": 1e-8, "maxIterations": 100 },
+            "fluid": hydrazine(),
+            "nodes": [
+                boundary("a", 2e6),
+                { "id": "m", "type": "internal", "pressure": 5e5, "temperature": 298.15, "volume": 1e-3 },
+                { "id": "n", "type": "internal", "pressure": 5e5, "temperature": 298.15, "volume": 1e-3 },
+                boundary("b", 1e5)
+            ],
+            "branches": [
+                closed_valve("v1", "a", "m"),
+                { "id": "line", "from": "m", "to": "n",
+                  "component": { "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-5 } },
+                closed_valve("v2", "n", "b")
+            ]
+        })
+    }
+
+    const ISOLATED: &str = "Closed valves v1 and v2 cut nodes m and n off from every boundary, so a steady solve has no pressure for them. Open a valve, set its leakage, or solve a transient";
+
+    #[test]
+    fn a_steady_model_whose_closed_valves_cut_nodes_off_is_refused() {
+        let config = cfg(isolated("steady"));
+        assert_eq!(validate_network(&config), [ISOLATED]);
+        match try_steady(&config) {
+            Err(SolverError::InvalidModel { issues }) => {
+                assert_eq!(issues.len(), 1);
+                assert_eq!(issues[0].to_string(), ISOLATED);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A transient model solved steady is validated in its own mode;
+        // the steady solver refuses it on the built components.
+        let transient = cfg(isolated("transient"));
+        assert!(validate_network(&transient).is_empty());
+        assert!(matches!(
+            try_steady(&transient),
+            Err(SolverError::InvalidModel { .. })
+        ));
+        // One closed valve leaves the line on the other boundary: ṁ = 0 and
+        // the line at that boundary's pressure.
+        let mut one = isolated("steady");
+        one["branches"][0]["component"]["position"] = json!(1);
+        let r = steady(&cfg(one));
+        assert!(r.converged);
+        assert_eq!(r.branches["v2"].mdot, 0.0);
+        for node in ["m", "n"] {
+            let p = r.nodes[node].pressure;
+            assert!((p - 2e6).abs() < 1e-6, "{node} at {p} Pa");
+        }
+    }
+
+    #[test]
+    fn a_seated_dynamic_check_valve_cuts_nodes_off_in_a_steady_model() {
+        let mut v = isolated("steady");
+        v["branches"][2]["component"] = json!({ "type": "dynamicCheckValve", "area": 1e-6, "cd": 1,
+            "mass": 0.05, "springRate": 5000, "preload": 50, "damping": 5, "stroke": 0.005 });
+        v["branches"][0]["component"]["position"] = json!(1);
+        v["branches"][0]["component"]["leakage"] = json!(1e-3);
+        let config = cfg(v.clone());
+        assert!(validate_network(&config).is_empty());
+        // v1 open, the seated poppet closed: m and n sit at a.
+        let r = steady(&config);
+        assert_eq!(r.branches["v2"].mdot, 0.0);
+        v["branches"][0]["component"]["position"] = json!(0);
+        v["branches"][0]["component"].as_object_mut().unwrap().remove("leakage");
+        assert_eq!(
+            validate_network(&cfg(v)),
+            ["Closed valves v1 and v2 cut nodes m and n off from every boundary, so a steady solve has no pressure for them. Open a valve, set its leakage, or solve a transient"]
+        );
+    }
+
+    /// A tank sealed by two closed valves keeps its mass, and its internal
+    /// energy rises by the heat input: m c_v (T − T₀) = Q t, ideal gas
+    /// (R = 287, c_p = 1005 J/(kg·K)), at constant volume.  Backward Euler
+    /// integrates the linear energy balance exactly, so both hold to
+    /// rounding (bound 1e-12 relative).
+    #[test]
+    fn a_tank_sealed_by_closed_valves_conserves_its_mass_and_energy() {
+        let (v, p0, t0, q) = (0.1, 1e6, 300.0, 100.0);
+        let r = transient_json(json!({
+            "settings": { "mode": "transient", "dt": 1.0, "endTime": 20.0, "timeStepping": "fixed",
+                          "tolerance": 1e-8, "maxIterations": 100 },
+            "fluid": { "model": "idealGas", "preset": "air" },
+            "nodes": [
+                { "id": "hi", "type": "boundary", "pressure": 2e6, "temperature": 300 },
+                { "id": "tank", "type": "internal", "pressure": p0, "temperature": t0, "volume": v, "heatInput": q },
+                { "id": "lo", "type": "boundary", "pressure": 1e5, "temperature": 300 }
+            ],
+            "branches": [closed_valve("in", "hi", "tank"), closed_valve("out", "tank", "lo")]
+        }));
+        assert!(r.converged);
+        let rho0 = p0 / (287.0 * t0);
+        let m = rho0 * v;
+        let tank = &r.nodes["tank"];
+        for k in 0..r.times.len() {
+            assert!(rel(tank.density[k], rho0) < 1e-12, "step {k}: ρ {}", tank.density[k]);
+            let t = t0 + q * r.times[k] / (m * (1005.0 - 287.0));
+            assert!(rel(tank.temperature[k], t) < 1e-12, "step {k}: T {} vs {t}", tank.temperature[k]);
+            assert!(rel(tank.pressure[k], rho0 * 287.0 * t) < 1e-12, "step {k}");
+            for b in ["in", "out"] {
+                assert_eq!(r.branches[b].mdot[k], 0.0, "{b} step {k}");
+            }
+        }
+    }
+
+    /// A valve that closes on a schedule, stays shut and reopens: every step
+    /// converges, the shut steps pass nothing, and the tank behind the
+    /// valve drains through its orifice meanwhile.
+    #[test]
+    fn a_scheduled_valve_closes_through_position_0_and_reopens() {
+        let r = transient_json(json!({
+            "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.6, "timeStepping": "fixed",
+                          "tolerance": 1e-8, "maxIterations": 100 },
+            "fluid": { "model": "idealGas", "preset": "air" },
+            "nodes": [
+                { "id": "supply", "type": "boundary", "pressure": 1e6, "temperature": 300 },
+                { "id": "tank", "type": "internal", "pressure": 5e5, "temperature": 300, "volume": 1e-3 },
+                { "id": "out", "type": "boundary", "pressure": 1e5, "temperature": 300 }
+            ],
+            "branches": [
+                { "id": "v", "from": "supply", "to": "tank", "initialMdot": 0.01,
+                  "component": { "type": "valve", "area": 1e-5, "cd": 0.6, "position": 1,
+                                 "positionSchedule": [[0, 1], [0.1, 1], [0.2, 0], [0.4, 0], [0.5, 1]] } },
+                { "id": "o", "from": "tank", "to": "out", "initialMdot": 0.01,
+                  "component": { "type": "orifice", "area": 5e-6, "cd": 0.6 } }
+            ]
+        }));
+        assert!(r.converged);
+        let (t, m, p) = (&r.times, &r.branches["v"].mdot, &r.nodes["tank"].pressure);
+        let shut: Vec<usize> = (1..t.len()).filter(|&k| t[k] >= 0.2 - 1e-9 && t[k] <= 0.4 + 1e-9).collect();
+        assert_eq!(shut.len(), 21);
+        let open = m[10];
+        assert!(open > 1e-3, "open flow {open}");
+        for &k in &shut {
+            // The column of ṁ touches the tank's mass row: zero to rounding.
+            assert!(m[k].abs() <= 1e-15 * open, "t {}: ṁ {}", t[k], m[k]);
+            assert!(p[k] < p[k - 1], "t {}: the tank drains", t[k]);
+        }
+        // Partly open on the ramps (t = 0.15 s, 0.45 s) and open again at
+        // the end.
+        assert!(m[15] > 0.0 && m[45] > 0.0);
+        assert!(m[t.len() - 1] > 0.5 * open);
+    }
+
+    /// The analytic Jacobian of the closed row (∂/∂ṁ = 1, nothing else) and
+    /// of a barely open valve against finite differences, same bound and
+    /// FD step as the leaky case above.
+    #[test]
+    fn the_closed_and_barely_open_valve_jacobians_match_finite_differences() {
+        for pos in [0.0, 1e-3] {
+            let v = json!({
+                "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.01, "tolerance": 1e-8,
+                              "maxIterations": 100 },
+                "fluid": hydrazine(),
+                "nodes": [
+                    boundary("a", 2e6),
+                    { "id": "m", "type": "internal", "pressure": 1e6, "temperature": 298.15, "volume": 1e-3 },
+                    boundary("b", 1e5)
+                ],
+                "branches": [
+                    { "id": "v", "from": "a", "to": "m", "initialMdot": 1.0,
+                      "component": { "type": "valve", "area": 1e-3, "cd": 1, "position": pos } },
+                    { "id": "c", "from": "m", "to": "b", "initialMdot": 1.0,
+                      "component": { "type": "checkValve", "area": 1e-3, "cd": 1 } }
+                ]
+            });
+            let config = cfg(v);
+            let ctx = build_solver_context(&config).unwrap();
+            let state = create_initial_state(&ctx, &config).unwrap();
+            let p = probe_jacobians(
+                &ctx,
+                &state,
+                ProbeOptions {
+                    dt: Some(0.01),
+                    t: Some(0.01),
+                    prev_state: Some(&state),
+                },
+                None,
+            )
+            .unwrap();
+            let (hybrid, fd) = (p.hybrid.to_rows(), p.fd.to_rows());
+            for (i, (h, f)) in hybrid.iter().zip(&fd).enumerate() {
+                let scale = h.iter().chain(f).fold(0.0_f64, |m, x| m.max(x.abs()));
+                for k in 0..h.len() {
+                    assert!(
+                        (h[k] - f[k]).abs() <= 1e-5 * scale.max(1e-12),
+                        "position {pos} row {i} col {k}: analytic {} vs fd {}",
+                        h[k],
+                        f[k]
+                    );
+                }
+            }
+            if pos == 0.0 {
+                // Unknowns [P_m, ṁ_v, ṁ_c]; the valve row is the second.
+                assert_eq!(hybrid[1], [0.0, 1.0, 0.0]);
+            }
+        }
+    }
+
+    /// A poppet held on its seat (cracking pressure 50 N / 1e-6 m² = 50 MPa
+    /// above the 1.9 MPa available) passes nothing; a light spring
+    /// (1e-3 N) cracks, opens and passes flow.
+    #[test]
+    fn a_seated_dynamic_check_valve_passes_no_flow_until_it_cracks() {
+        let run = |preload: f64| {
+            try_transient(&cfg(json!({
+                "settings": transient_settings(0.2),
+                "fluid": hydrazine(),
+                "nodes": [
+                    boundary("a", 2e6),
+                    { "id": "m", "type": "internal", "pressure": 1e5, "temperature": 298.15, "volume": 1e-3 },
+                    boundary("b", 1e5)
+                ],
+                "branches": [
+                    { "id": "dcv", "from": "a", "to": "m",
+                      "component": { "type": "dynamicCheckValve", "area": 1e-6, "cd": 1, "mass": 0.01,
+                                     "springRate": 100, "preload": preload, "damping": 1, "stroke": 0.002 } },
+                    { "id": "o", "from": "m", "to": "b",
+                      "component": { "type": "orifice", "area": 1e-6, "cd": 1 } }
+                ]
+            })))
+            .unwrap()
+        };
+        let held = run(50.0);
+        assert!(held.converged);
+        assert!(held.branches["dcv"].mdot[1..].iter().all(|m| *m == 0.0 || m.abs() < 1e-18));
+        let cracked = run(1e-3);
+        assert!(cracked.converged);
+        assert!(*cracked.branches["dcv"].mdot.last().unwrap() > 1e-3);
     }
 }

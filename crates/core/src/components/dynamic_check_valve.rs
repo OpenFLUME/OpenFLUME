@@ -163,6 +163,11 @@ impl BranchComponent for DynamicCheckValve {
         shut(self.cd * self.area, self.position(), self.leakage)
     }
 
+    /// Seated at the start, the valve's flow is known: 0.
+    fn default_initial_mdot(&self) -> Option<f64> {
+        self.closed(None).then_some(0.0)
+    }
+
     fn is_stateful(&self) -> bool {
         true
     }

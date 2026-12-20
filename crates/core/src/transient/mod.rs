@@ -260,6 +260,12 @@ impl Run {
         prev: &StepState,
         cancel: Option<&CancelToken>,
     ) -> SolverResult<SolveStepResult> {
+        // A valve shut at t passes no flow: start its row at its root.
+        for (j, b) in self.ctx.branches.iter().enumerate() {
+            if b.component.closed(Some(t)) {
+                state.mdots[j] = 0.0;
+            }
+        }
         let mut opts = self.controls.options();
         opts.dt = Some(dt);
         opts.t = Some(t);

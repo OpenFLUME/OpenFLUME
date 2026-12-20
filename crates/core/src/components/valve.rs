@@ -140,4 +140,9 @@ impl BranchComponent for Valve {
     fn closed(&self, t: Option<f64>) -> bool {
         shut(self.cd * self.area, self.get_position(t), self.leakage)
     }
+
+    /// Shut at t = 0, the valve's flow is known: 0.
+    fn default_initial_mdot(&self) -> Option<f64> {
+        self.closed(Some(0.0)).then_some(0.0)
+    }
 }
