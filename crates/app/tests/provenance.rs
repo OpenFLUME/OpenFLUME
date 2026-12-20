@@ -5,7 +5,7 @@
 use openflume_app::state::examples::examples;
 use openflume_app::state::provenance::*;
 use openflume_core::config::decode_network_config_str;
-use openflume_core::schema::NetworkConfig;
+use openflume_core::schema::{BranchComponent, NetworkConfig, Param};
 use serde_json::json;
 
 fn cfg(name: &str) -> NetworkConfig {
@@ -187,7 +187,10 @@ fn example_hashes_equal_the_typescript_goldens() {
         let Some(expected) = golden.get(&file) else {
             continue;
         };
-        let config = example.load().expect("example loads");
+        let mut config = example.load().expect("example loads");
+        if file == "extension-cryo-tank-vent-control-transient.fn" {
+            as_hashed_by_typescript(&mut config);
+        }
         assert_eq!(
             config_hash(&config),
             expected["hash"].as_str().unwrap(),
@@ -210,6 +213,23 @@ fn example_hashes_equal_the_typescript_goldens() {
         golden.as_object().unwrap().len(),
         "every golden entry is compared"
     );
+}
+
+/// Exemption: the shipped cryo vent example sets `leakage: 1e-4` on its
+/// vent and states that assumed ANSI/FCI 70-2 Class IV seat in its note.
+/// The TypeScript hashes are of the example without either, so both are
+/// taken out again before hashing; nothing else of the example differs.
+fn as_hashed_by_typescript(config: &mut NetworkConfig) {
+    const NOTE: &str = " Closed, the vent leaks 1e-4 of its open flow: ANSI/FCI 70-2-2013 Class IV seat leakage (0.01 % of rated capacity), an assumed class, not vendor data.";
+    let vent = config.branches.iter_mut().find(|b| b.id == "vent").unwrap();
+    let BranchComponent::Valve { leakage, .. } = &mut vent.component else {
+        panic!("vent is a valve");
+    };
+    assert_eq!(leakage.as_ref().and_then(Param::value), Some(1e-4));
+    *leakage = None;
+    let note = &mut config.notes.as_mut().unwrap()[0].text;
+    assert!(note.contains(NOTE), "{note}");
+    *note = note.replace(NOTE, "");
 }
 
 /// The example's file name (`<slug>.fn`; slugs are the file stems).

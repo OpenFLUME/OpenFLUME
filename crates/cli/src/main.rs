@@ -19,7 +19,7 @@ use openflume_cli::examples;
 use openflume_cli::model::{self, Format, LoadedModel};
 use openflume_cli::output;
 use openflume_cli::props::{self, Inputs, PropError, PropValue};
-use openflume_cli::run::{Progress, SolveOptions, mode_name, solve};
+use openflume_cli::run::{Progress, SolveOptions, mode_name, mode_override_warning, solve};
 use openflume_cli::serve::{self, Server, ServerConfig};
 use openflume_cli::sweep::{Combine, SweepOptions, SweepParam, SweepSpec, run_sweep};
 use openflume_core::diagnostics::{
@@ -489,6 +489,7 @@ fn prepare(args: &ModelArgs) -> Result<(NetworkConfig, Vec<String>), Failure> {
 
 /// Advisory model warnings (`model_advisor::transport_model_warnings`,
 /// `validate::controllers::controller_warnings`,
+/// `validate::valves::valve_leakage_warnings`,
 /// `validate::solver_settings::solver_settings_warnings`): the model is
 /// runnable, but part of the answer rests on a fallback or a setting cannot
 /// be met.
@@ -502,6 +503,9 @@ fn model_warnings(config: &NetworkConfig) -> Vec<String> {
         .chain(
             openflume_core::validate::controllers::controller_warnings(config)
                 .iter()
+                .chain(&openflume_core::validate::valves::valve_leakage_warnings(
+                    config,
+                ))
                 .chain(&openflume_core::validate::solver_settings::solver_settings_warnings(config))
                 .map(ToString::to_string),
         )
@@ -654,6 +658,12 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
     }
     if !args.quiet {
         for w in model_warnings(&config) {
+            eprintln!("warning: {w}");
+        }
+        if let Some(w) = args
+            .mode
+            .and_then(|m| mode_override_warning(&config, m.into()))
+        {
             eprintln!("warning: {w}");
         }
     }
@@ -1204,6 +1214,11 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
     }
     if !args.outputs.is_empty() {
         spec.outputs = args.outputs.clone();
+    }
+    if !args.quiet
+        && let Some(w) = spec.mode.and_then(|m| mode_override_warning(&config, m))
+    {
+        eprintln!("warning: {w}");
     }
 
     let cancel = CancelToken::new();

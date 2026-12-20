@@ -68,6 +68,7 @@ pub mod solid_nodes;
 pub mod solver_settings;
 pub mod species;
 pub mod transient_settings;
+pub mod valves;
 
 use std::collections::HashSet;
 

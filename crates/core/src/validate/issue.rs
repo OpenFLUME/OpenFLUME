@@ -498,6 +498,21 @@ pub enum ValidationIssue {
     )]
     ControllerPumpCanStopWithoutLockedRotor { id: String, target: BranchId },
 
+    // ---- valves ----
+    /// A warning, not an error: see [`super::valves::valve_leakage_warnings`].
+    #[error(
+        "{} {branch} has no leakage, so closed it keeps a flow-area floor of {} m² and passes {leak} of its open flow. Set leakage to the closed-valve leak as a fraction of the open flow, from the seat leakage class or vendor data",
+        .kind.issue_label(),
+        crate::js_compat::js_number_to_string(crate::components::valve::CLOSED_FLOOR_AREA)
+    )]
+    ValveFloorLeaks {
+        branch: BranchId,
+        kind: ComponentKind,
+        /// The closed flow over the open flow at the same ΔP, as a
+        /// percentage to two significant figures, e.g. `0.14 %`.
+        leak: String,
+    },
+
     // ---- settings ----
     /// A warning, not an error: see
     /// [`super::solver_settings::solver_settings_warnings`].
@@ -573,6 +588,9 @@ impl ValidationIssue {
             | ValidationIssue::InterfaceGasCushion { id, .. }
             | ValidationIssue::InterfaceSteadyUndetermined { id } => {
                 Some((EntityKind::Interface, id.as_str()))
+            }
+            ValidationIssue::ValveFloorLeaks { branch, .. } => {
+                Some((EntityKind::Branch, branch.as_str()))
             }
             ValidationIssue::NodeComplianceValue { node }
             | ValidationIssue::NodeComplianceBoundary { node }

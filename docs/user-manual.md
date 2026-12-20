@@ -1861,6 +1861,13 @@ keeps the Jacobian non-singular, and a node isolated behind closed valves keeps
 a defined pressure in a steady solve. Without `leakage` the floor is an absolute
 10⁻⁹ m², which is a large fraction of the open flow of a small valve: a closed
 valve of $C_d A$ = 10⁻⁸ m² passes 10 % of its open flow.
+A valve or dynamic check valve without `leakage` that can close and whose
+floor passes more than 10⁻⁴ of its open flow, any $C_d A$ below 10⁻⁵ m², draws
+a warning in the readiness checklist (**Check closed-valve leakage**) and a
+`warning:` line of the CLI that names the valve and its closed leak. 10⁻⁴ is the Class IV limit.
+A valve can close when its `position` is 0, a `positionSchedule` point is 0,
+or a `valvePosition` controller drives it without a `limits.min` above 0. A
+dynamic check valve can always close.
 
 #### 4.3.7 Check valve
 
@@ -4532,7 +4539,8 @@ parasitic heat leak. A vent valve must hold pressure inside a band.
 
 **Model.** Two fluid nodes and one branch. Logic rules open and close the vent
 on a 5 psi hysteresis band between `P_high` and `P_low`, and registers track
-`ventOpen`, peak pressure and a vent-event count.
+`ventOpen`, peak pressure and a vent-event count. Closed, the vent leaks
+`leakage` = 10⁻⁴ of its open flow: ANSI/FCI 70-2-2013 Class IV seat leakage (0.01 % of rated capacity), an assumed class, not vendor data.
 
 **Check.** Pressure cycles within the band, the valve toggles at the thresholds,
 and the final register values report the peak pressure and the number of vent
@@ -4776,7 +4784,8 @@ pressure peak at the valve with and without the accumulator.
 **Model.** Ten inertial pipe segments of 5 m. Each line node has a wall
 compliance $C = V(1/K + D/(Ee))$ with $K$ = 2.2 GPa and $E$ = 200 GPa, which
 sets $a$ = 1430 m/s. The gas is an ideal-gas node joined to the valve-inlet node
-by a `diaphragm` interface of 0.01 m². The **No accumulator** variant removes
+by a `diaphragm` interface of 0.01 m². Closed, the valve leaks `leakage` =
+10⁻⁴ of its open flow: ANSI/FCI 70-2-2013 Class IV seat leakage (0.01 % of rated capacity), an assumed class, not vendor data. The **No accumulator** variant removes
 the gas node and the interface with it.
 
 **Check.** Without the accumulator the valve inlet rises 14.5 bar above its
@@ -4910,7 +4919,8 @@ diaphragm with the tank cross-section as its area. Each regulator is a
 `regulator` branch from the helium tank to a 0.1 L regulated line. The latch
 valves FT1LV and FT2LV are `valve` branches whose position schedules make the
 20 s swaps over one step. The LVA valves close at 634 s into the run, and the
-C thrusters open for the 27 s trim. Two solid nodes carry the heat capacity
+C thrusters open for the 27 s trim. Closed, FT1LV, FT2LV and the two LVA
+valves leak `leakage` = 10⁻⁴ of their open flow: ANSI/FCI 70-2-2013 Class IV seat leakage (0.01 % of rated capacity), an assumed class, not vendor data. Two solid nodes carry the heat capacity
 of the helium tank wall, and two convection conductors tie them to the gas.
 
 | Quantity | Value | Source |

@@ -72,7 +72,15 @@ openflume solve model.fn --variant "Big orifice"
   written as `nan`.
 - `--mode steady|transient` picks the solver. The model is validated as
   written, in its own `settings.mode`, so `--mode steady` runs a transient
-  model that has controllers.
+  model that has controllers. Unless `-q`, stderr then has one `warning:`
+  line naming what the override leaves out of this model. A steady solve of
+  a transient model ignores its controllers, gas cushions, thermoelectric
+  current schedules, TT-WF wetted-fraction evolution and interface dynamics.
+  A transient solve of a steady model skips the transient-only checks of
+  internal node volumes and initial states, solid node mass and cp, and
+  shaft inertia. The line lists only what the model has. It does not change
+  the result or the exit code. `sweep --mode` warns
+  the same way, once, for the base model.
 - `--set PATH=VALUE` edits the model before it runs; see
   [Addressing values](#addressing-values). `--set` is applied after `--variant`.
 - `--variant NAME` runs a named [variant](user-manual.md) of the model,

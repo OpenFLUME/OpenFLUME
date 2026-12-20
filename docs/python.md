@@ -84,6 +84,11 @@ Everything is SI: Pa, K, kg/s, m, m², J/kg, s.
 | `net.sweep(...)`, `of.sweep(model, ...)`                         | [Parallel parameter sweep](#parallel-sweeps)                                                                      |
 | `of.solve(model)`, `of.validate(model)`                          | Accept a `Network`, a dict, or a path                                                                             |
 
+A `mode` other than the model's `settings.mode` (also `solve_steady()`,
+`solve_transient()` and `sweep(mode=…)`) raises a `UserWarning` that names what
+the override leaves out of this model, with the same text as the CLI's
+[`--mode` warning](cli.md#solve). The warning does not change the result.
+
 `progress` is called at most about 10 times a second, on the calling thread, with
 `{"kind": "steady", "iteration", "residual"}` or
 `{"kind": "transient", "step", "time", "endTime", "dt", "totalSteps"}`.

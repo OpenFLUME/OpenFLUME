@@ -443,6 +443,119 @@ fn mode_override_runs_a_transient_model_with_a_controller_steady() {
     assert_eq!(v["converged"], Value::Bool(true));
 }
 
+/// `--mode` against `settings.mode` warns once on stderr, naming only what
+/// the model has, and leaves the result and exit code alone.
+#[test]
+fn mode_override_warns_what_it_leaves_out() {
+    let warning = |out: &Out| -> Vec<String> {
+        out.stderr
+            .lines()
+            .filter(|l| l.starts_with("warning: solving this "))
+            .map(str::to_string)
+            .collect()
+    };
+    let cases = [
+        (
+            "example:electric-pump-feed-speed-ramp",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its controllers",
+        ),
+        (
+            "example:entrapped-air-line",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its gas cushions",
+        ),
+        (
+            "example:thermoelectric-detector-cooler",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its thermoelectric current schedules",
+        ),
+        (
+            "example:piston-tank-blowdown",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its interface dynamics",
+        ),
+        (
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/tests/golden/builders/chilldown2p-n2-l6-ttwf-dt2.5-end5.fn"
+            ),
+            "steady",
+            "warning: solving this transient model in steady mode ignores its TT-WF wetted-fraction evolution",
+        ),
+        (
+            "example:single-spool-gas-turbine-nasa-t-mats-maps",
+            "transient",
+            "warning: solving this steady model in transient mode skips the transient-only checks of: internal node volumes and initial states; shaft inertia",
+        ),
+    ];
+    for (model, mode, expected) in cases {
+        let out = run(&[
+            "solve",
+            model,
+            "--mode",
+            mode,
+            "--set",
+            "settings.maxIterations=1",
+            "--set",
+            "settings.endTime=0.001",
+            "--set",
+            "settings.dt=0.001",
+        ]);
+        assert_eq!(warning(&out), [expected], "{model}: {}", out.stderr);
+    }
+
+    // Nothing left out (tank-blowdown has none of the features), the model's
+    // own mode, and -q: no warning.
+    for args in [
+        &["solve", "example:tank-blowdown", "--mode", "steady"][..],
+        &[
+            "solve",
+            "example:electric-pump-feed-speed-ramp",
+            "--mode",
+            "transient",
+        ][..],
+        &[
+            "solve",
+            "example:electric-pump-feed-speed-ramp",
+            "--mode",
+            "steady",
+            "-q",
+        ][..],
+    ] {
+        let out = run(args);
+        assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+        assert!(warning(&out).is_empty(), "{args:?}: {}", out.stderr);
+    }
+
+    // The warning changes neither the result nor the exit code.
+    let args = ["example:electric-pump-feed-speed-ramp", "--mode", "steady"];
+    let mut quiet = vec!["solve", "--json", "-q"];
+    quiet.extend_from_slice(&args);
+    let mut loud = vec!["solve", "--json"];
+    loud.extend_from_slice(&args);
+    let (q, l) = (run(&quiet), run(&loud));
+    assert_eq!((q.code, l.code), (0, 0));
+    assert_eq!(q.stdout, l.stdout);
+    assert_eq!(warning(&l).len(), 1, "{}", l.stderr);
+
+    // A sweep warns once, for the base model.
+    let out = run(&[
+        "sweep",
+        "example:electric-pump-feed-speed-ramp",
+        "--mode",
+        "steady",
+        "--param",
+        "settings.maxIterations=1,2",
+    ]);
+    assert_eq!(
+        warning(&out),
+        ["warning: solving this transient model in steady mode ignores its controllers"],
+        "{}",
+        out.stderr
+    );
+}
+
 #[test]
 fn transient_solve_with_a_shortened_end_time() {
     let v = solve_json(&["example:tank-blowdown", "--set", "settings.endTime=1"]);

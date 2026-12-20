@@ -73,13 +73,17 @@ impl Valve {
     }
 }
 
+/// Effective-area floor \[m²\] of a valve or dynamic check valve without a
+/// `leakage` fraction.
+pub const CLOSED_FLOOR_AREA: f64 = 1e-9;
+
 /// Effective area \[m²\] of a valve of open area `cd_a` at fractional opening
 /// `pos`: `cd_a · max(pos, λ)` with a leakage fraction λ, else
-/// `max(cd_a · pos, 1e-9)`. Shared with `DynamicCheckValve`.
+/// `max(cd_a · pos, CLOSED_FLOOR_AREA)`. Shared with `DynamicCheckValve`.
 pub(crate) fn closed_floor_area(cd_a: f64, pos: f64, leakage: Option<f64>) -> f64 {
     match leakage {
         Some(l) => cd_a * js_max(pos, l),
-        None => js_max(cd_a * pos, 1e-9),
+        None => js_max(cd_a * pos, CLOSED_FLOOR_AREA),
     }
 }
 

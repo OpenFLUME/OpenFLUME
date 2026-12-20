@@ -52,7 +52,7 @@ mod support;
 
 use openflume_core::fluid_assignment::set_real_fluid_backend;
 use openflume_core::fluids::PropertyBackend;
-use openflume_core::schema::{NodeKind, Param};
+use openflume_core::schema::{BranchComponent, NetworkConfig, NodeKind, Param};
 use serde_json::Value;
 use support::golden::{
     GoldenCase, compare, load_case, run_case, take_energy_closure, truncate_samples,
@@ -101,6 +101,9 @@ struct Expect {
     /// fluid–solid ties (#89): asserted on its temperatures, with the
     /// evidence at the call site.
     moved: Option<GoldenMove>,
+    /// Edit of the shipped example back to the config the golden was
+    /// solved on (with the reason at the call site).
+    config_patch: Option<fn(&mut NetworkConfig)>,
 }
 
 /// A golden case moved by a deliberate solver change (#89: fluid balances
@@ -217,6 +220,7 @@ const ANALYTIC: Expect = Expect {
     prefix: None,
     series_floor: None,
     moved: None,
+    config_patch: None,
 };
 
 /// A real-fluid case asserted at `tol` (see the module doc).
@@ -228,6 +232,9 @@ const fn real(tol: f64) -> Expect {
 /// Compare one case; returns the case and the full (untruncated) Rust result.
 fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
     let mut case = load_case(kind, id);
+    if let Some(patch) = e.config_patch {
+        patch(&mut case.config);
+    }
     // TypeScript-parity tier: pin HEOS on every real fluid (module doc,
     // "Backend pinning"); analytic cases have none and are unaffected.
     set_real_fluid_backend(&mut case.config, PropertyBackend::Heos);
@@ -476,8 +483,23 @@ golden!(
 /// switching point, where the real-fluid ulps decide whether one more
 /// iteration is needed; the trajectory itself agrees to 5e-11.  Only that
 /// counter, only by ±1, at most six steps.
+///
+/// Exemption: the shipped example sets `leakage: 1e-4` on the vent (an
+/// assumed ANSI/FCI 70-2 Class IV seat), and the golden was solved on the
+/// 0.4.1 vent without it, which leaks through the absolute 1e-9 m² floor.
+/// The case is compared on the example with that one field removed; the
+/// leaky-vent result is checked against the orifice law in
+/// `examples.rs::cryo_vent_leaks_its_class_iv_fraction_when_closed`.
 #[test]
 fn cryo_tank_vent_control() {
+    fn without_leakage(config: &mut NetworkConfig) {
+        let vent = config.branches.iter_mut().find(|b| b.id == "vent").unwrap();
+        let BranchComponent::Valve { leakage, .. } = &mut vent.component else {
+            panic!("vent is a valve");
+        };
+        assert_eq!(leakage.as_ref().and_then(Param::value), Some(1e-4));
+        *leakage = None;
+    }
     check_with(
         "examples",
         "extension-cryo-tank-vent-control-transient",
@@ -487,6 +509,7 @@ fn cryo_tank_vent_control() {
                 max_diff: 1.0,
                 max_entries: 6,
             }],
+            config_patch: Some(without_leakage),
             ..real(1e-10)
         },
     );
