@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import warnings
 
 import pytest
 
@@ -125,6 +126,26 @@ def test_mode_override():
     steady = net.solve("steady")
     assert isinstance(steady, of.SteadyResult)
     assert net.mode == "transient"  # caller's config untouched
+
+
+def test_mode_override_warns_what_it_leaves_out():
+    net = of.example("electric-pump-feed-speed-ramp")
+    expected = "solving this transient model in steady mode ignores its controllers"
+    with pytest.warns(UserWarning, match=f"^{expected}$") as record:
+        net.solve("steady")
+    assert len(record) == 1
+    assert record[0].filename == __file__  # attributed to the caller
+    with pytest.warns(UserWarning, match=f"^{expected}$"):
+        net.solve_steady()
+    with pytest.warns(UserWarning, match=f"^{expected}$"):
+        net.sweep({"settings.maxIterations": [1]}, mode="steady")
+    with pytest.warns(UserWarning, match="skips the transient-only checks of: internal node volumes"):
+        with pytest.raises(of.CoreError, match="endTime"):
+            of.example("three-pipe-junction").solve("transient")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        of.example("Tank blowdown").solve("steady")  # none of the transient-only features
+        of.example("three-pipe-junction").solve()
 
 
 def test_text_and_json_round_trip(tmp_path):
