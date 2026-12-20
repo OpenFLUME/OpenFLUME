@@ -27,6 +27,7 @@ use super::attempt_setup::{
     step_start_temperatures,
 };
 use super::certification::{UNWEIGHTED, certifying_scaled_norm};
+use super::convergence::walls_settled;
 use super::globalization::PseudoTransient;
 use super::inner_newton::{InnerCarry, InnerOutcome, InnerSettings};
 use super::legacy_energy::TPicardDamp;
@@ -108,6 +109,8 @@ pub(super) struct OuterProgress {
     /// Raw residual of that outer iterate.
     pub(super) best_raw: f64,
     pub(super) best_state: Option<StepState>,
+    /// `wall_mismatch` of that outer iterate, measured with its wall solve.
+    pub(super) best_wall_mismatch: f64,
     /// The best iterate was updated this outer: snapshot the state AFTER the
     /// sync + wall solve.
     pub(super) best_pending: bool,
@@ -277,6 +280,7 @@ impl<'a> OuterLoop<'a> {
                 best_scaled: NO_RESIDUAL,
                 best_raw: NO_RESIDUAL,
                 best_state: None,
+                best_wall_mismatch: NO_RESIDUAL,
                 best_pending: false,
             },
             stalled_outers: 0,
@@ -322,6 +326,7 @@ impl<'a> OuterLoop<'a> {
         if self.progress.best_pending {
             self.progress.best_pending = false;
             self.progress.best_state = Some(state.clone());
+            self.progress.best_wall_mismatch = self.wall_mismatch;
         }
 
         // The two per-node energy deltas live in different units (Δh in J/kg,
@@ -472,17 +477,21 @@ impl<'a> OuterLoop<'a> {
 
         // Non-converged exit (stalled / hopeless / max_outer): restore the
         // most-converged outer iterate found (its residual is measured against
-        // its own final coupling), and judge the converged flag by the same bar.
-        // For the limit-cycling dome-edge steps this rescues a fully-converged
-        // Picard iterate that the oscillating later outers would have buried;
-        // for unsolvable steps (no root within reach) the best iterate
-        // is still far above the bar and the flag stays false.
+        // its own final coupling), and judge the converged flag by the same
+        // bars as a certified exit: the scaled residual and the wall ties.  An
+        // iterate whose fluid balances never received the heat its walls
+        // carry has not closed its energy balance, whatever its residual: in a
+        // dome-edge limit cycle of the outer iteration the best iterate meets
+        // the residual bar with kilowatts of wall heat unaccounted.  For
+        // unsolvable steps (no root within reach) the best iterate is still
+        // far above the bar and the flag stays false.
         if !outer_converged && let Some(best) = &self.progress.best_state {
             state.copy_from(best);
             self.totals.return_residual = self.progress.best_raw;
             self.totals.last_inner_best_res_scaled = self.progress.best_scaled;
             if dt.is_some() {
-                outer_converged = self.progress.best_scaled < tol * CERTIFY_SCALED_BAR_FACTOR;
+                outer_converged = self.progress.best_scaled < tol * CERTIFY_SCALED_BAR_FACTOR
+                    && walls_settled(self.progress.best_wall_mismatch, tol);
             }
         }
 

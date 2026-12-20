@@ -30,6 +30,14 @@ const SOFT_EXIT_SETTLE_FACTOR: f64 = 10000.0;
 /// step stalled.
 const STALLED_OUTERS_LIMIT: usize = 3;
 
+/// The wall-tie mismatch `mismatch` (`thermal::convection_mismatch`, a heat
+/// rate into a fluid node \[W\]) judged on the certifying bar of an energy
+/// row: below `tol`·CERTIFY_SCALED_BAR_FACTOR on the CERTIFY_FLOOR_POWER
+/// scale.
+pub(super) fn walls_settled(mismatch: f64, tol: f64) -> bool {
+    mismatch / CERTIFY_FLOOR_POWER < tol * CERTIFY_SCALED_BAR_FACTOR
+}
+
 impl OuterLoop<'_> {
     /// The state-settling bar of this outer iteration: Δh \[J/kg\] (or ΔT \[K\]
     /// mapped through `T_TO_H_SCALE`) must fall below it.
@@ -116,12 +124,9 @@ impl OuterLoop<'_> {
     }
 
     /// Do the fluid energy balances of this outer iteration agree with the
-    /// conductor heat at the walls just solved?  The mismatch
-    /// (`thermal::convection_mismatch`) is a heat rate into a fluid node
-    /// \[W\], judged on the certifying bar of an energy row: below
-    /// `tol`·CERTIFY_SCALED_BAR_FACTOR on the CERTIFY_FLOOR_POWER scale.
+    /// conductor heat at the walls just solved?  See [`walls_settled`].
     fn walls_settled(&self) -> bool {
-        self.wall_mismatch / CERTIFY_FLOOR_POWER < self.cfg.tol * CERTIFY_SCALED_BAR_FACTOR
+        walls_settled(self.wall_mismatch, self.cfg.tol)
     }
 
     /// Outer-loop non-convergence detection.
