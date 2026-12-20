@@ -1066,7 +1066,8 @@ pub enum TtWfRegime {
 /// Accepted-step TT-WF state history of ONE ttWf conductor, aligned 1:1 with
 /// `TransientResult.times` (recorded at t = 0 and after every accepted step —
 /// never at rejected adaptive trials, so the series advances exactly once per
-/// accepted step by construction).
+/// accepted step by construction).  A fixed step that did not converge
+/// commits nothing and repeats the previous entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TtWfConductorHistory {
@@ -1084,7 +1085,8 @@ pub struct TtWfConductorHistory {
 
 /// Accepted-step fluid-front history of ONE internal fluid node, aligned 1:1
 /// with `TransientResult.times` (recorded at t = 0 and after every accepted
-/// step — never at rejected adaptive trials; see
+/// step — never at rejected adaptive trials; a fixed step that did not
+/// converge commits nothing and repeats the previous entry; see
 /// docs/fluid-front-transport.md).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FluidFrontNodeHistory {

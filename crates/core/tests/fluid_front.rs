@@ -897,10 +897,20 @@ mod network {
         internal: &[&str],
         vol_of: impl Fn(&str) -> f64,
     ) {
+        assert_budget_closes_over(cfg, res, internal, vol_of, 0..res.times.len());
+    }
+
+    /// The tracer budget over the recorded times `span` (start..end).
+    fn assert_budget_closes_over(
+        cfg: &NetworkConfig,
+        res: &TransientResult,
+        internal: &[&str],
+        vol_of: impl Fn(&str) -> f64,
+        span: std::ops::Range<usize>,
+    ) {
         let branches = front_branches(cfg);
         let boundary: Map = [("f0".to_string(), 1.0)].into();
         let set: HashSet<String> = internal.iter().map(|s| s.to_string()).collect();
-        let n_t = res.times.len();
         let inventory = |k: usize| -> f64 {
             internal
                 .iter()
@@ -908,7 +918,7 @@ mod network {
                 .sum()
         };
         let mut influx = 0.0;
-        for k in 0..n_t - 1 {
+        for k in span.start..span.end - 1 {
             let mdots: Vec<f64> = cfg
                 .branches
                 .iter()
@@ -921,7 +931,7 @@ mod network {
             influx += fluid_front_boundary_influx(&branches, &mdots, &a, &boundary, &set)
                 * (res.times[k + 1] - res.times[k]);
         }
-        let d_inv = inventory(n_t - 1) - inventory(0);
+        let d_inv = inventory(span.end - 1) - inventory(span.start);
         assert!(
             (d_inv - influx).abs() <= 1e-9 * js_max(1.0, d_inv.abs()),
             "{d_inv} vs {influx}"
@@ -956,11 +966,28 @@ mod network {
         let internal = ["f1", "f2", "f3"];
         let n_t = res.times.len();
 
-        // converges with clean front diagnostics (one commit per step)
-        assert!(res.converged);
+        // One step does not converge: t = 4.75 s, where the fluid balances and
+        // the walls do not settle together (#89).  The step ends in a limit
+        // cycle whose best outer iterate leaves 12.3 W (0.21 % of the tie
+        // heat) outside the fluid balances against a bar of tol·1e7 W = 10 W
+        // and tol·1e3 = 0.1 %.  The 12.3 W stays the same at tolerances 1e-6
+        // to 1e-12 and relaxation 0.3 to 0.9, so the step has no fixed point
+        // within its tolerance; 0.5.2 certified it with the miss unchecked
+        // (up to 194 W on this run).  The twin that ends at 4.5 s converges
+        // and the one that ends at 4.75 s does not, which places the step;
+        // the commit count shows it is the only one, since the front commits
+        // exactly once per converged step.
+        let held_step = res.times.iter().position(|&t| t == 4.75).unwrap();
+        let ends_at = |end_time| FrontLine {
+            end_time,
+            ..line(false)
+        };
+        assert!(transient(&build_front_line(ends_at(4.5))).converged);
+        assert!(!transient(&build_front_line(ends_at(4.75))).converged);
+        assert!(!res.converged);
         assert_eq!(diag.fluid_front.bounds_clamp_count, 0);
         assert_eq!(diag.fluid_front.invalid_input_count, 0);
-        assert_eq!(diag.fluid_front.commit_count, (n_t - 1) as u64);
+        assert_eq!(diag.fluid_front.commit_count, (n_t - 2) as u64);
         assert_eq!(diag.state_ph_fallback_count.last_resort, 0);
         assert_eq!(diag.tt_wf.invalid_input_count, 0);
 
@@ -980,9 +1007,18 @@ mod network {
         let boundary: Map = [("f0".to_string(), 1.0)].into();
         let ids: Vec<String> = internal.iter().map(|s| s.to_string()).collect();
         for k in 0..n_t - 1 {
+            if k + 1 == held_step {
+                // the non-converged step commits nothing: its entry repeats
+                for id in internal {
+                    assert_eq!(fraction(&res, id)[k + 1], fraction(&res, id)[k]);
+                }
+                continue;
+            }
+            // the step after it starts from the last committed node masses
+            let k_prev = if k == held_step { k - 1 } else { k };
             let mass_prev: Map = internal
                 .iter()
-                .map(|id| (id.to_string(), res.nodes[*id].density[k] * vol_of(id)))
+                .map(|id| (id.to_string(), res.nodes[*id].density[k_prev] * vol_of(id)))
                 .collect();
             let mass_next: Map = internal
                 .iter()
@@ -1013,8 +1049,13 @@ mod network {
             }
         }
 
-        // closes the global tracer budget
-        assert_budget_closes(&cfg, &res, &internal, vol_of);
+        // closes the global tracer budget over each stretch of converged
+        // steps.  The front does not advance across the non-converged step,
+        // and the step after it advects the two steps' mass change in one
+        // dt, so tracer is not conserved over that pair of steps: over the
+        // whole run the inventory change is 0.1250 against 0.1256 of influx.
+        assert_budget_closes_over(&cfg, &res, &internal, &vol_of, 0..held_step);
+        assert_budget_closes_over(&cfg, &res, &internal, &vol_of, held_step + 1..n_t);
 
         // bounds: every a ∈ [0,1]; front ordered inlet → outlet while filling
         for id in internal {

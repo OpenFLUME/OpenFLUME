@@ -505,6 +505,26 @@ impl HistoryRecorders {
         }
     }
 
+    /// A fixed step that did not converge is still a recorded time, and its
+    /// TT-WF and fluid-front states stay at the last committed ones; repeating
+    /// that entry keeps both histories aligned 1:1 with `times`.
+    pub fn hold_committed_states(&mut self) {
+        for h in self.tt_wf.values_mut() {
+            if let (Some(&f), Some(&l), Some(&r)) =
+                (h.f_wet.last(), h.rewet_latched.last(), h.regime.last())
+            {
+                h.f_wet.push(f);
+                h.rewet_latched.push(l);
+                h.regime.push(r);
+            }
+        }
+        for h in self.fluid_front.values_mut() {
+            if let Some(&a) = h.fraction.last() {
+                h.fraction.push(a);
+            }
+        }
+    }
+
     pub fn record_fluid_front(&mut self, snap: Option<IndexMap<String, f64>>) {
         let Some(snap) = snap else { return };
         for (id, a) in snap {

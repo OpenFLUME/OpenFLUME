@@ -171,8 +171,8 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   (`tol`·1e7 W) and, in a transient step, to `tol`·1e3 of the node's tie
   heat; the best-iterate rescue of a non-converged exit uses the same
   condition. With the fraction in steady solves as well, no 16-segment MRS
-  panel certifies at tol = 1e-10 to 1e-9 (docs/solver-convergence.md §3.5). With the
-  energy-row bar alone the Darr–Hartwig LH₂ line (`Darr__t31`, ~1 kW per
+  panel certifies at tol = 1e-10 to 1e-9 (docs/solver-convergence.md §3.5).
+  With the energy-row bar alone the Darr–Hartwig LH₂ line (`Darr__t31`, ~1 kW per
   node) certifies at tol = 1e-5 with station chilldown times 98 ms from
   its converged solution; with the relative bar, 9 ms. Under
   `closureFluidState: "current"` the dry-out taper of
@@ -184,7 +184,7 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   4 ms, but step 1 of `chilldown2p-n2-l6-ttwf-fluidfront`, which has more
   than one self-consistent state, moves 7.9 K from its golden onto another
   one.
-  25 goldens move; each is held to its largest temperature deviation, about
+  26 goldens move; each is held to its largest temperature deviation, about
   twice the measured move, with the evidence next to its assertion
   (`examples_golden.rs`, `GoldenMove`):
   - Group A, convergence error of the golden (18 cases:
@@ -192,8 +192,9 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
     `-n15-p3e6`, `chilldown2p-default`, `cryogenic-line-chilldown-two-phase`,
     `chilldown2p-n2-l6-ttwf`, `-nbs-satLN2-P86.73` with and without inertia,
     `-n3-lh2-darr-hartwig`, `gfssp-ex5`, `gfssp-n2-n2-counterflow-hx`, and the
-    examples heated pipe, water–water HX, LOX/RP-1 combustor, spacecraft
-    radiator and cryogenic line cooldown). At 1e-12 the 0.5.2 solver and
+    examples heated pipe, water–water HX, LOX/RP-1 combustor, LOX/RP-1
+    thruster transient startup, spacecraft radiator and cryogenic line
+    cooldown). At 1e-12 the 0.5.2 solver and
     0.5.3 agree to 2.5e-8 K or better (6.0 mK for the Darr–Hartwig LH₂ case,
     0.12 mK for `ttwf`; 0.55 mK at 1e-10 for the radiator, which the 0.5.2
     solver does not converge at 1e-12; neither converges the combustor below
@@ -227,7 +228,28 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
     flow. Four validation tests assert that outcome
     (`chilldown_flow_model.rs`, `chilldown_two_phase_validation.rs`).
   One test changes its claim: the hand-built NTU 120 exchanger with wall
-  nodes converges (`heat_exchanger.rs`, closure 2.3e-5).
+  nodes converges (`heat_exchanger.rs`, closure 2.3e-5). The Miropolskii
+  transient of `dar_hartwig.rs` is held to its pre-change digits at 1e-5
+  relative, twice its measured move (3.7e-6): at its tolerance (1e-6) both
+  solvers sit within 0.8 mK of the 1e-12 solution, where they agree to
+  1.6e-9 K.
+  Four more tests report steps without a fixed point within their
+  tolerance, each with the evidence next to its assertion:
+  - `tt_wf_network.rs`, warm–cold–warm hysteresis: the t = 0.5 s step
+    leaves 0.37 % of ~25 W of tie heat outside the fluid balance at every
+    relaxation from 0.3 to 0.9 (bar 0.1 %; 0.18 % at tol = 1e-8). The
+    fraction alone rejects it; the latch counts are unchanged.
+  - `fluid_front.rs`, gated 3-segment LH₂ line: the t = 4.75 s step is a
+    limit cycle that misses 12.3 W (bar 10 W, 0.21 % against 0.1 %) at
+    every tolerance from 1e-6 to 1e-12. The tracer budget closes to 1e-9
+    over the converged stretches on either side of it.
+  - `chilldown_baseline.rs`, the NBS Table 6 suite (subLN2-P74.97) and the
+    trusted traces of Figs. 13 and 14 (subLN2-P61.74, -P86.73): the
+    dome-edge steps of the chilldown report's flagged rows, which miss up
+    to 45–55 kW, 4–5 times the tie heat, at every tolerance from 1e-5 to
+    1e-12 and relaxation from 0.3 to 0.9.
+  Every shipped example, in each mode and backend, converges in 0.5.3 as it
+  does in 0.5.2, with no step that does not converge.
 - **A closed valve passes no flow** (issue #88). 0.4.1 to 0.5.2 closed a
   `valve` at position 0 and a seated `dynamicCheckValve` to an effective
   area of max(C_d A·pos, 1e-9 m²), a leak of up to 10 % of the open flow of

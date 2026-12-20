@@ -217,6 +217,8 @@ impl FixedRun {
             run.history.record_tt_wf(s);
             let f = update_fluid_front_states(&mut run.ctx, &run.state, Some(dt), None);
             run.history.record_fluid_front(f);
+        } else {
+            run.history.hold_committed_states();
         }
         self.stats.record(&res);
 

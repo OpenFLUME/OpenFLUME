@@ -536,13 +536,22 @@ mod warm_cold_warm_hysteresis_cycle {
         TransientResult,
         openflume_core::diagnostics::SolverDiagnostics,
     ) {
+        run_to(30.0)
+    }
+
+    fn run_to(
+        end_time: f64,
+    ) -> (
+        TransientResult,
+        openflume_core::diagnostics::SolverDiagnostics,
+    ) {
         reset_solver_diagnostics();
         // 300 K vapor → 23.5 K liquid (8–9 s, 1 s ramp) → 300 K vapor (20–21 s).
         // The reheat crosses T_wet + ΔT_h with χ_l = 0 (pure vapor) so the latch
         // must clear — exactly once.
         let (c, _) = build_line(Line {
             n_seg: 1,
-            end_time: 30.0,
+            end_time,
             dt: Some(0.25),
             inlet_schedule: Some(vec![
                 [0.0, 300.0],
@@ -561,7 +570,22 @@ mod warm_cold_warm_hysteresis_cycle {
     #[test]
     fn exactly_one_latch_set_and_one_latch_clear_counters_equal_history() {
         let (res, diag) = run();
-        assert!(res.converged);
+        // One step does not converge: t = 0.5 s, where the fluid balance and
+        // the wall do not settle together (#89).  Its attempts end with the
+        // inner residual stalled (scaled 2.5e-3) or with 0.092 W of ~25 W of
+        // tie heat (0.37 %) and 3.6 W of 19 W (19 %) outside the fluid
+        // balance, against tol·1e3 = 0.1 % of the tie heat; the watt bar
+        // (tol·1e7 W = 10 W) alone would pass them.  The 0.37 % is the same
+        // at relaxation 0.3 to 0.9, the tie heat is far above the 1 W guard,
+        // and at tolerance 1e-8 the step still misses (0.18 %), so the step
+        // has no fixed point within its tolerance; 0.5.2 certified it with
+        // the miss unchecked (up to 86 W on this run).  Measured with every
+        // step's convergence flag, it is the only such step; the result
+        // carries the run's flag alone, so the twin runs place it: the run
+        // to 0.25 s converges and the run to 0.5 s does not.
+        assert!(!res.converged);
+        assert!(run_to(0.25).0.converged);
+        assert!(!run_to(0.5).0.converged);
         let h = &res.tt_wf.as_ref().unwrap()["conv1"];
         assert_eq!(count_transitions(&h.rewet_latched, true), 1);
         assert_eq!(count_transitions(&h.rewet_latched, false), 1);
