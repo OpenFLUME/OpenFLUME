@@ -489,6 +489,7 @@ fn prepare(args: &ModelArgs) -> Result<(NetworkConfig, Vec<String>), Failure> {
 
 /// Advisory model warnings (`model_advisor::transport_model_warnings`,
 /// `validate::controllers::controller_warnings`,
+/// `validate::valves::valve_leakage_warnings`,
 /// `validate::solver_settings::solver_settings_warnings`): the model is
 /// runnable, but part of the answer rests on a fallback or a setting cannot
 /// be met.
@@ -502,6 +503,9 @@ fn model_warnings(config: &NetworkConfig) -> Vec<String> {
         .chain(
             openflume_core::validate::controllers::controller_warnings(config)
                 .iter()
+                .chain(&openflume_core::validate::valves::valve_leakage_warnings(
+                    config,
+                ))
                 .chain(&openflume_core::validate::solver_settings::solver_settings_warnings(config))
                 .map(ToString::to_string),
         )
