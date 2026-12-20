@@ -113,7 +113,7 @@ const CHAOTIC_ROW_PREFIXES: &[&str] = &[
     "| 14 trusted rows |",
     "| Subcooled LN₂ |",
     "| OpenFLUME, N = ",
-    "| Rows with stalled steps",
+    "| Rows with steps that did not converge",
     // Representative-subset row of subcooled LH₂ 86.73 psia: its N = 6 knee
     // is branch-sensitive (10⁻¹⁵ perturbations give 50.5–53.7 s;
     // docs/dev/verification-record.md).  Its N = 3 value is still

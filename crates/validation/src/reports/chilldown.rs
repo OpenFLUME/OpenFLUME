@@ -173,11 +173,17 @@ fn note_of(o: &SolveOut) -> String {
     } else if o.converged {
         String::new()
     } else {
-        format!(
-            " ({} stalled step{})",
-            o.stalled_steps.len(),
-            if o.stalled_steps.len() == 1 { "" } else { "s" }
-        )
+        format!(" ({})", non_converged_note(o))
+    }
+}
+/// Why a completed solve is not converged: its stalled steps, or, when none
+/// stalled, steps whose fluid energy balances did not close against the wall
+/// heat (the solver reports the run, not the step).
+fn non_converged_note(o: &SolveOut) -> String {
+    match o.stalled_steps.len() {
+        0 => "steps that did not converge, none stalled".into(),
+        1 => "1 stalled step".into(),
+        n => format!("{n} stalled steps"),
     }
 }
 fn usable(o: &SolveOut) -> bool {
@@ -1621,7 +1627,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let flagged30_note = if flagged30.is_empty() {
         String::new()
     } else {
-        format!(" ({} with stalled steps)", flagged30.join("; "))
+        format!(
+            " ({} with steps that did not converge)",
+            flagged30.join("; ")
+        )
     };
     let flagged_abstract = if n_flagged > 0 {
         render(
@@ -1820,8 +1829,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                 format!(", with {st} stalled step{}", if st == 1 { "" } else { "s" })
             } else if o.failed.is_some() {
                 String::new()
-            } else {
+            } else if o.converged {
                 ", without stalled steps".into()
+            } else {
+                format!(", with {}", non_converged_note(o))
             };
             format!(
                 "with the outlet at {} kPa {what}{stalled}{}",
@@ -1996,13 +2007,9 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                     } else if let Some(s) = r.outs[i].as_ref().and_then(|o| o.stopped_at_s) {
                         format!("stopped at the time limit at t = {} s", fmt(Some(s), 1))
                     } else {
-                        format!(
-                            "{} stalled step(s)",
-                            r.outs[i]
-                                .as_ref()
-                                .map(|o| o.stalled_steps.len())
-                                .unwrap_or(0)
-                        )
+                        r.outs[i]
+                            .as_ref()
+                            .map_or_else(|| "0 stalled steps".into(), non_converged_note)
                     }
                 ));
             }
@@ -2260,7 +2267,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         .iter()
         .map(|(k, o)| {
             format!(
-                "- `{k}`: {}{} stalled step(s)",
+                "- `{k}`: {}{}",
                 match o.stopped_at_s {
                     Some(t) => format!(
                         "stopped at the {} s limit at t = {} s, ",
@@ -2269,7 +2276,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                     ),
                     None => String::new(),
                 },
-                o.stalled_steps.len()
+                non_converged_note(o)
             )
         })
         .collect();
@@ -2366,7 +2373,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         if n_flagged_nok > n_flagged {
             ", and the Newton iteration stalls".to_string()
         } else if n_flagged_nok == 0 {
-            format!(". With it, no row at N = {CI_N} has a stalled step")
+            format!(". With it, no row at N = {CI_N} is flagged")
         } else {
             String::new()
         },                                                                       // 68
@@ -2430,6 +2437,15 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         (18 - n_trusted_rows).to_string(),                                       // 110
         n_flagged.to_string(),                                                   // 111
         flagged_conclusion,                                                      // 112
+        fmt(
+            Some(
+                r_p3.iter()
+                    .filter(|r| !is_sub_ln2(r.p))
+                    .filter_map(|r| r.closure_pct)
+                    .fold(0.0_f64, |a, c| a.max(c.abs())),
+            ),
+            1,
+        ),                                                                       // 113
     ];
     ctx.write_report("chilldown-report.md", &render(T1, &slots))?;
     let report = std::fs::read_to_string(ctx.opts.out_dir.join("chilldown-report.md"))
