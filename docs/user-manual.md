@@ -1880,9 +1880,13 @@ large linear resistance:
 
 $$\Delta P = \begin{cases} C\dot m^2 & \dot m \ge 0 \\ C\dot m|\dot m| + R_0\dot m & \dot m < 0 \end{cases}$$
 
-with $C = 1/(2\rho C_d^2 A^2)$ and $R_0 = 10^{11}$ Pa/(kg/s), so reverse flow
-leaks $10^{-11}$ kg/s per pascal of reverse drop. Any forward flow is the
-orifice flow of the same $C_d A$, however small. $\Delta P(\dot m)$ is
+with $C = 1/(2\rho C_d^2 A^2)$ and $R_0 = 10^{11}$ Pa/(kg/s). $R_0$ is a
+numerical regularization and models no seat leakage. It lets $10^{-11}$ kg/s
+through per pascal of reverse drop, which keeps the steady state of a dead leg
+behind a blocking check valve unique: with exact blocking ($\dot m = 0$ for
+any reverse drop) the pressure of that leg is undetermined, and whether the
+valve blocks is known only at the solution. Any forward flow
+is the orifice flow of the same $C_d A$, however small. $\Delta P(\dot m)$ is
 continuous and increasing with a positive slope on both sides of zero flow, so
 Newton iteration has one root and a non-singular Jacobian. Below the zero-flow
 threshold $\dot m_0 = 10^{-7}$ kg/s the forward branch is the secant

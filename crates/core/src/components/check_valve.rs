@@ -6,7 +6,11 @@ use crate::scalar::Scalar;
 use crate::solver::pressure_drop::ZERO_FLOW_THRESHOLD;
 
 /// Reverse-blocking resistance R₀ \[Pa/(kg/s)\]: reverse flow leaks
-/// ΔP/R₀, 1e-11 kg/s per pascal of reverse drop.
+/// ΔP/R₀, 1e-11 kg/s per pascal of reverse drop. A numerical regularization,
+/// not seat leakage: exact blocking (ṁ = 0 for any reverse drop) leaves the
+/// steady pressure of a dead leg behind a blocking valve undetermined, and
+/// whether the valve blocks is known only at the solution, so validation
+/// cannot refuse that model ahead of the solve.
 const R_BLOCK: f64 = 1e11;
 
 /// Check valve: an orifice in forward flow; reverse flow meets the orifice law
