@@ -1164,7 +1164,10 @@ mod bit_identity_of_existing_models {
             "meta": { "name": "regression", "version": 2 },
             "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
             "fluid": { "model": "incompressible", "preset": "water" },
-            "nodes": [{ "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 }],
+            "nodes": [
+                { "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+                { "id": "f2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ],
             "solidNodes": [
                 { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": 400 },
                 { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
@@ -1173,7 +1176,7 @@ mod bit_identity_of_existing_models {
                 { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": 10, "area": 0.01, "length": 0.1 } },
                 { "id": "conv1", "from": "s1", "to": "f1", "type": { "kind": "convection", "h": 100, "area": 0.01 } }
             ],
-            "branches": [{ "id": "dummy", "from": "f1", "to": "f1", "component": { "type": "flowSource", "massFlow": 0 } }]
+            "branches": [{ "id": "dummy", "from": "f1", "to": "f2", "component": { "type": "flowSource", "massFlow": 0 } }]
         })));
         assert!(res.converged);
         let c = &res.conductors.as_ref().unwrap()["conv1"];
