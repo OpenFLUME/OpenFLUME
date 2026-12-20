@@ -3294,8 +3294,11 @@ fn main() {
 `should_abort` or `cancel` lets a caller stop a run early; the result then
 carries the partial trajectory with `aborted`. Check `result.converged` before
 using any number. The solver returns its best state either way. Failures other
-than non-convergence (an invalid network, a user-code error) are
-`Err(SolverError)`.
+than non-convergence are `Err(SolverError)`. `solve_steady` and
+`solve_transient` validate the model as written, in its own `settings.mode`,
+and refuse a model that `validate_network` rejects with
+`SolverError::InvalidModel`, which carries the `ValidationIssue`s. A user-code
+error mid-solve is another variant.
 
 ### 5.6 User-authored components
 

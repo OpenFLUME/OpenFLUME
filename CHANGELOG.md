@@ -9,6 +9,10 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- `solve_steady` and `solve_transient` refuse a model that `validate_network` rejects with a typed `SolverError::InvalidModel` that carries the validation issues. They used to solve it, and some invalid models converged to a non-physical state: a `ceaTable` reacting junction with `settings.kineticEnergy` off gave an 80.7 K combustion chamber. The command line, Python and the editor validated before solving and are unchanged. `openflume solve --mode` and Python `solve(mode=…)` validate the model in its own `settings.mode`, as before.
+
 ## [0.5.2] - 2026-12-18
 
 ### Added
