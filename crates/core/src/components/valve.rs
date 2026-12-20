@@ -10,13 +10,11 @@ use crate::schema::Pair;
 ///
 /// Open, the drop is the orifice law ΔP = ṁ|ṁ|/(2ρ(C_d A·pos)²). At
 /// position 0 the valve is shut and passes no flow: its momentum row is
-/// ṁ = 0 ([`BranchComponent::closed`]), the way a closed valve connector
-/// carries zero flow in SINDA/FLUINT (C&R Technologies, *SINDA/FLUINT User's
-/// Manual*, LOSS and CTLVLV connectors closed by a negative FK). The row is
-/// the pos → 0 limit of the orifice row multiplied by pos², and a Newton step
-/// is invariant under a constant row scaling (Deuflhard, *Newton Methods for
-/// Nonlinear Problems*, Springer 2004, §1.2), so the closed row continues the
-/// open family without a singular Jacobian at pos = 0.
+/// ṁ = 0 ([`BranchComponent::closed`]). The row is the pos → 0 limit of the
+/// orifice row multiplied by pos², and a Newton step is invariant under a
+/// constant row scaling (Deuflhard, *Newton Methods for Nonlinear Problems*,
+/// Springer 2004, §1.2), so the closed row continues the open family without
+/// a singular Jacobian at pos = 0.
 ///
 /// With `leakage` λ set the valve never shuts: closed, its effective area is
 /// λ·C_d A and it passes the fraction λ of its open flow at the same ΔP, the

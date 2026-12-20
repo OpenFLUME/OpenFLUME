@@ -1845,11 +1845,10 @@ schedule:
 $$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \begin{cases} C_d A \max\left(p, \lambda\right) & \text{with } \texttt{leakage} = \lambda \\ pC_d A & \text{without} \end{cases}$$
 
 At $p = 0$ without `leakage` the valve is shut and passes no flow: its
-momentum row is $\dot m = 0$ in place of the pressure balance, as a closed
-valve connector carries zero flow in SINDA/FLUINT [14]. That row is the
-$p \to 0$ limit of the orifice row multiplied by $p^2$, and a Newton step does
-not depend on a constant row scale [65], so the Jacobian stays non-singular as
-the valve closes and opens again.
+momentum row is $\dot m = 0$ in place of the pressure balance. That row is
+the $p \to 0$ limit of the orifice row multiplied by $p^2$, and a Newton step
+does not depend on a constant row scale [65], so the Jacobian stays
+non-singular as the valve closes and opens again.
 The reported $\Delta P$ of a shut valve is the endpoint difference
 $P_\text{from} - P_\text{to}$.
 
