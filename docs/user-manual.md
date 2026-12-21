@@ -3048,7 +3048,14 @@ Marching from $t = 0$ to `endTime` in uniform steps of `dt`, each step:
    is certified `converged` only when the row-floor-scaled residual of its best
    Newton iterate is below $10^{3}\,\text{tol}$, the same bar for every fluid
    model (converged steps sit at $10^{-5}$–$10^{-4}$, stalled ones at
-   $0.1$–$10$). Two conditions withdraw certification whatever the residual: a
+   $0.1$–$10$) and every internal node's mass row
+   $R_{\text{mass},i}$ is below $10^{3}\,\text{tol}$ of the mass flow through
+   the node, $\sum |\dot m|$ of its branches. A node that carries less than the
+   network's flow scale (the largest $|\dot m|$ at the start of the step, up
+   to $10^{-3}$ kg/s) is judged against that scale, and an imbalance within 64
+   ulps of the node's mass $\rho V$ per step is round-off. The scaled residual
+   judges a mass row against 0.1 kg/s, so on its own it cannot see a node lose
+   none of a milligram-per-second flow. Two conditions withdraw certification whatever the residual: a
    real-fluid property evaluation that fell through to the last-resort
    fabricated state, and a reaction sub-step whose stiff integration failed.
    A step built on either is not a solution of the equations.

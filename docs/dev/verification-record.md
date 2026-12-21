@@ -282,6 +282,30 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   with the analytic homogeneous rate to 4.1e-10 instead of 0.15 %, and the
   two-tank equalization lands on its equilibrium to 2.1e-7 % instead of
   1.1e-3 %, both because their closed boundary valves no longer leak.
+- **Node mass balances gate a transient step; the ṁ finite-difference step
+  scales with small flows** (issue #91). 0.4.1 to 0.5.2 certified a
+  transient step on its scaled residual, whose 0.1 kg/s mass-row floor
+  cannot see a node lose none of a milligram-per-second flow, and took the
+  finite-difference step of a ṁ column as max(|ṁ|·1e-6, 1e-6 kg/s). Below
+  1e-3 kg/s the floor misstates ∂R/∂ṁ of an orifice row (10 % at 5e-6
+  kg/s), and a 0.1 L helium line drained through a 3e-9 m² orifice froze at
+  its step-1 state, certified. 0.5.3 takes the floor as 1e-3 of the warm
+  start's largest flow below 1e-3 kg/s (`step/attempt_setup.rs`,
+  `MassRowWeights::mdot_fd_floor`) and certifies a transient step only when
+  every node's mass row is below `tol`·1e3 of its throughput
+  (`step/certification.rs`). The line conserves mass per step to 1.2e-12
+  of ṁ·dt and follows the Saint-Venant–Wantzel adiabatic blowdown to 0.71 %
+  of its pressure drop and the isentrope to 9e-5 (`tests/small_volume_blowdown.rs`).
+  Networks at or above 1e-3 kg/s are bit-identical. One golden moves:
+  sanity-tank-equalization, whose last equalization steps fall below
+  1e-3 kg/s, by 5.1e-11 in its tank states and 2.6e-9 of peak in its flow
+  series, 6000 times less than its distance at tol 1e-8 from the solution
+  at 1e-12 (`examples_golden.rs`, asserted at 5e-9 with the flow series on a
+  peak floor). Of the shipped examples, only the CubeSat cold-gas thruster
+  moves (2.5e-8, both backends). No shipped example, golden or test
+  certified a step through the best-iterate fallback of a non-converged
+  exit before or after the change, and no shipped example has a step that
+  fails the mass bar.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations
