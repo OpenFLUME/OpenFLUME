@@ -1171,12 +1171,57 @@ golden!(
     "sanity-equal-t-mixing",
     analytic
 );
-golden!(
-    sanity_tank_equalization,
-    "builders",
-    "sanity-tank-equalization",
-    analytic
-);
+/// Golden move (#91): from t = 25.7 s on the orifice flow falls below
+/// MASS_ROW_REF_FLOW (1e-3 kg/s), where the finite-difference step of the
+/// ṁ column scales with the flow (1e-3·F instead of 1e-6 kg/s), so the
+/// Newton iterates of the last equalization steps differ and stop at a
+/// different point inside the step tolerance (1e-8).  Measured: the tank
+/// states move by at most 5.1e-11 relative (`.nodes.tank1.density`) and the
+/// flow series of `o` and the anchor ΔP by at most 2.6e-9 of their own peak
+/// (`.branches.o.mach`), against 3.1e-7 (states) and 4.0e-6 of peak (ṁ)
+/// between either solver at 1e-8 and the solution at tolerance 1e-12, where
+/// the two agree to 1.7e-14.  Those series cross to round-off of a zero
+/// flow, so they are judged against their peak (φ = 1); bar 5e-9, twice the
+/// measured flow move rounded up.  The Newton count of 39 steps differs by
+/// up to 3 (6549 → 6446 in total) and one step takes 2 outer iterations
+/// instead of 1.  Mass per step is conserved by both to 6.3e-8 kg.
+#[test]
+fn sanity_tank_equalization() {
+    check_with(
+        "builders",
+        "sanity-tank-equalization",
+        Expect {
+            tol: 5e-9,
+            allowed_counts: &[
+                CountAllow {
+                    path: ".stepNewtonIterations[",
+                    max_diff: 3.0,
+                    max_entries: 39,
+                },
+                CountAllow {
+                    path: ".stepOuterIterations[",
+                    max_diff: 1.0,
+                    max_entries: 1,
+                },
+            ],
+            series_floor: Some(SeriesFloor {
+                paths: &[
+                    "/branches/o/mdot",
+                    "/branches/o/massFlux",
+                    "/branches/o/velocity",
+                    "/branches/o/volumetricFlow",
+                    "/branches/o/reynolds",
+                    "/branches/o/mach",
+                    "/branches/o/dynamicPressure",
+                    "/branches/o/dP",
+                    "/branches/anchor_flow/dP",
+                ],
+                phi: 1.0,
+            }),
+            ..ANALYTIC
+        },
+    );
+}
 golden!(
     sanity_conduction_ladder,
     "builders",
