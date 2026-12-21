@@ -39,6 +39,7 @@ pub struct BuiltBranch {
     pub to: NodeId,
     pub component: Box<dyn BranchComponent>,
     pub inertia: Option<bool>,
+    pub draw: schema::BranchDraw,
 }
 
 impl std::fmt::Debug for BuiltBranch {
@@ -49,6 +50,7 @@ impl std::fmt::Debug for BuiltBranch {
             .field("to", &self.to)
             .field("component", &self.component.type_name())
             .field("inertia", &self.inertia)
+            .field("draw", &self.draw)
             .finish()
     }
 }
@@ -119,6 +121,7 @@ pub fn build_branch_components(
             to: b.to.clone(),
             component: built.component,
             inertia: built.inertia,
+            draw: b.draw.unwrap_or_default(),
         });
     }
     Ok(out)

@@ -1184,7 +1184,83 @@ pub struct Branch {
     /// value within one dt, which can be unsolvable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_mdot: Option<f64>,
+    /// Phase-selective outflow at either end (see [`BranchDraw`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<BranchDraw>,
     pub component: BranchComponent,
+}
+
+/// The phase a branch end takes from a two-phase node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DrawPhase {
+    /// Saturated liquid, x = 0: a bottom outlet below the liquid level.
+    Liquid,
+    /// Saturated vapor, x = 1: a vent above the liquid level.
+    Vapor,
+}
+
+impl DrawPhase {
+    pub const ALL: [DrawPhase; 2] = [DrawPhase::Liquid, DrawPhase::Vapor];
+
+    /// The persisted name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            DrawPhase::Liquid => "liquid",
+            DrawPhase::Vapor => "vapor",
+        }
+    }
+
+    /// The phase with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<DrawPhase> {
+        DrawPhase::ALL.into_iter().find(|p| p.as_str() == name)
+    }
+}
+
+/// Phase-selective outflow of a branch, per end.  Fluid that leaves a lumped
+/// two-phase node through a drawing end is the saturated phase named here at
+/// the node pressure, not the node's homogeneous mixture: the phase-suction
+/// option of SINDA/FLUINT (User's Manual §4.7.8.1, path `STAT` LS/VS/RLS/RVS).
+/// Fluid entering the node through the end carries the state of the node it
+/// comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BranchDraw {
+    /// Phase drawn from the `from` node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<DrawPhase>,
+    /// Phase drawn from the `to` node (flow running to → from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<DrawPhase>,
+}
+
+impl BranchDraw {
+    /// The phase drawn at `end`.
+    pub fn at(&self, end: DrawEnd) -> Option<DrawPhase> {
+        match end {
+            DrawEnd::From => self.from,
+            DrawEnd::To => self.to,
+        }
+    }
+}
+
+/// An end of a branch, as `draw` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DrawEnd {
+    From,
+    To,
+}
+
+impl DrawEnd {
+    pub const ALL: [DrawEnd; 2] = [DrawEnd::From, DrawEnd::To];
+
+    /// The persisted key.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            DrawEnd::From => "from",
+            DrawEnd::To => "to",
+        }
+    }
 }
 
 #[cfg(test)]

@@ -152,7 +152,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
         let ty = str_of(&component, "type").to_string();
         component.shift_remove("type");
         let mut data = Map::new();
-        for key in ["label", "initialMdot"] {
+        for key in ["label", "initialMdot", "draw"] {
             if let Some(v) = b.shift_remove(key) {
                 data.insert(key.into(), v);
             }

@@ -423,6 +423,7 @@ fn build_branches(
             inertia: b.inertia,
             closure,
             pipe_inertia,
+            draw: b.draw,
         });
     }
     Ok((branches, branch_index))

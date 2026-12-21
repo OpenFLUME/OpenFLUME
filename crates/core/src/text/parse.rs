@@ -719,6 +719,7 @@ impl Parser {
         };
         let label = data.shift_remove("label");
         let initial_mdot = data.shift_remove("initialMdot");
+        let draw = data.shift_remove("draw");
         let mut branch = Map::new();
         branch.insert("id".into(), Value::String(id.clone()));
         branch.insert("from".into(), Value::String(from));
@@ -728,6 +729,9 @@ impl Parser {
         }
         if let Some(mdot) = initial_mdot {
             branch.insert("initialMdot".into(), mdot);
+        }
+        if let Some(draw) = draw {
+            branch.insert("draw".into(), draw);
         }
         let mut component = Map::new();
         component.insert("type".into(), Value::String(ty.into()));

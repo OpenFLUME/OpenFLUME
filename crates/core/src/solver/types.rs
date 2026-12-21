@@ -45,8 +45,8 @@ use crate::js_compat::js_number_to_string;
 use crate::param_bindings::ParameterBindingsError;
 use crate::phase_change::PhaseChangeModel;
 use crate::schema::{
-    ArrheniusReaction, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId, NodeKind,
-    SolidNode,
+    ArrheniusReaction, BranchDraw, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId,
+    NodeKind, SolidNode,
 };
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
 use crate::thermoelectric::ThermoelectricModel;
@@ -294,6 +294,8 @@ pub struct SolverBranch {
     pub closure: MomentumClosure,
     /// `(L, A)` of a `Pipe`/`HeatedPipe` with `inertia: true`.
     pub pipe_inertia: Option<(f64, f64)>,
+    /// Phase-selective outflow per end (`Branch::draw`; see `solver::draw`).
+    pub draw: BranchDraw,
 }
 
 /// Flow area \[m²\] of a component, or NaN when it has none — the same

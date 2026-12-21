@@ -12,6 +12,7 @@
 //! | [`context`]            | [`build_solver_context`] / [`create_initial_state`] / [`build_logic_scope`] |
 //! | [`types`]              | [`SolverContext`] and [`StepState`] |
 //! | [`dof_map`]            | column layout of the Newton unknown vector |
+//! | `draw`                 | phase-selective outflow of a branch end (`Branch::draw`) |
 //! | [`pressure_drop`]      | branch ΔP wrapper (elevation term + zero-flow linearisation) |
 //! | [`safe_props`]         | crash-proof real-fluid property access ([`props`] adapts it to [`SolverError`]) |
 //! | [`linalg`]             | dense Gaussian elimination + small vector helpers |
@@ -32,6 +33,7 @@ pub mod conductor_h;
 pub mod context;
 pub mod derived_properties;
 pub mod dof_map;
+pub(crate) mod draw;
 pub mod energy_closure;
 pub mod heat_exchanger;
 pub mod interfaces;

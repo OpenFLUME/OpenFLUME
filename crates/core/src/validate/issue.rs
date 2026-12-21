@@ -20,7 +20,7 @@ use std::fmt;
 use thiserror::Error;
 
 use crate::schema::{
-    BranchId, ComponentKind, ConductorId, ConductorKind, FluidModelKind, InterfaceId,
+    BranchId, ComponentKind, ConductorId, ConductorKind, DrawEnd, FluidModelKind, InterfaceId,
     InterfaceKind, NodeId,
 };
 
@@ -274,6 +274,35 @@ pub enum ValidationIssue {
     },
     #[error("Branch {id} initialMdot must be a finite number")]
     BranchInitialMdot { id: BranchId },
+    #[error(
+        "Branch {id} draw.{}: node {node} is a boundary. A boundary holds the state you give it; set its quality to 0 or 1 instead",
+        .end.as_str()
+    )]
+    DrawFromBoundary {
+        id: BranchId,
+        end: DrawEnd,
+        node: NodeId,
+    },
+    #[error(
+        "Branch {id} draw.{}: node {node} holds a {} fluid. A phase can only be drawn from a realFluid node",
+        .end.as_str(),
+        .model.as_str()
+    )]
+    DrawNeedsRealFluid {
+        id: BranchId,
+        end: DrawEnd,
+        node: NodeId,
+        model: FluidModelKind,
+    },
+    #[error(
+        "Branch {id}: a {} branch cannot draw a phase. Draw through a pipe, restriction, valve, flow source, injector or nozzle",
+        .kind.as_str()
+    )]
+    DrawComponentUnsupported { id: BranchId, kind: ComponentKind },
+    #[error(
+        "Branch {id} is the other stream of heat exchanger {by} and cannot draw a phase"
+    )]
+    DrawOnExchangerStream { id: BranchId, by: BranchId },
     #[error("{} {id} {problem}", .kind.issue_label())]
     Component {
         kind: ComponentKind,
@@ -567,6 +596,12 @@ impl ValidationIssue {
             }
             ValidationIssue::UnknownLibraryEntry { branch, .. } => {
                 Some((EntityKind::Branch, branch.as_str()))
+            }
+            ValidationIssue::DrawFromBoundary { id, .. }
+            | ValidationIssue::DrawNeedsRealFluid { id, .. }
+            | ValidationIssue::DrawComponentUnsupported { id, .. }
+            | ValidationIssue::DrawOnExchangerStream { id, .. } => {
+                Some((EntityKind::Branch, id.as_str()))
             }
             ValidationIssue::InterfaceMissingNode { interface, .. } => {
                 Some((EntityKind::Interface, interface.as_str()))
