@@ -84,6 +84,8 @@ fn seed_branch(d: &BranchDerivedProperties) -> BranchFlowHistories {
         volumetric_flow: seed(d.volumetric_flow),
         mass_flux: seed(d.mass_flux),
         dynamic_pressure: seed(d.dynamic_pressure),
+        drawn_enthalpy: seed(d.drawn.map(|s| s.enthalpy)),
+        drawn_quality: seed(d.drawn.map(|s| s.quality)),
         nozzle: d.nozzle.as_ref().map(|p| {
             let mut h = crate::schema::NozzlePerformanceHistory::default();
             h.push(p);
@@ -105,6 +107,8 @@ fn append_branch(h: &mut BranchFlowHistories, d: &BranchDerivedProperties) {
     push(&mut h.volumetric_flow, d.volumetric_flow);
     push(&mut h.mass_flux, d.mass_flux);
     push(&mut h.dynamic_pressure, d.dynamic_pressure);
+    push(&mut h.drawn_enthalpy, d.drawn.map(|s| s.enthalpy));
+    push(&mut h.drawn_quality, d.drawn.map(|s| s.quality));
     if let (Some(hist), Some(p)) = (&mut h.nozzle, &d.nozzle) {
         hist.push(p);
     }
@@ -718,6 +722,8 @@ pub fn build_partial(
                         volumetric_flow: sl_opt(&f.volumetric_flow, n),
                         mass_flux: sl_opt(&f.mass_flux, n),
                         dynamic_pressure: sl_opt(&f.dynamic_pressure, n),
+                        drawn_enthalpy: sl_opt(&f.drawn_enthalpy, n),
+                        drawn_quality: sl_opt(&f.drawn_quality, n),
                         nozzle: f.nozzle.as_ref().map(|h| h.truncated(n)),
                         turbomachine: f.turbomachine.as_ref().map(|h| h.truncated(n)),
                     },

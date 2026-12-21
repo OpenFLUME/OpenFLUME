@@ -349,6 +349,16 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   with the fix. No golden and no shipped example uses species. The
   species tests at constant node mass (the residence-time exponential)
   pass with their 0.4.1 tolerances.
+- **Phase-selective outflow** (`Branch::draw`, 0.5.3). A drawing end takes
+  saturated liquid or vapor from a lumped two-phase node
+  (`solver/draw.rs`, user manual §4.1.7). Liquid drain and vapor vent of a
+  5 L N₂O tank follow an RK4 integration of the equilibrium tank ODE of
+  Zimmerman et al. (AIAA 2013-4045) with first-order convergence in Δt and
+  Richardson residuals of 2e-7 and 1e-8 in pressure, and mass and energy
+  close per step to 1e-11 (`crates/core/tests/phase_draw.rs`). No golden
+  moves. The N₂O self-pressurizing feed example draws liquid into its feed
+  line, and its injector flow at 4 s moves from 0.254 to 0.320 kg/s on both
+  backends; every other example is bit-identical on both backends.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

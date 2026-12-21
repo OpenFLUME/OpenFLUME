@@ -194,7 +194,8 @@ class TransientResult(_Result):
 
     ``times`` [s] holds every accepted step; every per-entity history
     (``nodes[id]["pressure"]``, ``branches[id]["mdot"]``, ...) is aligned 1:1
-    with it.
+    with it.  A branch with a ``draw`` also carries ``drawnEnthalpy`` [J/kg]
+    and ``drawnQuality`` of the stream it takes from its node.
     """
 
     mode = "transient"

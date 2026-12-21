@@ -60,11 +60,12 @@ regulated blowdown.
 _Transient · real-fluid N₂O · two-phase injector_
 
 A 5 L run tank of saturated nitrous oxide drains through a feed line and a
-Dyer two-phase injector into a chamber at 20 bar. The injector flow falls from
-0.33 kg/s to 0.25 kg/s as the run-tank pressure drops from 47 bar to 40 bar.
+Dyer two-phase injector into a chamber at 20 bar. The feed line draws
+saturated liquid from the bottom of the tank. The injector flow falls from
+0.35 kg/s to 0.32 kg/s as the run-tank pressure drops from 47 bar to 41 bar.
 
-Shows: the `injector` component, a lumped two-phase run tank, and mass
-flow against tank pressure.
+Shows: the `injector` component, a lumped two-phase run tank with a liquid
+`draw`, and mass flow against tank pressure.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-self-pressurizing-feed)
 

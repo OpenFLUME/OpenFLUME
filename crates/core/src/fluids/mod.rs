@@ -468,6 +468,24 @@ pub struct SatProps {
     pub kg: f64,
 }
 
+/// Pressure slopes of the saturation curve at one pressure
+/// ([`FluidModel::saturation_derivatives`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SatDerivatives {
+    /// dTsat/dP along the saturation curve [K/Pa].
+    pub dtsat: f64,
+    /// dh_f/dP (saturated-liquid enthalpy slope) [(J/kg)/Pa].
+    pub dhf: f64,
+    /// dh_g/dP (saturated-vapor enthalpy slope; sign is fluid/pressure
+    /// dependent: negative for N2/N2O/H2 here, positive for Water below
+    /// ~3 MPa) [(J/kg)/Pa].
+    pub dhg: f64,
+    /// dρ_f/dP [kg/m³/Pa].
+    pub drhof: f64,
+    /// dρ_g/dP [kg/m³/Pa].
+    pub drhog: f64,
+}
+
 /// One scalar of the saturation bundle ([`FluidModel::saturation_property`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SatProperty {
@@ -760,6 +778,15 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
     /// (an incompressible liquid's "saturated-liquid density" is its density).
     fn saturation_property(&self, p: f64, prop: SatProperty) -> FluidResult<f64> {
         self.saturation(p).map(|s| s.get(prop))
+    }
+
+    /// Pressure slopes of the saturation curve at `P` (`getSatDerivs`), the
+    /// exact derivatives of [`saturation`](Self::saturation)'s `tsat`, `hf`,
+    /// `hg`, `rhof` and `rhog`.  Fails at and above the critical pressure.
+    fn saturation_derivatives(&self, _p: f64) -> FluidResult<SatDerivatives> {
+        Err(FluidError::unsupported(
+            "this fluid model does not have a saturation curve",
+        ))
     }
 
     /// Saturation pressure at `T` \[Pa\] (`saturationPressure`).

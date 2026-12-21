@@ -12,8 +12,8 @@ use crate::components::heat_exchanger::MAX_SEGMENTS;
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::schema::BranchId;
 use crate::schema::{
-    BranchComponent, ComponentKind, FluidModelKind, FluidNode, NodeKind, Param, ResistanceK,
-    ResolvedNetworkConfig, TurbineFlowModel,
+    BranchComponent, ComponentKind, DrawEnd, FluidModelKind, FluidNode, NodeKind, Param,
+    ResistanceK, ResolvedNetworkConfig, TurbineFlowModel,
 };
 use crate::topology::{TopologyModel, is_fluid_node};
 
@@ -860,5 +860,104 @@ pub fn validate_branches(
         }
     }
 
+    for branch in &config.branches {
+        draw_issues(config, branch, &first_node, &hx_claims, &mut errors);
+    }
+
     BranchValidation { errors, branch_ids }
+}
+
+/// Whether a component's flow law reads the drawn state of its upstream end.
+/// The others take the node state through their own closures (pump and
+/// machine work, branch heat, the venturi's cavitation pressure, the
+/// regulator, user code, capillary fill).
+pub fn draw_supported(kind: ComponentKind) -> bool {
+    match kind {
+        ComponentKind::Pipe
+        | ComponentKind::Orifice
+        | ComponentKind::Resistance
+        | ComponentKind::Valve
+        | ComponentKind::CheckValve
+        | ComponentKind::DynamicCheckValve
+        | ComponentKind::ReliefValve
+        | ComponentKind::Bend
+        | ComponentKind::AreaChange
+        | ComponentKind::FlowSource
+        | ComponentKind::DpTable
+        | ComponentKind::CustomResistance
+        | ComponentKind::RectChannel
+        | ComponentKind::Injector
+        | ComponentKind::Nozzle => true,
+        ComponentKind::CavitatingVenturi
+        | ComponentKind::Pump
+        | ComponentKind::Regulator
+        | ComponentKind::HeatedPipe
+        | ComponentKind::CapillaryChannel
+        | ComponentKind::HeatExchanger
+        | ComponentKind::Turbine
+        | ComponentKind::Compressor
+        | ComponentKind::UserComponent => false,
+    }
+}
+
+/// Problems of a branch's `draw`: each drawing end must sit at an internal
+/// real-fluid node, and the branch must be one whose flow law reads the drawn
+/// state.
+fn draw_issues(
+    config: &ResolvedNetworkConfig,
+    branch: &crate::schema::Branch,
+    first_node: &HashMap<&str, &FluidNode>,
+    hx_claims: &HashMap<&str, &BranchId>,
+    errors: &mut Vec<ValidationIssue>,
+) {
+    let Some(draw) = branch.draw else {
+        return;
+    };
+    let mut any = false;
+    for end in DrawEnd::ALL {
+        if draw.at(end).is_none() {
+            continue;
+        }
+        any = true;
+        let node_id = match end {
+            DrawEnd::From => &branch.from,
+            DrawEnd::To => &branch.to,
+        };
+        let Some(node) = first_node.get(node_id.as_str()) else {
+            continue;
+        };
+        if node.node_type == NodeKind::Boundary {
+            errors.push(ValidationIssue::DrawFromBoundary {
+                id: branch.id.clone(),
+                end,
+                node: node_id.clone(),
+            });
+            continue;
+        }
+        let model = resolve_fluid_spec(config, node).model;
+        if model != FluidModelKind::RealFluid {
+            errors.push(ValidationIssue::DrawNeedsRealFluid {
+                id: branch.id.clone(),
+                end,
+                node: node_id.clone(),
+                model,
+            });
+        }
+    }
+    if !any {
+        return;
+    }
+    let kind = branch.component.kind();
+    if !draw_supported(kind) {
+        errors.push(ValidationIssue::DrawComponentUnsupported {
+            id: branch.id.clone(),
+            kind,
+        });
+    }
+    if let Some(by) = hx_claims.get(branch.id.as_str()) {
+        errors.push(ValidationIssue::DrawOnExchangerStream {
+            id: branch.id.clone(),
+            by: (*by).clone(),
+        });
+    }
 }

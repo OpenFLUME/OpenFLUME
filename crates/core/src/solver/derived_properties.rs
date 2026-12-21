@@ -12,6 +12,7 @@
 
 use std::f64::consts::PI;
 
+use super::draw::{ActiveDraws, DrawnState, saturated_draw};
 use super::kernel::two_phase_restriction_inlet;
 use super::pressure_drop::component_pressure_drop;
 use super::types::{
@@ -23,7 +24,7 @@ use crate::components::{
 };
 use crate::fluids::{FluidModelExt, MixtureFluidModel};
 use crate::schema::{
-    NodeStateProperties, NozzlePerformance, NozzleRegime, TurbomachinePerformance,
+    DrawEnd, NodeStateProperties, NozzlePerformance, NozzleRegime, TurbomachinePerformance,
 };
 
 /// Finite value or `None` (`attempt`).
@@ -125,6 +126,22 @@ pub struct BranchDerivedProperties {
     pub nozzle: Option<NozzlePerformance>,
     /// Power, torque and map state of a `turbine` or `compressor` branch.
     pub turbomachine: Option<TurbomachinePerformance>,
+    /// The stream leaving through a drawing end — branches with a `draw`
+    /// only.
+    pub drawn: Option<DrawnStream>,
+}
+
+/// The stream a branch with a `draw` takes from the node it leaves.  Both
+/// values are NaN when the flow leaves through an end without a draw.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnStream {
+    /// Specific enthalpy \[J/kg\]: h_f or h_g at the node pressure, or the
+    /// node's own h when the requested phase is absent.
+    pub enthalpy: f64,
+    /// Vapor quality: 0 for saturated liquid, 1 for saturated vapor, the
+    /// node's quality when the end carries the node state (NaN outside the
+    /// dome).
+    pub quality: f64,
 }
 
 /// Flow quantities of branch `j` at the given solver state.
@@ -149,7 +166,69 @@ pub fn branch_derived_properties(
     let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
     let down = if mdot >= 0.0 { b.to_idx } else { b.from_idx };
     let mut rho = state.node_rho[up];
-    let mu = state.node_mu[up];
+    let mut mu = state.node_mu[up];
+    let mut up_t = state.node_t[up];
+    // The draw of the step that produced `state`; the transient seed
+    // reports the draw of the first step, and a steady state draws nothing.
+    let draw_basis = match prev {
+        Some((p, dt)) => Some((p, dt)),
+        None => t.map(|_| (state, 0.0)),
+    };
+    let mut drawn = None;
+    if let Some((basis, dt)) = draw_basis
+        && (b.draw.from.is_some() || b.draw.to.is_some())
+    {
+        let draws = ActiveDraws::for_step(ctx, Some(basis), Some(dt));
+        let mut stream = DrawnStream {
+            enthalpy: f64::NAN,
+            quality: f64::NAN,
+        };
+        let leaving = if mdot >= 0.0 {
+            DrawEnd::From
+        } else {
+            DrawEnd::To
+        };
+        if b.draw.at(leaving).is_some() {
+            stream.enthalpy = state.h_or_nan(up);
+            stream.quality = state.quality(up).unwrap_or(f64::NAN);
+        }
+        if let Some(phase) = draws.leaving(j, mdot >= 0.0)
+            && let Ok(Some(mut d)) = saturated_draw::<f64>(
+                &*ctx.node_fluid[up],
+                phase,
+                state.node_p[up],
+                state.h_or_nan(up),
+            )
+        {
+            if let Some(f) = draws.shortfall(ctx, up, phase, |k| state.mdots[k]) {
+                d = d.limited(
+                    f,
+                    DrawnState {
+                        h: state.h_or_nan(up),
+                        rho: state.node_rho[up],
+                        t: state.node_t[up],
+                        mu: state.node_mu[up],
+                        fraction: 0.0,
+                        phase_quality: d.phase_quality,
+                    },
+                );
+            }
+            rho = d.rho;
+            mu = d.mu;
+            up_t = d.t;
+            stream.enthalpy = d.h;
+            stream.quality = if d.fraction == 1.0 {
+                d.phase_quality
+            } else {
+                ctx.node_fluid[up]
+                    .state_ph(state.node_p[up], d.h)
+                    .ok()
+                    .and_then(|s| s.quality)
+                    .unwrap_or(f64::NAN)
+            };
+        }
+        drawn = Some(stream);
+    }
     if comp.elevation_change() != 0.0 {
         rho = 0.5 * (rho + state.node_rho[down]);
     }
@@ -179,13 +258,7 @@ pub fn branch_derived_properties(
     let two_phase_up = matches!(state.quality(up), Some(q) if q > 0.0 && q < 1.0);
     let orifice_uses_y = b.closure == MomentumClosure::Orifice
         && !two_phase_up
-        && orifice_kappa(
-            &*ctx.node_fluid[up],
-            state.node_p[up],
-            state.node_t[up],
-            rho,
-        )
-        .is_some();
+        && orifice_kappa(&*ctx.node_fluid[up], state.node_p[up], up_t, rho).is_some();
 
     // A restriction fed by a two-phase mixture uses the homogeneous-equilibrium
     // flow law, so its dP is the endpoint drop too.
@@ -215,7 +288,7 @@ pub fn branch_derived_properties(
     } else {
         let dctx = DropContext {
             t,
-            temperature: Some(state.node_t[up]),
+            temperature: Some(up_t),
             fluid: Some(&ctx.branch_fluid[j]),
             p_from: Some(p_from),
             p_to: Some(p_to),
@@ -240,6 +313,7 @@ pub fn branch_derived_properties(
         velocity: v,
         d_p,
         reynolds: re,
+        drawn,
         ..Default::default()
     };
     let a_sound = node_props

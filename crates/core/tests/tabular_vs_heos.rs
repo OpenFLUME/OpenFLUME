@@ -444,15 +444,19 @@ case!(
     "ln2-cooled-gas-precooler",
     tol(2e-9)
 );
-// Measured 2.7e-11 (.nodes.chamber.specificHeat[0]); Newton 441 → 441.
-// HEOS answers 92 % of the backend updates (`unsupportedInput`): the Dyer
+// Measured 3.2e-9 (.branches.feedLine.dP[1]); Newton 441 → 441.
+// HEOS answers 91 % of the backend updates (`unsupportedInput`): the Dyer
 // injector's homogeneous-equilibrium term is a (P, s) flash, which the
-// tables do not serve, so most of this solve is HEOS in both runs.
+// tables do not serve, so most of this solve is HEOS in both runs.  The
+// feed line draws saturated liquid, so at sample 1 the manifold is
+// subcooled liquid at 47.6 bar, a table-served state; its interpolation
+// error, within the tables' 1e-7 bound, sets the maximum.  Without the
+// draw the manifold stays two-phase and the maximum is 2.7e-11.
 case!(
     n2o_self_pressurizing_feed,
     "examples",
     "n2o-self-pressurizing-feed",
-    tol(1e-10)
+    tol(1e-8)
 );
 // Measured 1.3e-7 (.branches.FT1LV.dP[3222]); Newton 22571 → 22571.  The
 // twelve 4.4 N thrusters do not fire, and their flow sources carry

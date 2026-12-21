@@ -524,7 +524,7 @@ fn options_are_every_registered_field_once_and_groups_use_the_first_carrying_ent
     let opts = color_by_options();
     let names: std::collections::HashSet<_> = opts.iter().map(|o| o.field).collect();
     assert_eq!(names.len(), opts.len());
-    assert_eq!(opts.len(), 42);
+    assert_eq!(opts.len(), 44);
     let groups = color_by_groups();
     assert_eq!(
         groups.iter().map(|g| g.0).collect::<Vec<_>>(),

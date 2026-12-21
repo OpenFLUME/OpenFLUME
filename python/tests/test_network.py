@@ -103,6 +103,25 @@ def test_piston_tank_interface_histories():
     assert result.interfaces["piston"]["bottomedOut"][-1] is True
 
 
+def test_liquid_draw_feeds_saturated_liquid():
+    net = of.example("n2o-self-pressurizing-feed")
+    assert net.branch("feedLine")["draw"] == {"from": "liquid"}
+    result = net.solve()
+    assert result.converged
+    quality = list(result.series("feedLine", "drawnQuality"))
+    assert len(quality) == len(result.times)
+    assert all(x == 0.0 for x in quality)
+    enthalpy = list(result.series("feedLine", "drawnEnthalpy"))
+    assert enthalpy[-1] < enthalpy[0]  # h_f falls with the tank pressure
+
+    config = net.to_dict()
+    for branch in config["branches"]:
+        branch.pop("draw", None)
+    mixed = of.Network.from_dict(config).solve()
+    assert "drawnQuality" not in mixed.branches["feedLine"]
+    assert mixed.series("injector", "mdot")[-1] < result.series("injector", "mdot")[-1]
+
+
 def test_shaft_results_and_histories():
     steady = of.example("single-spool-gas-turbine-nasa-t-mats-maps").solve()
     assert steady.converged

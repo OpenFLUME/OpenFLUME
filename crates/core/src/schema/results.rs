@@ -1153,6 +1153,25 @@ pub struct BranchFlowHistories {
         deserialize_with = "nan::opt_vec"
     )]
     pub dynamic_pressure: Option<Vec<f64>>,
+    /// Specific enthalpy of the stream that leaves its node through a
+    /// drawing end \[J/kg\]: h_f or h_g at the node pressure, or the node's h
+    /// when the requested phase is absent; NaN when the flow leaves through
+    /// an end without a draw.  Branches with a `draw` only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub drawn_enthalpy: Option<Vec<f64>>,
+    /// Vapor quality of that stream: 0 saturated liquid, 1 saturated vapor,
+    /// the node's quality when the end carries the node state (NaN outside
+    /// the dome).  Branches with a `draw` only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub drawn_quality: Option<Vec<f64>>,
     /// Nozzle performance per sample — `nozzle` branches only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nozzle: Option<NozzlePerformanceHistory>,
