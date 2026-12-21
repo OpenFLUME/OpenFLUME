@@ -333,6 +333,22 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   test of a two-phase-fed orifice (`two_phase_momentum.rs`) checks the HEM
   law, 26 % below the 0.4.1 Bernoulli flow at 3 → 2 bar, x = 0.4. A liquid valve discharging into steam that
   0.5.2 throttled to 0.012441 kg/s passes the Bernoulli 0.37554 kg/s.
+- **Species mass in transients.** 0.4.1 to 0.5.2 updated a node's
+  composition as Y_k = (m^{n+1}/Δt·Y_k^n + Σ_in ṁ Y_k)/(m^{n+1}/Δt + Σ_out ṁ),
+  the end-of-step mass on the step-start composition, and renormalized
+  ΣY = 1. 0.5.3 solves the backward-Euler species balance with m^n on Y^n,
+  implicit in Y across the internal nodes
+  (`crates/core/src/solver/step/species.rs`). Filling a 10 L N₂ tank at
+  1 bar with O₂ from 3 bar through 1 mm² for 2 s lost 3.6e-4 of the O₂ at
+  Δt = 0.01 s and 3.6e-3 at 0.1 s and gained 3.2e-7 and 3.2e-6 kg of N₂;
+  0.5.3 keeps both to 1.4e-13 of the throughput, and every step's species
+  rows equal Y_k times its mass row to 1e-12
+  (`crates/core/tests/species_transport.rs`). The tank's total-mass
+  balance also closes: the inconsistent composition changed ρ after the
+  mass row was solved, a 5.1e-6 imbalance over the fill at 0.01 s, 1.3e-13
+  with the fix. No golden and no shipped example uses species. The
+  species tests at constant node mass (the residence-time exponential)
+  pass with their 0.4.1 tolerances.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

@@ -1567,7 +1567,10 @@ convection is coupled implicitly, as noted in section 3.5.
 #### 4.1.6 Species transport and reacting flow
 
 Species use operator splitting. Advective transport is upwinded in the outer
-successive-substitution loop, like the enthalpy update. Once per converged time
+successive-substitution loop, like the enthalpy update. In a transient the
+update is backward Euler and implicit in the composition of every internal
+node at once: each species balances to the node mass balance of the step, and
+the mass fractions sum to 1 without renormalization. Once per converged time
 step, a node-local stiff chemistry sub-step integrates the Arrhenius source
 terms with a first-order backward-difference method, dense Newton and adaptive
 sub-stepping, and updates each internal node's composition and temperature.
