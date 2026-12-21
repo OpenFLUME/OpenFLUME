@@ -52,6 +52,17 @@ pub(super) fn walls_settled(mismatch: WallMismatch, tol: f64, transient: bool) -
     mismatch.heat_w / CERTIFY_FLOOR_POWER < bar && (!transient || mismatch.fraction < bar)
 }
 
+/// The node mass imbalance of a transient step
+/// (`certification::mass_balance_mismatch`), a fraction of the mass moved
+/// through the node, judged at `tol`·CERTIFY_SCALED_BAR_FACTOR like the
+/// tie-heat fraction of [`walls_settled`].  The certifying scaled residual
+/// judges a mass row against CERTIFY_FLOOR_MASS = 0.1 kg/s, so it cannot see
+/// a node in a network whose flows are milligrams per second lose none of the
+/// mass its branches carry; this bar does.
+pub(super) fn masses_settled(mismatch: f64, tol: f64) -> bool {
+    mismatch < tol * CERTIFY_SCALED_BAR_FACTOR
+}
+
 impl OuterLoop<'_> {
     /// The state-settling bar of this outer iteration: Δh \[J/kg\] (or ΔT \[K\]
     /// mapped through `T_TO_H_SCALE`) must fall below it.
@@ -123,6 +134,7 @@ impl OuterLoop<'_> {
             && self.inner_residual_meets_bar(ctx)
             && junctions_settled
             && self.walls_settled()
+            && masses_settled(self.totals.mass_mismatch, self.cfg.tol)
         {
             return Some(OuterExit::Certified);
         }
@@ -228,7 +240,8 @@ impl OuterLoop<'_> {
             && outer >= SOFT_EXIT_MIN_OUTER
             && self.totals.return_residual < self.cfg.tol * SOFT_EXIT_RESIDUAL_FACTOR
             && max_delta_t < SOFT_EXIT_SETTLE_FACTOR * fluid_tol
-            && self.walls_settled())
+            && self.walls_settled()
+            && masses_settled(self.totals.mass_mismatch, self.cfg.tol))
         {
             return false;
         }

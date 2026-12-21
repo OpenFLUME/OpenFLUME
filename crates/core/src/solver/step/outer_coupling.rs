@@ -18,7 +18,7 @@ use crate::solver::thermal::{
 };
 use crate::solver::types::{SolverContext, SolverResult, StepState};
 
-use super::certification::{UNWEIGHTED, certifying_scaled_norm};
+use super::certification::{UNWEIGHTED, certifying_scaled_norm, mass_balance_mismatch};
 use super::legacy_energy::update_legacy_node;
 use super::node_properties::{refresh_node_properties, set_h, sync_extended_node};
 use super::outer_loop::OuterLoop;
@@ -388,9 +388,14 @@ impl OuterLoop<'_> {
                 self.totals.return_residual = norm2(&rc);
                 self.totals.last_inner_best_res_scaled =
                     certifying_scaled_norm(&self.kernel.dof, &rc, UNWEIGHTED);
+                self.totals.mass_mismatch = mass_balance_mismatch(
+                    &self.kernel.node_mass_balances(&io, &self.x, &rc),
+                    self.weights.guard_flow(),
+                );
             }
             Err(_) => {
                 self.totals.last_inner_best_res_scaled = NO_RESIDUAL;
+                self.totals.mass_mismatch = NO_RESIDUAL;
                 self.totals.return_residual = NO_RESIDUAL;
             }
         }

@@ -29,6 +29,13 @@ pub(super) const CERTIFY_FLOOR_POWER: f64 = 1e4;
 /// Converged steps sit at ~1e-5…1e-4, stalled ones at ~0.1…10, so the bar
 /// sits inside a ~1000× separation.
 pub(super) const CERTIFY_SCALED_BAR_FACTOR: f64 = 1e3;
+/// Relative resolution of a node's mass content over a step, below which
+/// the mass-balance gate (`certification::mass_balance_mismatch`) sees no
+/// imbalance: 64 ulps.  A converged closed node at rest leaves its mass row
+/// at up to 3.8 ulps of ρV/dt (measured over the shipped examples on both
+/// real-fluid backends, the cryogenic vent-control tank at rest behind its
+/// closed vent); the frozen steps of issue #91 sit at 1.5e-3 of it.
+pub(super) const MASS_CONTENT_RESOLUTION: f64 = 64.0 * f64::EPSILON;
 /// Smallest tie heat \[W\] a fluid node's wall-tie mismatch is judged
 /// against (`thermal::convection_mismatch`): the 1 W lower bound of the
 /// Newton energy-row scale, so a tie carrying almost no heat is held to an

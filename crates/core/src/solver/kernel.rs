@@ -394,6 +394,9 @@ pub struct NewtonKernel {
     dual_unsupported: Option<bool>,
     scratch_f64: FaceScratch<f64>,
     scratch_dual: FaceScratch<Dual>,
+    /// Smallest finite-difference step of a mass-flow column \[kg/s\]
+    /// (see [`NewtonKernel::set_mdot_fd_floor`]).
+    mdot_fd_floor: f64,
     x_pert: Vec<f64>,
     x_minus: Vec<f64>,
     r1: Vec<f64>,
@@ -405,6 +408,24 @@ pub struct NewtonKernel {
     /// Real-fluid isentropic enthalpy changes of the turbomachines by branch.
     work_memo: RefCell<LawMemo>,
 }
+
+/// The mass balance of one internal node over a transient step.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NodeMassBalance {
+    /// |Σṁ_in − Σṁ_out − Δ(ρV)/dt| \[kg/s\]: the mass row.
+    pub imbalance: f64,
+    /// Σ|ṁ| of the branches at the node \[kg/s\].
+    pub throughput: f64,
+    /// The node's mass at the start of the step over dt, ρ_prev·V/dt \[kg/s\].
+    pub content_rate: f64,
+}
+
+/// Absolute floor \[kg/s\] of the finite-difference step of a mass-flow
+/// column: the step is max(|ṁ|·1e-6, floor), so 1e-6 is the step's
+/// characteristic flow magnitude (1 kg/s) times the relative step.  At rest
+/// it is the zero-flow secant that gives a row quadratic in ṁ a nonzero
+/// slope.
+pub const MDOT_FD_FLOOR: f64 = 1e-6;
 
 #[inline]
 fn sign_abs<S: Scalar>(m: S) -> S {
@@ -568,6 +589,7 @@ impl NewtonKernel {
             dual_unsupported: None,
             scratch_f64: FaceScratch::default(),
             scratch_dual: FaceScratch::default(),
+            mdot_fd_floor: MDOT_FD_FLOOR,
             x_pert: Vec::new(),
             x_minus: Vec::new(),
             r1: Vec::new(),
@@ -877,6 +899,38 @@ impl NewtonKernel {
             }
         }
         Ok(())
+    }
+
+    /// The mass balance of every internal node of a transient step at `x`,
+    /// whose residual is `r`; empty in a steady solve.
+    pub fn node_mass_balances(
+        &self,
+        io: &KernelIo<'_>,
+        x: &[f64],
+        r: &[f64],
+    ) -> Vec<NodeMassBalance> {
+        let ctx = io.ctx;
+        let (true, Some(dt), Some(prev)) = (self.is_transient(io), self.dt, io.prev_state) else {
+            return Vec::new();
+        };
+        (0..ctx.n_int)
+            .map(|i| {
+                let node = ctx.internal_nodes[i];
+                let mut throughput = self.fuel_into_node[node].abs();
+                for &(j, _) in &self.mass_incident[i] {
+                    throughput += x[ctx.n_int + j].abs();
+                }
+                let volume = match &ctx.volume_laws[node] {
+                    Some(law) => law.volume_of_state(prev, node),
+                    None => ctx.nodes[node].volume,
+                };
+                NodeMassBalance {
+                    imbalance: r[i].abs(),
+                    throughput,
+                    content_rate: prev.node_rho[node] * volume / dt,
+                }
+            })
+            .collect()
     }
 
     /// Density of internal node `node` at the iterate: ρ(P, h) on the
@@ -2514,6 +2568,12 @@ impl NewtonKernel {
 
     // ── Jacobian builders ────────────────────────────────────────────────
 
+    /// Set the smallest finite-difference step of the mass-flow columns
+    /// \[kg/s\]; [`MDOT_FD_FLOOR`] until called.
+    pub fn set_mdot_fd_floor(&mut self, floor: f64) {
+        self.mdot_fd_floor = floor;
+    }
+
     /// One finite-difference Jacobian column with the legacy step heuristics
     /// (`fdJacobianColumn`).  Leaves the column untouched (zero) when every
     /// perturbation attempt fails.
@@ -2581,8 +2641,10 @@ impl NewtonKernel {
         } else if kind == DofKind::Position {
             // Interface displacement: a micro-stroke step.
             h = js_max(x[k].abs(), self.dof.stroke_of(k)) * 1e-7;
+        } else if kind == DofKind::Mdot {
+            h = js_max(x[k].abs() * 1e-6, self.mdot_fd_floor);
         } else {
-            // mdot and legacy variables
+            // legacy variables
             h = js_max(x[k].abs() * 1e-6, 1e-6);
         }
         let mut x_pert = std::mem::take(&mut self.x_pert);
