@@ -1614,9 +1614,8 @@ inlets read the drawn state. The Jacobian is analytic, with the
 saturation-curve slopes $dh_f/dP$, $d\rho_f/dP$ and $dT_\text{sat}/dP$ from the
 equation of state.
 
-The requested phase may be missing. As with the phase suction of
-SINDA/FLUINT (User's Manual §4.7.8.1, path `STAT`), a node that is not
-two-phase feeds its own state:
+The requested phase may be missing. A node that is not two-phase feeds its
+own state:
 
 - A subcooled node feeds its liquid to a liquid draw, and a superheated node
   its vapor to a vapor draw: $h_d = \min(h, h_f)$ or $\max(h, h_g)$. The drawn

@@ -1219,8 +1219,7 @@ impl DrawPhase {
 
 /// Phase-selective outflow of a branch, per end.  Fluid that leaves a lumped
 /// two-phase node through a drawing end is the saturated phase named here at
-/// the node pressure, not the node's homogeneous mixture: the phase-suction
-/// option of SINDA/FLUINT (User's Manual §4.7.8.1, path `STAT` LS/VS/RLS/RVS).
+/// the node pressure, not the node's homogeneous mixture.
 /// Fluid entering the node through the end carries the state of the node it
 /// comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

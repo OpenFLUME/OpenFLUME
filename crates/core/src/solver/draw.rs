@@ -14,9 +14,8 @@
 //!
 //! # When the requested phase is absent
 //!
-//! SINDA/FLUINT's phase suction (User's Manual §4.7.8.1, path `STAT`) applies
-//! only while the upstream lump is two-phase; otherwise the path extracts
-//! whatever the lump holds.  The same rule here, in three parts.
+//! The draw applies only while the node is two-phase; otherwise the end
+//! carries whatever phase the node holds.  The rule has three parts.
 //!
 //! * **Near saturation line.**  Within a step the drawn enthalpy is
 //!   min(h, h_f(P)) for a liquid draw and max(h, h_g(P)) for a vapor draw.
