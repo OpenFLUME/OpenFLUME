@@ -2647,7 +2647,12 @@ impl NewtonKernel {
             let h_val = x[k];
             let h_node = self.dof.energy_node_of(k).expect("energy column");
             let p_node = x[self.dof.pressure_col(h_node).expect("internal")];
-            let ph_check = safe_state_ph(&*ctx.node_fluid[h_node], p_node, h_val)?;
+            // A base state whose properties cannot be evaluated (a node
+            // driven to a pressure outside the fluid's range) skips the
+            // column like a perturbation that fails below.
+            let Ok(ph_check) = safe_state_ph(&*ctx.node_fluid[h_node], p_node, h_val) else {
+                return Ok(());
+            };
             let two_phase = matches!(ph_check.quality, Some(q) if q > 0.0 && q < 1.0);
             if two_phase {
                 h = js_max(h_val.abs() * 1e-5, 100.0);
@@ -2659,7 +2664,9 @@ impl NewtonKernel {
                         "two-phase node without a real fluid",
                     ));
                 }
-                let sat = fluid.saturation(p_node)?;
+                let Ok(sat) = fluid.saturation(p_node) else {
+                    return Ok(());
+                };
                 let (hf, hg) = (sat.hf, sat.hg);
                 let dist_liquid = h_val - hf;
                 let dist_vapor = hg - h_val;
