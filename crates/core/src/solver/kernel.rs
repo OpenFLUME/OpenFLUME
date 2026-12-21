@@ -1175,10 +1175,13 @@ impl NewtonKernel {
             b.from_idx
         };
         let up_p = self.pressure_at(io, up_node, x);
-        // A restriction's flow law is written for the state that enters its
-        // vena contracta: the upstream node's density, whatever lies
-        // downstream of the jet (ρ₁ of IEC 60534-2-1:2011, eq. 1, and of
-        // ISO 5167-1:2003, eq. 1).
+        // A restriction's flow law is Bernoulli from the state that enters
+        // its vena contracta, so it takes the upstream node's density,
+        // whatever lies downstream of the jet.  Simoneau (NASA TM X-71760,
+        // 1975) defines the sharp-edged orifice discharge coefficient as
+        // G/√(2ρ₀(P₀ − P_b)) with the upstream ρ₀; the choked-flow report's
+        // orifice closure at that density reproduces his subcooled LN₂ data
+        // within −6.1 % to +1.3 % at C_d = 0.61.
         let restriction = matches!(b.closure, MomentumClosure::Orifice | MomentumClosure::Valve);
         let mut rho: S;
         let rho_upstream: f64;

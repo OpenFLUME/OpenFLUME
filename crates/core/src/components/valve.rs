@@ -71,8 +71,8 @@ impl Valve {
         self.position
     }
 
-    /// Effective C_d A \[m²\] at time `t`: `C_d A · max(pos, λ)` with a leakage fraction λ, else
-    /// `C_d A · pos`.
+    /// Effective C_d A \[m²\] at time `t`: `C_d A · max(pos, λ)` with a
+    /// leakage fraction λ, else `C_d A · pos`.
     #[must_use]
     pub fn effective_cd_a(&self, t: Option<f64>) -> f64 {
         effective_area(self.cd * self.area, self.get_position(t), self.leakage)

@@ -6,8 +6,9 @@
 //! * Dyer, Zilliac, Sadhwani, Karabeyoglu & Cantwell, "Modeling Feed System
 //!   Flow Physics for Self-Pressurizing Propellants", AIAA 2007-5702, eq. 29
 //!   (the HEM mass flux G(p) = ρ(p, s₀)·√(2 (h₀ − h(p, s₀)))).
-//! * IEC 60534-2-1:2011, eq. 1, and ISO 5167-1:2003, eq. 1: the restriction
-//!   law at the upstream density ρ₁.
+//! * Simoneau, "Maximum Two-Phase Flow Rates of Subcooled Nitrogen Through a
+//!   Sharp-Edged Orifice", NASA TM X-71760, 1975: the discharge coefficient
+//!   G/√(2ρ₀(P₀ − P_b)) at the upstream density ρ₀.
 
 mod support;
 
@@ -262,7 +263,7 @@ fn liquid_into_vapor(component: Value) -> Value {
 #[test]
 fn a_liquid_fed_valve_discharging_into_vapor_uses_the_upstream_density() {
     // ṁ = C_d A·pos·√(2 ρ₁ ΔP) with ρ₁ = 997.41 kg/m³ of the 300 K liquid
-    // (ISO 5167-1, IEC 60534-2-1): 0.37554 kg/s, to 1e-8 relative.  The
+    // (Simoneau, TM X-71760): 0.37554 kg/s, to 1e-8 relative.  The
     // water stays liquid through the seat (T < T_sat(1 bar) = 373 K).
     // OpenFLUME 0.5.2 took the harmonic mean of the endpoint densities on
     // this path, 1.095 kg/m³ with the 0.548 kg/m³ steam, and passed

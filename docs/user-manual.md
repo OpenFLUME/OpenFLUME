@@ -1828,9 +1828,11 @@ longer depends on back pressure: the orifice is choked. At small $\Delta P$,
 $G \to \sqrt{2\rho_\text{up}\Delta P}$, the Bernoulli law. HEM is the
 equilibrium limit: the mixture flashes as fast as the pressure falls. It is
 valid for a two-phase inlet in a restriction long enough for the phases to
-stay near equilibrium. For a short restriction at low inlet quality the
-measured flow exceeds HEM, because the liquid stays metastable below its
-vapor pressure [66], so $G^\ast$ is a lower bound there.
+stay near equilibrium. Henry and Fauske [66] model the departure from
+equilibrium in nozzles, orifices and short tubes as a throat quality that
+lags the equilibrium quality, at low inlet quality, and their model reduces
+to HEM when the lag vanishes. A lagging quality keeps the mixture denser, so
+$G^\ast$ is a lower bound for a short restriction at low inlet quality.
 OpenFLUME's $G^\ast$ reproduces an independent HEM calculation to 10⁻⁶ on
 the NASA nozzle data of section 8.4. The law needs a `realFluid`; the
 quality is the node's state at the start of the Newton solve. The reported
@@ -5656,6 +5658,7 @@ the active one first. Runs are filed under the variant that produced them.
 66. Henry, R. E., and Fauske, H. K., "The Two-Phase Critical Flow of
     One-Component Mixtures in Nozzles, Orifices, and Short Tubes," _Journal
     of Heat Transfer_ 93(2), 1971, pp. 179–187.
+    [https://doi.org/10.1115/1.3449782](https://doi.org/10.1115/1.3449782)
 
 ## Companion documentation
 

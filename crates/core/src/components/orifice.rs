@@ -124,15 +124,17 @@ pub fn orifice_kappa(fluid: &dyn FluidModel, p: f64, t: f64, rho: f64) -> Option
 /// ([`hem_mass_flux`](super::isentrope::hem_mass_flux); Dyer et al.,
 /// AIAA 2007-5702, eq. 29). G → √(2ρ ΔP) as ΔP → 0, so the law continues
 /// the Bernoulli row at small drops. HEM is the equilibrium limit: it lets
-/// the mixture flash as fast as the pressure falls. With vapor already
-/// present at the inlet, the delayed nucleation that dominates the
-/// non-equilibrium flow of subcooled and saturated liquid (Henry & Fauske,
-/// J. Heat Transfer 93(2):179–187, 1971) has no role. For a short
-/// restriction at low inlet quality the measured flow still exceeds HEM, so
-/// G* is a lower bound there. A liquid upstream node keeps the single-phase
-/// row at the real back pressure: a liquid jet through a sharp-edged orifice
-/// flashes downstream of the orifice and does not choke inside it (Simoneau,
-/// NASA TM X-71760, 1975; the choked-flow validation report).
+/// the mixture flash as fast as the pressure falls. Henry & Fauske
+/// (J. Heat Transfer 93(2):179–187, 1971, doi:10.1115/1.3449782) model the
+/// departure from it in nozzles, orifices and short tubes as a throat quality
+/// that lags the equilibrium quality, a model formulated for low inlet
+/// quality that reduces to HEM when the lag vanishes. A lagging quality
+/// keeps the mixture denser and the flux above G*, so G* is a lower bound
+/// for a short restriction at low inlet quality. A liquid upstream node
+/// keeps the single-phase row at the real back pressure: a liquid jet
+/// through a sharp-edged orifice flashes downstream of the orifice and does
+/// not choke inside it (Simoneau, NASA TM X-71760, 1975; the choked-flow
+/// validation report).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Orifice {
     pub area: f64,
