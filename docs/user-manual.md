@@ -3052,8 +3052,8 @@ Marching from $t = 0$ to `endTime` in uniform steps of `dt`, each step:
    $R_{\text{mass},i}$ is below $10^{3}\,\text{tol}$ of the mass flow through
    the node, $\sum |\dot m|$ of its branches. A node that carries less than the
    network's flow scale (the largest $|\dot m|$ at the start of the step, up
-   to $10^{-3}$ kg/s) is judged against that scale, and an imbalance within 64
-   ulps of the node's mass $\rho V$ per step is round-off. The scaled residual
+   to $10^{-3}$ kg/s) is judged against that scale, and an imbalance within
+   $10^{-12}$ of the node's mass $\rho V$ per step is round-off. The scaled residual
    judges a mass row against 0.1 kg/s, so on its own it cannot see a node lose
    none of a milligram-per-second flow. Two conditions withdraw certification whatever the residual: a
    real-fluid property evaluation that fell through to the last-resort

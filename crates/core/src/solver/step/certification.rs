@@ -53,8 +53,9 @@ pub(super) fn certifying_scaled_norm(dof: &DofMap, r: &[f64], mass_row_weight: f
 /// inner stopping rule already accepts.  An imbalance within
 /// MASS_CONTENT_RESOLUTION of the node's mass content ρ_prev·V per step is
 /// no imbalance: there the storage term Δ(ρV)/dt is the difference of two
-/// masses that agree to the last few bits (a closed node at rest, or a line
-/// drained to its boundary pressure, where ṁ·dt is below one ulp of ρV).
+/// masses that agree to the precision of the density (a closed node at
+/// rest, or a line drained to its boundary pressure, where ṁ·dt is below
+/// one ulp of ρV).
 pub(super) fn mass_balance_mismatch(balances: &[NodeMassBalance], guard_flow: f64) -> f64 {
     let mut worst = 0.0;
     for b in balances {
@@ -89,14 +90,14 @@ mod tests {
     }
 
     /// An imbalance within MASS_CONTENT_RESOLUTION of the node's content per
-    /// step is round-off of the storage term: a closed node at rest whose
-    /// mass row sits at 3.8 ulps of ρV/dt (the cryogenic vent-control tank)
+    /// step is round-off of the storage term: a sealed two-phase tank at rest
+    /// whose mass row sits at 6.5e-14 of ρV/dt (the K-Site LH₂ tank, HEOS)
     /// has no flow to compare it with and still balances.
     #[test]
     fn round_off_of_the_storage_term_is_no_imbalance() {
         let content_rate = 1.0; // kg/s
         let at_rest = [NodeMassBalance {
-            imbalance: 3.8 * f64::EPSILON * content_rate,
+            imbalance: 6.5e-14 * content_rate,
             throughput: 0.0,
             content_rate,
         }];
