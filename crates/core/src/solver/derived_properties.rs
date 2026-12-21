@@ -12,7 +12,7 @@
 
 use std::f64::consts::PI;
 
-use super::draw::{saturated_draw, step_draw};
+use super::draw::{ActiveDraws, DrawnState, saturated_draw};
 use super::kernel::two_phase_restriction_inlet;
 use super::pressure_drop::component_pressure_drop;
 use super::types::{
@@ -171,13 +171,14 @@ pub fn branch_derived_properties(
     // The draw of the step that produced `state`; the transient seed
     // reports the draw of the first step, and a steady state draws nothing.
     let draw_basis = match prev {
-        Some((p, _)) => Some(p),
-        None => t.map(|_| state),
+        Some((p, dt)) => Some((p, dt)),
+        None => t.map(|_| (state, 0.0)),
     };
     let mut drawn = None;
-    if let Some(basis) = draw_basis
+    if let Some((basis, dt)) = draw_basis
         && (b.draw.from.is_some() || b.draw.to.is_some())
     {
+        let draws = ActiveDraws::for_step(ctx, Some(basis), Some(dt));
         let mut stream = DrawnStream {
             enthalpy: f64::NAN,
             quality: f64::NAN,
@@ -191,19 +192,40 @@ pub fn branch_derived_properties(
             stream.enthalpy = state.h_or_nan(up);
             stream.quality = state.quality(up).unwrap_or(f64::NAN);
         }
-        if let Some(phase) = step_draw(ctx, basis, j, mdot >= 0.0)
-            && let Ok(Some(d)) = saturated_draw::<f64>(
+        if let Some(phase) = draws.leaving(j, mdot >= 0.0)
+            && let Ok(Some(mut d)) = saturated_draw::<f64>(
                 &*ctx.node_fluid[up],
                 phase,
                 state.node_p[up],
                 state.h_or_nan(up),
             )
         {
+            if let Some(f) = draws.shortfall(ctx, up, phase, |k| state.mdots[k]) {
+                d = d.limited(
+                    f,
+                    DrawnState {
+                        h: state.h_or_nan(up),
+                        rho: state.node_rho[up],
+                        t: state.node_t[up],
+                        mu: state.node_mu[up],
+                        fraction: 0.0,
+                        phase_quality: d.phase_quality,
+                    },
+                );
+            }
             rho = d.rho;
             mu = d.mu;
             up_t = d.t;
             stream.enthalpy = d.h;
-            stream.quality = d.quality;
+            stream.quality = if d.fraction == 1.0 {
+                d.phase_quality
+            } else {
+                ctx.node_fluid[up]
+                    .state_ph(state.node_p[up], d.h)
+                    .ok()
+                    .and_then(|s| s.quality)
+                    .unwrap_or(f64::NAN)
+            };
         }
         drawn = Some(stream);
     }
@@ -236,8 +258,7 @@ pub fn branch_derived_properties(
     let two_phase_up = matches!(state.quality(up), Some(q) if q > 0.0 && q < 1.0);
     let orifice_uses_y = b.closure == MomentumClosure::Orifice
         && !two_phase_up
-        && orifice_kappa(&*ctx.node_fluid[up], state.node_p[up], up_t, rho)
-        .is_some();
+        && orifice_kappa(&*ctx.node_fluid[up], state.node_p[up], up_t, rho).is_some();
 
     // A restriction fed by a two-phase mixture uses the homogeneous-equilibrium
     // flow law, so its dP is the endpoint drop too.

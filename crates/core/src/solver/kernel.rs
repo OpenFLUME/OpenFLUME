@@ -620,7 +620,7 @@ impl NewtonKernel {
             x_dual: Vec::new(),
             flow_memo: RefCell::new(LawMemo::new(ctx.n_branch)),
             work_memo: RefCell::new(LawMemo::new(ctx.n_branch)),
-            draws: ActiveDraws::for_step(ctx, if dt.is_some() { io.prev_state } else { None }),
+            draws: ActiveDraws::for_step(ctx, io.prev_state, dt),
         })
     }
 
@@ -667,18 +667,21 @@ impl NewtonKernel {
         }
     }
 
-    /// The saturated stream branch `j` draws from `node` when the flow
-    /// leaves `node` through a drawing end, from → to (`forward`) or
-    /// to → from; `None` when the end carries the node state.
-    fn drawn_state<S: Scalar>(
+    /// The stream branch `j` draws from `node` when the flow leaves `node`
+    /// through a drawing end, from → to (`forward`) or to → from: the
+    /// saturated phase, or the share of it the node's step-start inventory
+    /// covers (`solver::draw`); `None` when the end carries the node state.
+    fn drawn_state<S: DropScalar, M: Mode<S>>(
         &self,
         io: &KernelIo<'_>,
+        mode: &mut M,
         j: usize,
         node: usize,
         forward: bool,
         x: &[S],
     ) -> SolverResult<Option<DrawnState<S>>> {
-        let b = &io.ctx.branches[j];
+        let ctx = io.ctx;
+        let b = &ctx.branches[j];
         if (if forward { b.from_idx } else { b.to_idx }) != node {
             return Ok(None);
         }
@@ -687,19 +690,37 @@ impl NewtonKernel {
         };
         let p = self.pressure_at(io, node, x);
         let h = self.node_h_from_x(io, node, x)?;
-        Ok(saturated_draw(&*io.ctx.node_fluid[node], phase, p, h)?)
+        let Some(sat) = saturated_draw(&*ctx.node_fluid[node], phase, p, h)? else {
+            return Ok(None);
+        };
+        let Some(f) = self.draws.shortfall(ctx, node, phase, |k| x[ctx.n_int + k]) else {
+            return Ok(Some(sat));
+        };
+        let own = mode.ph(io, node, p, h)?;
+        Ok(Some(sat.limited(
+            f,
+            DrawnState {
+                h,
+                rho: own.rho,
+                t: own.t,
+                mu: own.mu,
+                fraction: 0.0,
+                phase_quality: sat.phase_quality,
+            },
+        )))
     }
 
     /// [`drawn_state`](Self::drawn_state) in the direction of branch `j`'s
     /// flow at the iterate (from → to at ṁ = 0).
-    fn drawn_outflow<S: Scalar>(
+    fn drawn_outflow<S: DropScalar, M: Mode<S>>(
         &self,
         io: &KernelIo<'_>,
+        mode: &mut M,
         j: usize,
         node: usize,
         x: &[S],
     ) -> SolverResult<Option<DrawnState<S>>> {
-        self.drawn_state(io, j, node, x[io.ctx.n_int + j].value() >= 0.0, x)
+        self.drawn_state(io, mode, j, node, x[io.ctx.n_int + j].value() >= 0.0, x)
     }
 
     /// The node's h at the iterate: its own column, else the frozen state
@@ -1115,7 +1136,7 @@ impl NewtonKernel {
                     b.to_idx
                 };
                 let p_don = self.pressure_at(io, donor, x);
-                sc.rho_don[j] = match self.drawn_outflow(io, j, donor, x)? {
+                sc.rho_don[j] = match self.drawn_outflow(io, mode, j, donor, x)? {
                     Some(d) => d.rho,
                     None => self.rho_at_node(
                         io,
@@ -1284,7 +1305,7 @@ impl NewtonKernel {
         let mu: S;
         let up_t: f64;
         if self.use_ph[up_node] {
-            if let Some(d) = self.drawn_state(io, j, up_node, mdot.value() >= 0.0, x)? {
+            if let Some(d) = self.drawn_state(io, mode, j, up_node, mdot.value() >= 0.0, x)? {
                 rho = d.rho;
                 mu = d.mu;
                 up_t = d.t.value();
@@ -1508,7 +1529,7 @@ impl NewtonKernel {
         let fluid = &ctx.node_fluid[hi];
         // A drawing end feeds the restriction its saturated phase; the
         // isentrope then starts on the saturation line.
-        let (h, rho_hi) = match self.drawn_state(io, j, hi, from_is_high, x)? {
+        let (h, rho_hi) = match self.drawn_state(io, mode, j, hi, from_is_high, x)? {
             Some(d) => (d.h, d.rho),
             None => {
                 let h = self.node_h_from_x(io, hi, x)?;
@@ -1584,7 +1605,7 @@ impl NewtonKernel {
         let mut hi_rho = rho_upstream;
         let mut hi_t = up_t;
         if hi_node != up_node {
-            if let Some(d) = self.drawn_state(io, j, hi_node, from_is_high, x)? {
+            if let Some(d) = self.drawn_state(io, mode, j, hi_node, from_is_high, x)? {
                 hi_rho = d.rho.value();
                 hi_t = d.t.value();
             } else if self.use_ph[hi_node] {
@@ -1739,7 +1760,7 @@ impl NewtonKernel {
             // exactly (`Nozzle::real_mass_flow_with_partials`, the scalar
             // path's value); the injector's closures are value-only.
             if b.closure == MomentumClosure::Nozzle && self.use_ph[hi] {
-                let h = match self.drawn_state(io, j, hi, from_is_high, x)? {
+                let h = match self.drawn_state(io, mode, j, hi, from_is_high, x)? {
                     Some(d) => d.h,
                     None => self.node_h_from_x(io, hi, x)?,
                 };
@@ -1762,7 +1783,7 @@ impl NewtonKernel {
             return Ok(());
         }
         let p1 = p_hi.value();
-        let drawn = self.drawn_state(io, j, hi, from_is_high, x)?;
+        let drawn = self.drawn_state(io, mode, j, hi, from_is_high, x)?;
         let (h1, rho1, t1) = if let Some(d) = drawn {
             (d.h.value(), d.rho.value(), d.t.value())
         } else if self.use_ph[hi] {
@@ -2187,11 +2208,11 @@ impl NewtonKernel {
                 // Central scheme, or no upstream areal branch — the
                 // central endpoint form is exact for the within-branch
                 // acceleration.
-                let rho_from = match self.drawn_outflow(io, j, b.from_idx, x)? {
+                let rho_from = match self.drawn_outflow(io, mode, j, b.from_idx, x)? {
                     Some(d) => d.rho,
                     None => self.rho_at_node(io, mode, b.from_idx, p_from, accel_area, mdot, x)?,
                 };
-                let rho_to = match self.drawn_outflow(io, j, b.to_idx, x)? {
+                let rho_to = match self.drawn_outflow(io, mode, j, b.to_idx, x)? {
                     Some(d) => d.rho,
                     None => self.rho_at_node(io, mode, b.to_idx, p_to, a_out, mdot, x)?,
                 };
@@ -2358,7 +2379,7 @@ impl NewtonKernel {
             // A drawing end carries its saturated phase out of the node it
             // leaves and into the node it enters: the same h on both sides.
             if b.to_idx == node && mdot.value() > 0.0 {
-                if let Some(d) = self.drawn_state(io, j, b.from_idx, true, x)? {
+                if let Some(d) = self.drawn_state(io, mode, j, b.from_idx, true, x)? {
                     let ke = self.half_v2(io, j, BranchEnd::From, mdot, d.rho);
                     h_sum += mdot * (d.h + ke);
                 } else {
@@ -2368,7 +2389,7 @@ impl NewtonKernel {
                     h_sum += mdot * (h_up + ke);
                 }
             } else if b.from_idx == node && mdot.value() < 0.0 {
-                if let Some(d) = self.drawn_state(io, j, b.to_idx, false, x)? {
+                if let Some(d) = self.drawn_state(io, mode, j, b.to_idx, false, x)? {
                     let ke = self.half_v2(io, j, BranchEnd::To, mdot, d.rho);
                     h_sum += -mdot * (d.h + ke);
                 } else {
@@ -2377,7 +2398,7 @@ impl NewtonKernel {
                     h_sum += -mdot * (h_up + ke);
                 }
             } else if b.from_idx == node && mdot.value() > 0.0 {
-                if let Some(d) = self.drawn_state(io, j, node, true, x)? {
+                if let Some(d) = self.drawn_state(io, mode, j, node, true, x)? {
                     let ke = self.half_v2(io, j, BranchEnd::From, mdot, d.rho);
                     h_sum -= mdot * (d.h + ke);
                 } else {
@@ -2386,7 +2407,7 @@ impl NewtonKernel {
                 }
                 has_energy_coupling = true;
             } else if b.to_idx == node && mdot.value() < 0.0 {
-                if let Some(d) = self.drawn_state(io, j, node, false, x)? {
+                if let Some(d) = self.drawn_state(io, mode, j, node, false, x)? {
                     let ke = self.half_v2(io, j, BranchEnd::To, mdot, d.rho);
                     h_sum -= -mdot * (d.h + ke);
                 } else {

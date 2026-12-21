@@ -299,9 +299,7 @@ pub enum ValidationIssue {
         .kind.as_str()
     )]
     DrawComponentUnsupported { id: BranchId, kind: ComponentKind },
-    #[error(
-        "Branch {id} is the other stream of heat exchanger {by} and cannot draw a phase"
-    )]
+    #[error("Branch {id} is the other stream of heat exchanger {by} and cannot draw a phase")]
     DrawOnExchangerStream { id: BranchId, by: BranchId },
     #[error("{} {id} {problem}", .kind.issue_label())]
     Component {
