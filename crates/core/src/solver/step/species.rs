@@ -109,14 +109,15 @@ pub(super) fn update_species_transport(
 /// species.  Its matrix is a strictly row-diagonally dominant M-matrix
 /// (m^n > 0), so Y ≥ 0, and its row sums equal those of the right-hand side
 /// when every Y^n and Y_b sums to 1, so ΣY = 1 holds without
-/// renormalization.  The old-time value Y^n carries the old-time mass m^n:
-/// with m^{n+1} on it the update gains m^{n+1} − m^n of the step-start
-/// composition each step, a species error of first order in Δt that a
-/// renormalization to ΣY = 1 hides.  Each species is then conserved to rounding over
-/// the whole network: what leaves one node at Y^{n+1} enters its neighbor
-/// at the same Y^{n+1}.  m^{n+1} is the mass the step's flows imply; it
-/// equals the published ρV to within the node mass balance the step
-/// certifies.
+/// renormalization.  Each species is conserved to rounding over the whole
+/// network: what leaves one node at Y^{n+1} enters its neighbor at the same
+/// Y^{n+1}.  m^{n+1} is the mass the step's flows imply; it equals the
+/// published ρV to within the node mass balance the step certifies, so a
+/// species balances to Y_k times that imbalance.
+///
+/// The old-time value Y^n carries the old-time mass m^n.  With m^{n+1} on
+/// it the update gains (m^{n+1} − m^n)·Y^n each step, a species error of
+/// first order in Δt that a renormalization to ΣY = 1 hides.
 fn update_species_transient(
     ctx: &SolverContext,
     state: &mut StepState,
