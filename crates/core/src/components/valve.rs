@@ -16,6 +16,11 @@ use crate::schema::Pair;
 /// Springer 2004, §1.2), so the closed row continues the open family without
 /// a singular Jacobian at pos = 0.
 ///
+/// ρ is the density of the pressure-upstream node, the state that enters the
+/// seat. A two-phase upstream node takes the homogeneous-equilibrium law of
+/// the [`Orifice`](super::Orifice) at the effective area, choked at the
+/// critical flux.
+///
 /// With `leakage` λ set the valve never shuts: closed, its effective area is
 /// λ·C_d A and it passes the fraction λ of its open flow at the same ΔP, the
 /// way seat leakage is rated (ANSI/FCI 70-2-2013, *Control Valve Seat
@@ -64,6 +69,13 @@ impl Valve {
             return interpolate_schedule(schedule, t);
         }
         self.position
+    }
+
+    /// Effective C_d A \[m²\] at time `t`: `C_d A · max(pos, λ)` with a
+    /// leakage fraction λ, else `C_d A · pos`.
+    #[must_use]
+    pub fn effective_cd_a(&self, t: Option<f64>) -> f64 {
+        effective_area(self.cd * self.area, self.get_position(t), self.leakage)
     }
 
     /// The orifice drop at the effective area. Unbounded when the valve is

@@ -302,10 +302,37 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   series, 6000 times less than its distance at tol 1e-8 from the solution
   at 1e-12 (`examples_golden.rs`, asserted at 5e-9 with the flow series on a
   peak floor). Of the shipped examples, only the CubeSat cold-gas thruster
-  moves (2.5e-8, both backends). No shipped example, golden or test
-  certified a step through the best-iterate fallback of a non-converged
-  exit before or after the change, and no shipped example has a step that
-  fails the mass bar.
+  moves (2.5e-8, both backends). No shipped example certifies a step
+  through the best-iterate fallback of a non-converged exit, before or
+  after the change. Six tests do, in both solvers (blowdown thrust decay,
+  the chilldown2p-n3 golden, the outer-orbit limit-cycle guard, the gated
+  3-segment LH₂ line, the GFSSP Fig. 14 pressure sweep, and a few report
+  solves): their best iterates meet the scaled, wall-tie and mass bars,
+  and none of them is withdrawn by the mass bar. Every test that asserts
+  which steps converge holds unchanged; the steps outside the mass bar in
+  the test suite are the dome-edge chilldown steps and the choked N₂O
+  venturi compromise state, which report non-converged in both solvers.
+- **Restrictions fed by two-phase mixtures, and the restriction density**
+  (issue #63). 0.4.1 to 0.5.2 gave an `orifice` or `valve` with a two-phase
+  upstream node the Bernoulli law on the mixture density with no critical
+  flow, and on the coupled [P, ṁ, h] path (steady with `kineticEnergy`,
+  analytic-fluid transients) the harmonic mean of the endpoint densities.
+  0.5.3 uses the homogeneous-equilibrium law on the real-fluid isentrope,
+  choked at G* (`components::isentrope::hem_mass_flux`, exact partials), for
+  a two-phase upstream node, and the upstream density for both restrictions
+  in every mode. G* equals an independent scan of the isentrope to 1e-6 at
+  5 bar N₂ (`crates/core/tests/two_phase_restrictions.rs`) and the
+  choked-flow report's HEM reference to 9.4e-8 over the 326 usable NASA
+  TP-1484 nozzle points (`crates/validation/tests/choked_flow.rs`). No
+  golden and no shipped example moves on either backend; the choked-flow
+  report changes text only. The K-Site tank comparison with the TypeScript
+  result keeps its 0.4.1 leak, which now leaves the two-phase tank by the
+  HEM law, about 1 % below the Bernoulli leak: the model rate moves by
+  +1.04e-4, +3.9e-5 and +2.3e-5 relative toward the analytic rate and is
+  compared to 1.2e-4 (`tank_self_pressurization.rs`). The hand-calculation
+  test of a two-phase-fed orifice (`two_phase_momentum.rs`) checks the HEM
+  law, 26 % below the 0.4.1 Bernoulli flow at 3 → 2 bar, x = 0.4. A liquid valve discharging into steam that
+  0.5.2 throttled to 0.012441 kg/s passes the Bernoulli 0.37554 kg/s.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

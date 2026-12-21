@@ -26,7 +26,7 @@
 
 use std::any::Any;
 
-use super::isentrope::{Isentrope, golden_max};
+use super::isentrope::{Isentrope, golden_max, hem_mass_flux, search_floor};
 use super::{BranchComponent, ComponentResult, DropContext};
 use crate::fluids::{FluidModel, FluidModelExt, FluidResult};
 use crate::schema::InjectorModel;
@@ -75,13 +75,9 @@ impl Injector {
         if !(inlet.p > p2) {
             return Ok(0.0);
         }
-        let p_low = Self::lowest_pressure(fluid, p2);
         match self.model {
             InjectorModel::Spi => Ok(Self::spi_flux(inlet, p2)),
-            InjectorModel::Hem => {
-                let ise = Isentrope::new(fluid, inlet.p, inlet.h)?;
-                Ok(ise.critical(p_low)?.1)
-            }
+            InjectorModel::Hem => hem_mass_flux(fluid, inlet.p, inlet.h, p2),
             InjectorModel::Dyer => {
                 let Some(pv) = Self::vapor_pressure(inlet, fluid) else {
                     return Ok(Self::spi_flux(inlet, p2));
@@ -91,6 +87,7 @@ impl Injector {
                 }
                 let ise = Isentrope::new(fluid, inlet.p, inlet.h)?;
                 let top = if pv < inlet.p { pv } else { inlet.p };
+                let p_low = search_floor(fluid, p2);
                 let (_, g) = golden_max(|p| dyer_flux(inlet, &ise, pv, p), p_low, top)?;
                 Ok(g)
             }
@@ -113,16 +110,6 @@ impl Injector {
             return None;
         }
         fluid.saturation_pressure(inlet.t).ok()
-    }
-
-    /// The lower end of the critical-flow search: the downstream pressure,
-    /// raised to the fluid's lowest valid pressure (the triple point for an
-    /// EOS fluid).
-    fn lowest_pressure(fluid: &dyn FluidModel, p2: f64) -> f64 {
-        match fluid.limits() {
-            Some(l) if p2 < l.pmin => l.pmin,
-            _ => p2,
-        }
     }
 }
 

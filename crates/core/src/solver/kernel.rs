@@ -64,11 +64,13 @@ use super::types::{
     area_or_nan,
 };
 use crate::components::heat_exchanger::StreamInlet;
+use crate::components::isentrope::{hem_mass_flux, hem_mass_flux_with_partials};
 use crate::components::turbomachinery::{
     MachineInlet, TurbineFlow, real_isentropic_dh, real_isentropic_dh_with_partials,
 };
 use crate::components::{
-    BranchEnd, DropContext, IdealChamber, InjectorInlet, kinetic_end_area, orifice_kappa,
+    BranchEnd, DropContext, IdealChamber, InjectorInlet, flow_law_residual_pa, kinetic_end_area,
+    orifice_kappa,
 };
 use crate::dual::Dual;
 use crate::fluids::{
@@ -109,6 +111,23 @@ pub fn use_coupled_h_mode(ctx: &SolverContext, dt: Option<f64>) -> bool {
         return true;
     }
     !ctx.is_real_fluid
+}
+
+/// Whether `node` feeds a restriction (orifice, valve) as a two-phase
+/// mixture, so the branch takes the homogeneous-equilibrium flow law: a
+/// single-fluid statePH node whose published quality lies strictly inside
+/// the dome.  The quality is the node state's, fixed during an inner Newton
+/// solve, so the closure does not switch between iterates.
+pub(crate) fn two_phase_restriction_inlet(
+    ctx: &SolverContext,
+    state: &StepState,
+    node: usize,
+) -> bool {
+    let caps = ctx.node_fluid[node].capabilities();
+    !ctx.has_species
+        && caps.two_phase
+        && caps.enthalpy_state
+        && matches!(state.quality(node), Some(q) if q > 0.0 && q < 1.0)
 }
 
 /// statePH-path properties of one node in the evaluation scalar.
@@ -1210,6 +1229,14 @@ impl NewtonKernel {
             b.from_idx
         };
         let up_p = self.pressure_at(io, up_node, x);
+        // A restriction's flow law is Bernoulli from the state that enters
+        // its vena contracta, so it takes the upstream node's density,
+        // whatever lies downstream of the jet.  Simoneau (NASA TM X-71760,
+        // 1975) defines the sharp-edged orifice discharge coefficient as
+        // G/√(2ρ₀(P₀ − P_b)) with the upstream ρ₀; the choked-flow report's
+        // orifice closure at that density reproduces his subcooled LN₂ data
+        // within −6.1 % to +1.3 % at C_d = 0.61.
+        let restriction = matches!(b.closure, MomentumClosure::Orifice | MomentumClosure::Valve);
         let mut rho: S;
         let rho_upstream: f64;
         let mu: S;
@@ -1221,10 +1248,11 @@ impl NewtonKernel {
             rho_upstream = rho.value();
             mu = ph_up.mu;
             up_t = ph_up.t.value();
-            if self.use_coupled_h && ctx.kinetic_energy && !self.junction_inlet[j] {
+            if self.use_coupled_h && ctx.kinetic_energy && !self.junction_inlet[j] && !restriction {
                 // Friction ΔP ∝ ∫G²/ρ dx: the harmonic mean of the endpoint
                 // densities integrates 1/ρ to second order.  Junction inlet
-                // branches keep the pure upstream (reactant) density.
+                // branches keep the pure upstream (reactant) density, and
+                // restrictions the upstream density.
                 let down_p = self.pressure_at(io, down_node, x);
                 let down_h = self.node_h_from_x(io, down_node, x)?;
                 let rho_down = mode.ph(io, down_node, down_p, down_h)?.rho;
@@ -1243,6 +1271,7 @@ impl NewtonKernel {
             };
             if self.compressible_ke
                 && !ctx.has_species
+                && !restriction
                 && let (Some(rb), Some(gb), Some(rd), Some(gd), Some(a_up)) = (
                     bf.gas_constant(),
                     bf.gamma(),
@@ -1338,7 +1367,25 @@ impl NewtonKernel {
         let comp = b.component.as_ref();
         match b.closure {
             MomentumClosure::Orifice => {
-                if self.orifice_row(io, mode, j, up, p_from, p_to, x, r, sc)? {
+                let o = b.orifice()?;
+                if self.two_phase_restriction_row(
+                    io,
+                    mode,
+                    j,
+                    o.cd * o.area,
+                    p_from,
+                    p_to,
+                    x,
+                    r,
+                    sc,
+                )? || self.orifice_row(io, mode, j, up, p_from, p_to, x, r, sc)?
+                {
+                    return Ok(true);
+                }
+            }
+            MomentumClosure::Valve => {
+                let cd_a = b.valve()?.effective_cd_a(self.t);
+                if self.two_phase_restriction_row(io, mode, j, cd_a, p_from, p_to, x, r, sc)? {
                     return Ok(true);
                 }
             }
@@ -1375,6 +1422,69 @@ impl NewtonKernel {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// Momentum row of a restriction (orifice, valve) of effective area
+    /// `cd_a` whose pressure-upstream node is two-phase: the
+    /// homogeneous-equilibrium law ṁ = C_d A·G(P_lo), choked at G*
+    /// ([`hem_mass_flux`]), in the pressure units of
+    /// [`flow_law_residual_pa`].  Its partials come from the isentrope
+    /// ([`hem_mass_flux_with_partials`]), so the dual path is exact; a failed
+    /// partial evaluation leaves the row to the finite-difference patch.
+    /// False when the node is not two-phase.
+    #[allow(clippy::too_many_arguments)]
+    fn two_phase_restriction_row<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        cd_a: f64,
+        p_from: S,
+        p_to: S,
+        x: &[S],
+        r: &mut [S],
+        sc: &mut FaceScratch<S>,
+    ) -> SolverResult<bool> {
+        let ctx = io.ctx;
+        let b = &ctx.branches[j];
+        let row = ctx.n_int + j;
+        let from_is_high = p_from.value() >= p_to.value();
+        let (hi, p_hi, p_lo) = if from_is_high {
+            (b.from_idx, p_from, p_to)
+        } else {
+            (b.to_idx, p_to, p_from)
+        };
+        if !self.use_ph[hi] || !two_phase_restriction_inlet(ctx, io.state, hi) {
+            return Ok(false);
+        }
+        let fluid = &ctx.node_fluid[hi];
+        let h = self.node_h_from_x(io, hi, x)?;
+        let rho_hi = mode.ph(io, hi, p_hi, h)?.rho;
+        let inputs = [p_hi.value(), h.value(), p_lo.value()];
+        let memo = self.flow_memo.get_mut();
+        let m_exp = if S::HAS_DERIVATIVE {
+            match memo.value_with_partials(j, &inputs, || {
+                hem_mass_flux_with_partials(&**fluid, inputs[0], inputs[1], inputs[2])
+            }) {
+                Ok((g, d)) => lift(
+                    g * cd_a,
+                    [d[0] * cd_a, d[1] * cd_a, d[2] * cd_a],
+                    [p_hi, h, p_lo],
+                ),
+                Err(_) => {
+                    self.mark_law_fd(io, mode, j, sc);
+                    r[row] = S::constant(0.0);
+                    return Ok(true);
+                }
+            }
+        } else {
+            let g = memo.value(j, &inputs, || {
+                hem_mass_flux(&**fluid, inputs[0], inputs[1], inputs[2])
+            })?;
+            S::constant(g * cd_a)
+        };
+        r[row] = flow_law_residual_pa(cd_a, x[row], m_exp, from_is_high, rho_hi);
+        Ok(true)
     }
 
     /// Orifice momentum row when the node has an isentropic exponent κ
@@ -2597,7 +2707,12 @@ impl NewtonKernel {
             let h_val = x[k];
             let h_node = self.dof.energy_node_of(k).expect("energy column");
             let p_node = x[self.dof.pressure_col(h_node).expect("internal")];
-            let ph_check = safe_state_ph(&*ctx.node_fluid[h_node], p_node, h_val)?;
+            // A base state whose properties cannot be evaluated (a node
+            // driven to a pressure outside the fluid's range) skips the
+            // column like a perturbation that fails below.
+            let Ok(ph_check) = safe_state_ph(&*ctx.node_fluid[h_node], p_node, h_val) else {
+                return Ok(());
+            };
             let two_phase = matches!(ph_check.quality, Some(q) if q > 0.0 && q < 1.0);
             if two_phase {
                 h = js_max(h_val.abs() * 1e-5, 100.0);
@@ -2609,7 +2724,9 @@ impl NewtonKernel {
                         "two-phase node without a real fluid",
                     ));
                 }
-                let sat = fluid.saturation(p_node)?;
+                let Ok(sat) = fluid.saturation(p_node) else {
+                    return Ok(());
+                };
                 let (hf, hg) = (sat.hf, sat.hg);
                 let dist_liquid = h_val - hf;
                 let dist_vapor = hg - h_val;

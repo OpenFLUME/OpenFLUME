@@ -199,9 +199,16 @@ fn the_solve_equals_the_typescript_result() {
         let want = &case["result"];
         assert_eq!(r.converged, want["converged"].as_bool().unwrap());
         assert_eq!(r.steps, want["steps"].as_u64().unwrap() as usize);
-        for (have, key) in [(r.model, "model"), (r.analytic, "analytic")] {
+        // Exemption (issue #63): the tank is two-phase, so the leak through
+        // the closed valve follows the homogeneous-equilibrium law, which
+        // passes about 1 % less than 0.4.1's Bernoulli law on the mixture
+        // density at the same drop.  The model rate moves by +1.04e-4,
+        // +3.9e-5 and +2.3e-5 relative (0.058097 → 0.058103 Pa/s at the
+        // lowest flux), toward the analytic rate, and is compared to 1.2e-4.
+        // The analytic rate does not involve the valve and keeps 1e-6.
+        for (have, key, tol) in [(r.model, "model", 1.2e-4), (r.analytic, "analytic", 1e-6)] {
             let w = want[key].as_f64().unwrap();
-            assert!((have - w).abs() <= 1e-6 * w, "{key}: {have} vs {w}");
+            assert!((have - w).abs() <= tol * w, "{key}: {have} vs {w}");
         }
     }
 }

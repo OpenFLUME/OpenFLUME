@@ -115,7 +115,9 @@ pub use heat_exchanger::{HeatExchanger, HeatExchangerSpec};
 pub use heated_pipe::HeatedPipe;
 pub use injector::{Injector, InjectorInlet};
 pub use nozzle::{IdealChamber, Nozzle, NozzleOperatingPoint};
-pub use orifice::{Orifice, critical_pressure_ratio, expansibility_y, orifice_kappa};
+pub use orifice::{
+    Orifice, critical_pressure_ratio, expansibility_y, flow_law_residual_pa, orifice_kappa,
+};
 pub use pipe::Pipe;
 pub use pump::{LOCKED_ROTOR_BLEND, LockedRotor, Pump, PumpSpeed};
 pub use rect_channel::{
