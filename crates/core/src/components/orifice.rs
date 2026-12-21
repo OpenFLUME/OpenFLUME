@@ -127,13 +127,12 @@ pub fn orifice_kappa(fluid: &dyn FluidModel, p: f64, t: f64, rho: f64) -> Option
 /// the mixture flash as fast as the pressure falls. With vapor already
 /// present at the inlet, the delayed nucleation that dominates the
 /// non-equilibrium flow of subcooled and saturated liquid (Henry & Fauske,
-/// J. Heat Transfer 93(2):179–187, 1971) is absent, and HEM is the critical
-/// flow of the mixture. For a short restriction at low inlet quality the
-/// measured flow exceeds HEM, so G* is a lower bound there. A liquid
-/// upstream node keeps the Bernoulli row at the real back pressure: a liquid
-/// jet through a sharp-edged orifice flashes downstream of the orifice and
-/// does not choke (Simoneau, NASA TM X-71760, 1975; the choked-flow
-/// validation report).
+/// J. Heat Transfer 93(2):179–187, 1971) has no role. For a short
+/// restriction at low inlet quality the measured flow still exceeds HEM, so
+/// G* is a lower bound there. A liquid upstream node keeps the single-phase
+/// row at the real back pressure: a liquid jet through a sharp-edged orifice
+/// flashes downstream of the orifice and does not choke inside it (Simoneau,
+/// NASA TM X-71760, 1975; the choked-flow validation report).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Orifice {
     pub area: f64,
