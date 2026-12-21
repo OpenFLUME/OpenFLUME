@@ -1500,7 +1500,8 @@ falls as the flow accelerates, conserving $T_0$ along an adiabatic duct. The
 momentum equation's friction and acceleration terms are then evaluated at the
 resulting static states; friction uses the harmonic mean of the endpoint static
 densities, the correct integral weighting for a flow that accelerates along the
-segment.
+segment. An `orifice` or `valve` uses the density of its upstream node, the
+state that enters the vena contracta, in every solve mode.
 
 Together with `settings.momentumFlux`, this closes the quasi-1-D compressible
 duct equations. A chain of `pipe` branches, with a constant `frictionFactor`
@@ -1810,6 +1811,30 @@ exponent. That is accurate for gases. For a dense supercritical fluid $\kappa$
 changes strongly along the expansion, and the closure over-predicts choked flow
 (by a median 30 % against nitrogen nozzle data, section 8.4). For a liquid,
 $\kappa$ is large, $Y \approx 1$, and the closure does not represent flashing.
+A liquid jet through a sharp-edged orifice flashes downstream of the orifice,
+and the closure at the real back pressure matches subcooled liquid-nitrogen
+orifice data (section 8.4).
+
+$\rho_\text{up}$ is the density of the upstream node. When that node is
+two-phase ($0 < x < 1$) it has neither a single-phase density nor $\kappa$,
+and the orifice uses the homogeneous-equilibrium (HEM) law on the real-fluid
+isentrope through the upstream state $(P_\text{up}, h_\text{up}, s_\text{up})$:
+
+$$\dot m = C_d A\, G(P_\text{down}), \qquad G(P) = \rho(P, s_\text{up})\sqrt{2\left(h_\text{up} - h(P, s_\text{up})\right)}$$
+
+$G$ rises as $P_\text{down}$ falls until it reaches its maximum $G^\ast$ at the
+critical pressure $P^\ast$. Below $P^\ast$ the flow is $C_d A\,G^\ast$ and no
+longer depends on back pressure: the orifice is choked. At small $\Delta P$,
+$G \to \sqrt{2\rho_\text{up}\Delta P}$, the Bernoulli law. HEM is the
+equilibrium limit: the mixture flashes as fast as the pressure falls. It is
+valid for a two-phase inlet in a restriction long enough for the phases to
+stay near equilibrium. For a short restriction at low inlet quality the
+measured flow exceeds HEM, because the liquid stays metastable below its
+vapor pressure [66], so $G^\ast$ is a lower bound there.
+OpenFLUME's $G^\ast$ reproduces an independent HEM calculation to 10⁻⁶ on
+the NASA nozzle data of section 8.4. The law needs a `realFluid`; the
+quality is the node's state at the start of the Newton solve. The reported
+$\Delta P$ is $P_\text{from} - P_\text{to}$.
 
 #### 4.3.3 Cavitating venturi
 
@@ -1849,6 +1874,10 @@ Effective discharge area scales with position $p(t)$, optionally driven by a
 schedule:
 
 $$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \begin{cases} C_d A \max\left(p, \lambda\right) & \text{with } \texttt{leakage} = \lambda \\ pC_d A & \text{without} \end{cases}$$
+
+$\rho$ is the density of the upstream node. A valve whose upstream node is
+two-phase uses the homogeneous-equilibrium law of the orifice (section 4.3.2)
+at its effective area $(C_d A p)_\text{eff}$, choked at the critical flux.
 
 At $p = 0$ without `leakage` the valve is shut and passes no flow: its
 momentum row is $\dot m = 0$ in place of the pressure balance. That row is
@@ -5624,6 +5653,9 @@ the active one first. Runs are filed under the variant that produced them.
     [https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf](https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf)
 65. Deuflhard, P., _Newton Methods for Nonlinear Problems: Affine Invariance
     and Adaptive Algorithms_, Springer, 2004, section 1.2.
+66. Henry, R. E., and Fauske, H. K., "The Two-Phase Critical Flow of
+    One-Component Mixtures in Nozzles, Orifices, and Short Tubes," _Journal
+    of Heat Transfer_ 93(2), 1971, pp. 179–187.
 
 ## Companion documentation
 

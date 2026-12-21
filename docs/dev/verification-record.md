@@ -282,6 +282,21 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   with the analytic homogeneous rate to 4.1e-10 instead of 0.15 %, and the
   two-tank equalization lands on its equilibrium to 2.1e-7 % instead of
   1.1e-3 %, both because their closed boundary valves no longer leak.
+- **Restrictions fed by two-phase mixtures, and the restriction density**
+  (issue #63). 0.4.1 to 0.5.2 gave an `orifice` or `valve` with a two-phase
+  upstream node the Bernoulli law on the mixture density with no critical
+  flow, and on the coupled [P, ṁ, h] path (steady with `kineticEnergy`,
+  analytic-fluid transients) the harmonic mean of the endpoint densities.
+  0.5.3 uses the homogeneous-equilibrium law on the real-fluid isentrope,
+  choked at G* (`components::isentrope::hem_mass_flux`, exact partials), for
+  a two-phase upstream node, and the upstream density for both restrictions
+  in every mode. G* equals an independent scan of the isentrope to 1e-6 at
+  5 bar N₂ (`crates/core/tests/two_phase_restrictions.rs`) and the
+  choked-flow report's HEM reference to 9.4e-8 over the 326 usable NASA
+  TP-1484 nozzle points (`crates/validation/tests/choked_flow.rs`). No
+  golden and no shipped example moves on either backend; the choked-flow
+  report changes text only. A liquid valve discharging into steam that
+  0.5.2 throttled to 0.012441 kg/s passes the Bernoulli 0.37554 kg/s.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations
