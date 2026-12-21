@@ -127,6 +127,8 @@ pub enum ChannelField {
     VolumetricFlow,
     MassFlux,
     DynamicPressure,
+    DrawnEnthalpy,
+    DrawnQuality,
     Reynolds,
     Mach,
     CapillaryFill,
@@ -193,6 +195,8 @@ impl ChannelField {
             VolumetricFlow => "volumetricFlow",
             MassFlux => "massFlux",
             DynamicPressure => "dynamicPressure",
+            DrawnEnthalpy => "drawnEnthalpy",
+            DrawnQuality => "drawnQuality",
             Reynolds => "reynolds",
             Mach => "mach",
             CapillaryFill => "capillaryFill",
@@ -235,7 +239,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 52] = [
+const ALL_FIELDS: [ChannelField; 54] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -256,6 +260,8 @@ const ALL_FIELDS: [ChannelField; 52] = [
     F::VolumetricFlow,
     F::MassFlux,
     F::DynamicPressure,
+    F::DrawnEnthalpy,
+    F::DrawnQuality,
     F::Reynolds,
     F::Mach,
     F::CapillaryFill,
@@ -369,7 +375,7 @@ const NODE_FIELDS: [(ChannelField, FieldMeta); 14] = [
     ),
 ];
 
-const BRANCH_FIELDS: [(ChannelField, FieldMeta); 16] = [
+const BRANCH_FIELDS: [(ChannelField, FieldMeta); 18] = [
     (F::Mdot, meta("Mass flow", Q::MassFlow, Both, true)),
     (F::DP, meta("Pressure drop", Q::Pressure, Both, true)),
     (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
@@ -381,6 +387,14 @@ const BRANCH_FIELDS: [(ChannelField, FieldMeta); 16] = [
     (
         F::DynamicPressure,
         meta("Dynamic pressure", Q::Pressure, Both, false),
+    ),
+    (
+        F::DrawnEnthalpy,
+        meta("Drawn enthalpy", Q::SpecificEnergy, Transient, false),
+    ),
+    (
+        F::DrawnQuality,
+        meta("Drawn quality", Q::Dimensionless, Transient, false),
     ),
     (F::Reynolds, meta("Reynolds", Q::Dimensionless, Both, false)),
     (F::Mach, meta("Mach", Q::Dimensionless, Both, false)),
@@ -931,6 +945,8 @@ fn transient_source<'a>(
                 F::VolumetricFlow => some_slice(&b.flow.volumetric_flow),
                 F::MassFlux => some_slice(&b.flow.mass_flux),
                 F::DynamicPressure => some_slice(&b.flow.dynamic_pressure),
+                F::DrawnEnthalpy => some_slice(&b.flow.drawn_enthalpy),
+                F::DrawnQuality => some_slice(&b.flow.drawn_quality),
                 F::Mach => some_slice(&b.flow.mach),
                 F::Thrust => b
                     .flow

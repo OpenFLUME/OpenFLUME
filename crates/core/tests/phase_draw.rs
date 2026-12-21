@@ -2,7 +2,7 @@
 //!
 //! Reference: the equilibrium tank of Zimmerman, Waxman, Cantwell & Zilliac,
 //! "Review and Evaluation of Models for Self-Pressurizing Propellant Tank
-//! Dynamics", AIAA 2013-4045, §II.A: liquid and vapor at one saturation
+//! Dynamics", AIAA 2013-4045, doi:10.2514/6.2013-4045: liquid and vapor at one saturation
 //! temperature in a rigid tank, liquid leaving at h_f(P).  With the tank mass
 //! m and the volume V fixed, the quality follows from m, and
 //!

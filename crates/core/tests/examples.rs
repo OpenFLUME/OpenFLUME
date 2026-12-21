@@ -616,7 +616,11 @@ fn n2o_feed_flow_falls_with_run_tank_pressure() {
     for k in 2..m.len() {
         assert!(p[k] < p[k - 1] && m[k] < m[k - 1], "sample {k}");
     }
-    assert!(m[1] > 0.3 && *m.last().unwrap() < 0.27);
+    // The feed line draws saturated liquid (`draw.from: liquid`): 0.352 kg/s
+    // at 0.1 s falling to 0.320 kg/s at 4 s.  Without the draw the line
+    // carries the run tank's mixture (2 % quality at t = 0), and the flow is
+    // 0.343 and 0.254 kg/s.
+    assert!(m[1] > 0.34 && *m.last().unwrap() < 0.33);
 }
 
 #[test]

@@ -12,6 +12,8 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 ### Added
 
 - `valve` and `dynamicCheckValve` take an optional `leakage`: the seat leakage of the closed valve as a fraction of the open CdA, in (0, 1). A closed valve then passes at most that fraction of its open flow at the same pressure drop.
+- Branches take an optional `draw`, `{ "from": "liquid" }` or `{ "to": "vapor" }`: the end draws saturated liquid or saturated vapor at the pressure of a lumped two-phase `realFluid` node instead of its mixture, for a tank outlet below the liquid level or a vent above it. The node's energy balance is charged with the drawn enthalpy and the node downstream receives it. A node that holds none of the phase feeds its own state, and a transient step draws at most the phase its node holds at the start of the step. Steady solves ignore `draw`. Transient results report `drawnEnthalpy` and `drawnQuality` for each drawing branch. The editor sets it in the branch panel. A liquid-drained N₂O tank follows the equilibrium tank model of Zimmerman et al. (AIAA 2013-4045) with first-order convergence in the time step.
+- **N₂O self-pressurizing feed** draws liquid from the run tank into the feed line. The injector flow falls from 0.347 kg/s at 47.1 bar to 0.320 kg/s at 40.9 bar over 4 s; with the tank mixture in the line it fell from 0.328 kg/s at 47.0 bar to 0.254 kg/s at 39.8 bar.
 
 ### Fixed
 

@@ -9,7 +9,8 @@
 //! mass and energy close exactly at every iterate.  The node's own state
 //! stays the equilibrium mixture: the equilibrium tank model of Zimmerman,
 //! Waxman, Cantwell & Zilliac, "Review and Evaluation of Models for
-//! Self-Pressurizing Propellant Tank Dynamics", AIAA 2013-4045, §II.A.
+//! Self-Pressurizing Propellant Tank Dynamics", AIAA 2013-4045,
+//! doi:10.2514/6.2013-4045.
 //!
 //! # When the requested phase is absent
 //!

@@ -871,7 +871,7 @@ pub fn validate_branches(
 /// The others take the node state through their own closures (pump and
 /// machine work, branch heat, the venturi's cavitation pressure, the
 /// regulator, user code, capillary fill).
-fn draw_supported(kind: ComponentKind) -> bool {
+pub fn draw_supported(kind: ComponentKind) -> bool {
     match kind {
         ComponentKind::Pipe
         | ComponentKind::Orifice

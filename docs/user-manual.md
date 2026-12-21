@@ -427,7 +427,9 @@ against separated-flow correlations such as Lockhart–Martinelli, which are not
 implemented. There is no thermal non-equilibrium. Choked flow of a liquid near
 saturation, which stays metastable below its vapor pressure, is under-predicted.
 A lumped tank cannot stratify, so the self-pressurization of a heated tank in
-gravity is under-predicted (section 8.4).
+gravity is under-predicted (section 8.4). A branch end with a `draw` takes
+one saturated phase from a lumped tank (section 4.1.7); the tank itself stays
+one mixture at one temperature.
 
 **Reacting flow has two separate models.** Species transport with Arrhenius
 chemistry is transient-only and ideal-gas-only. CEA-coupled reacting junctions
@@ -790,6 +792,17 @@ The twenty-four component types are `pipe`, `orifice`, `cavitatingVenturi`,
 `heatExchanger`, `userComponent`, `injector`, `nozzle`, `turbine` and
 `compressor`. Appendix A lists their parameters, constraints and editor
 labels; section 4.3 gives the equations.
+
+An optional `draw` makes an end take one phase from a two-phase node:
+`"draw": { "from": "liquid" }` feeds the branch saturated liquid from its
+`from` node, and `"to": "vapor"` saturated vapor from its `to` node when the
+flow runs to → from. Use it for a tank outlet below the liquid level or a vent
+above it. The end must sit at an internal `realFluid` node. The component
+must be a `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
+`dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
+`dpTable`, `customResistance`, `rectChannel`, `injector` or `nozzle`, and
+the branch cannot be a heat exchanger's other stream. Section 4.1.7 gives the
+rules.
 
 ### 3.4 Solid node properties
 
@@ -1578,6 +1591,60 @@ reacting junction of section 3.9.2 and [`combustion.md`](combustion.md). The
 first-order integrator handles small reaction sets but needs many small
 sub-steps at tight tolerances. Large detailed mechanisms call for a higher-order
 stiff method.
+
+#### 4.1.7 Phase-selective outflow (`draw`)
+
+A lumped two-phase node is a homogeneous mixture, and a branch leaving it
+carries the node's $(P, h)$. A branch end with a `draw` carries one saturated
+phase at the node pressure instead: $h_f(P)$, $\rho_f$, $T_\text{sat}$ and
+$\mu_f$ for `liquid`, the $g$ values for `vapor`. The node's energy row
+charges the outflow at that enthalpy, and the node it enters receives the
+same stream:
+
+$$\frac{d}{dt}(m u) = \sum_\text{in} \dot m h_\text{upwind} - \sum_\text{out} \dot m h_\text{node} - \sum_\text{draw} \dot m h_d + \dot Q_\text{in}$$
+
+The node itself stays the equilibrium mixture. With a liquid draw a rigid
+tank is the equilibrium tank model of Zimmerman, Waxman, Cantwell and Zilliac
+(AIAA 2013-4045, doi:10.2514/6.2013-4045), and with a vapor draw a vented one. The momentum row,
+an orifice or valve's homogeneous-equilibrium law, and the injector and nozzle
+inlets read the drawn state. The Jacobian is analytic, with the
+saturation-curve slopes $dh_f/dP$, $d\rho_f/dP$ and $dT_\text{sat}/dP$ from the
+equation of state.
+
+The requested phase may be missing. As with the phase suction of
+SINDA/FLUINT (User's Manual §4.7.8.1, path `STAT`), a node that is not
+two-phase feeds its own state:
+
+- A subcooled node feeds its liquid to a liquid draw, and a superheated node
+  its vapor to a vapor draw: $h_d = \min(h, h_f)$ or $\max(h, h_g)$. The drawn
+  state is continuous at $x = 0$ (liquid) and $x = 1$ (vapor).
+- A step draws at most the mass of the phase its node holds at the start of
+  the step, $(1 - x)m$ of liquid or $x m$ of vapor. If the drawing ends of a
+  node would take more, $\sum \dot m\,\Delta t > m_s$, the fraction
+  $m_s/(\sum \dot m\,\Delta t)$ of each stream is the saturated phase and the
+  rest is the node mixture. The step that empties a tank of liquid therefore
+  delivers the liquid it had and no more. After that the tank stays on the
+  saturated-vapor line, and the outlet takes whatever condensate the expanding
+  vapor forms. A step that would draw the pure phase across the jump from
+  $h_f$ to $h_g$ has no solution, so this limit replaces the jump.
+- A node with none of the phase at the start of a step, or at or above the
+  critical pressure, feeds its own state.
+
+Fluid entering a node through a drawing end carries the state of the node it
+comes from. A steady node stores nothing, so whatever enters it leaves it, and
+a steady solve ignores `draw`. Transient results report the stream of each
+drawing branch as `drawnEnthalpy` and `drawnQuality`: 0 for saturated
+liquid, 1 for saturated vapor, the node's quality when the end feeds the node
+state. Both are NaN while the flow leaves through an end without a draw.
+
+The tank does not stratify and its phases share one temperature. Liquid head
+above the outlet is not modeled; use the node `position` for elevation.
+Verification is in `crates/core/tests/phase_draw.rs`: a 5 L N₂O tank drained
+of liquid at 0.3 kg/s and a heated tank vented of vapor follow an RK4
+integration of the equilibrium tank ODE with first-order convergence in
+$\Delta t$ (8.5e-5 and 7.5e-6 relative in pressure at $\Delta t$ = 0.025 s,
+2e-7 and 1e-8 after Richardson extrapolation), at $T = T_\text{sat}(P)$, with
+mass and energy closed at every step to 1e-11.
 
 ### 4.2 Equations of state
 
@@ -2373,7 +2440,9 @@ The injector requires `realFluid`. The row has no analytic derivative, because
 the isentrope and the critical-flow search are value-only flashes, so the
 Jacobian patches it by finite differences (section 4.6.1). The inlet is the
 upstream node state: a lumped two-phase tank node delivers its mixture
-enthalpy and density, not saturated liquid drawn from the bottom of the tank.
+enthalpy and density. A branch with `"draw": { "from": "liquid" }` (section
+4.1.7) feeds the injector or the line upstream of it saturated liquid from the
+bottom of the tank.
 
 **Validation.** Waxman, Zimmerman, Cantwell and Zilliac (AIAA 2013-3636, NTRS
 20190001326) tabulate CO₂ flow through a 1.5 mm square-edged orifice (their
@@ -3794,7 +3863,10 @@ flow guess** is the Newton warm start `initialMdot`; left blank it reads
 _Auto (0.1 kg/s)_ and does not constrain the solution. The exception is a
 transient pipe with **Fluid inertia** on, which uses it as ṁ at t = 0 in its
 (L/A)·dṁ/dt term. There it is an initial condition: set it to the real starting
-flow, 0 for fluid at rest behind a closed valve.
+flow, 0 for fluid at rest behind a closed valve. **Phase draw** sets `draw`
+(section 4.1.7) for the components that take it: **From end takes** and **To
+end takes** each offer **Mixture (node state)**, **Saturated liquid** and
+**Saturated vapor**.
 
 A heat exchanger's **Other stream** lists the branches that can carry its
 other stream. **Pick on canvas** waits for a click on one, and **Go to**
@@ -4744,12 +4816,18 @@ by mass) drains through a 1 m, 10.9 mm feed line and a Dyer `injector`
 (12 mm², $C_d$ 0.66) into a chamber held at 20 bar.
 
 **Model.** The run tank and the injector manifold are lumped two-phase
-internal nodes; the chamber is a boundary. Fixed step of 0.1 s to 4 s.
+internal nodes; the chamber is a boundary. The feed line draws liquid
+(`"draw": { "from": "liquid" }`, section 4.1.7), so it takes saturated
+liquid at the tank pressure while the vapor stays in the tank as ullage.
+Fixed step of 0.1 s to 4 s.
 
-**Check.** Run-tank pressure and injector flow fall together, from 0.33 kg/s
-at 47.4 bar to 0.25 kg/s at 39.8 bar, as liquid flashes in the tank. The
-lumped node delivers its mixture enthalpy, so the injector inlet is a
-well-mixed tank state rather than saturated liquid drawn from the bottom.
+**Check.** Run-tank pressure and injector flow fall together, from 0.347 kg/s
+at 47.1 bar (t = 0.5 s) to 0.320 kg/s at 40.9 bar (t = 4 s), as liquid flashes
+in the tank and its quality rises from 0.02 to 0.13. The manifold receives
+saturated liquid that has flashed to 0.3 % quality across the line. Without
+the draw the line carries the tank mixture, and the flow falls to 0.254 kg/s
+at 39.8 bar. The run tank follows the equilibrium tank model of Zimmerman et
+al. (AIAA 2013-4045). The example cites no test data.
 
 ### 7.20 Electric pump feed (speed ramp)
 
@@ -5430,7 +5508,7 @@ load. Empty optional collections are written explicitly, so a round trip is
 byte-stable.
 
 A record's `data` object carries every field not already on the record line. For
-a branch that is `{ label?, initialMdot?, ...component fields except type }`, so
+a branch that is `{ label?, initialMdot?, draw?, ...component fields except type }`, so
 the Newton mass-flow warm start survives a save and load with the geometry. The
 central momentum-flux scheme needs it for near-choked compressible ducts
 (section 4.1.2).
