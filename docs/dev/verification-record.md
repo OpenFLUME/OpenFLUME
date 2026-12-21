@@ -295,7 +295,13 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   choked-flow report's HEM reference to 9.4e-8 over the 326 usable NASA
   TP-1484 nozzle points (`crates/validation/tests/choked_flow.rs`). No
   golden and no shipped example moves on either backend; the choked-flow
-  report changes text only. A liquid valve discharging into steam that
+  report changes text only. The K-Site tank comparison with the TypeScript
+  result keeps its 0.4.1 leak, which now leaves the two-phase tank by the
+  HEM law, about 1 % below the Bernoulli leak: the model rate moves by
+  +1.04e-4, +3.9e-5 and +2.3e-5 relative toward the analytic rate and is
+  compared to 1.2e-4 (`tank_self_pressurization.rs`). The hand-calculation
+  test of a two-phase-fed orifice (`two_phase_momentum.rs`) checks the HEM
+  law, 26 % below the 0.4.1 Bernoulli flow at 3 → 2 bar, x = 0.4. A liquid valve discharging into steam that
   0.5.2 throttled to 0.012441 kg/s passes the Bernoulli 0.37554 kg/s.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
