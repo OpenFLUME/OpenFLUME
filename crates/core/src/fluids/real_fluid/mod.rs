@@ -57,8 +57,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use openflume_heos::{HeosState, InputPair, Param, Phase, TabularState};
 
 use cache::ShardedGenCache;
-use cache::key_bits;
-pub use cache::{GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY};
+pub use cache::{GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY, key_bits};
 pub use jsfmt::{to_exponential as js_to_exponential, to_fixed as js_to_fixed};
 use jsfmt::{to_exponential, to_fixed};
 use pool::{PooledState, StatePool, lock};
