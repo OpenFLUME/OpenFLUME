@@ -1814,7 +1814,7 @@ interaction terms, so the rule is exact in the ideal-gas limit and in the pure
 limit, and approximate where the components interact strongly, as dense
 helium over a liquid does. Against GERG-2008 [67] on CoolProp's mixture
 backend [13], over the same pure-fluid equations, the Dalton density deviates
-by at most 2.8 % (He–N₂), 3.0 % (He–O₂) and 1.6 % (He–H₂) up to 50 bar, and
+by at most 2.8 % (He–N₂), 3.0 % (He–O₂) and 1.6 % (He–H₂, normal hydrogen) up to 50 bar, and
 by 12 %, 14 % and 5.9 % at 200 bar, 250–350 K. In ullage over LN₂, LOX and
 LH₂ up to 10 bar the deviation is at most 2.8 %, 1.3 % and 1.6 %. Dalton's
 density is high where GERG-2008's cross second virial coefficient is
