@@ -243,6 +243,7 @@ def test_transient_solver_settings_pass_through():
     assert len(outers) == len(result.times) - 1
     assert all(1 <= n <= 50 for n in outers)
     assert result["outerCapSteps"] == 0
+    assert result.step_converged == [True] * (len(result.times) - 1)
 
     # An out-of-range number is a validation error ...
     net.settings["maxOuterIterations"] = 0

@@ -209,6 +209,18 @@ class TransientResult(_Result):
     def stats(self) -> dict[str, Any]:
         return dict(self.raw.get("stats") or {})
 
+    @property
+    def step_converged(self) -> list[bool] | None:
+        """Per-step convergence flags (``raw["stepConverged"]``).
+
+        ``step_converged[n]`` is True when the step ending at ``times[n + 1]``
+        met the convergence bar; ``converged`` is True when all of them are.
+        A step that missed the bar holds its best iterate. None for adaptive
+        stepping, which keeps only the steps it accepts.
+        """
+        flags = self.raw.get("stepConverged")
+        return [bool(f) for f in flags] if flags is not None else None
+
     def series(self, entity_id: str, quantity: str, *, kind: str | None = None) -> Any:
         """One history, e.g. ``series("tank", "pressure")`` or ``series("orifice", "mdot")``.
 
