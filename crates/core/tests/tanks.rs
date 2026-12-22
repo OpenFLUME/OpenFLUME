@@ -11,7 +11,7 @@
 
 mod support;
 
-use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
 use openflume_core::schema::{TankTransientResult, TransientResult};
 use openflume_core::solver::{
     ProbeOptions, build_solver_context, create_initial_state, probe_jacobians,
@@ -214,10 +214,237 @@ fn the_tank_fixture_validates_and_round_trips_through_text() {
 fn a_drained_saturated_tank_follows_the_equilibrium_curve() {
     for h in [0.0, 1e3] {
         let (e, rich) = convergence(0.8, 0.3, 0.0, h);
-        eprintln!("h {h}: {e:?} {rich:e}");
         for w in e.windows(2) {
             assert!((w[0] / w[1] - 2.0).abs() < 0.02, "first order: {e:?}");
         }
         assert!(rich.abs() < 1e-6, "Richardson {rich:e}");
     }
+}
+
+/// A single lumped node holding the two-zone tank's mass at its initial
+/// quality, drawing saturated liquid (`draw: "liquid"`) at `mdot` with
+/// `heat` into it.
+fn lumped(dt: f64, end: f64, fill: f64, mdot: f64, heat: f64) -> TransientResult {
+    let f = n2o();
+    let s = f.saturation(4.8e6).unwrap();
+    let (ml, mu) = (s.rhof * fill * V_TANK, s.rhog * (1.0 - fill) * V_TANK);
+    let quality = mu / (ml + mu);
+    transient_json(json!({
+            "settings": settings(dt, 1.0),
+            "fluid": heos_n2o(),
+            "nodes": [
+                { "id": "tank", "type": "internal", "pressure": 4.8e6, "quality": quality,
+                  "volume": V_TANK, "heatInput": heat },
+                { "id": "sink", "type": "boundary", "pressure": 2.0e6, "temperature": 290.0 }
+            ],
+            "branches": [
+                { "id": "out", "from": "tank", "to": "sink", "initialMdot": mdot, "draw": { "from": "liquid" },
+                  "component": { "type": "flowSource", "massFlow": mdot } }
+            ]
+    }))
+}
+
+/// The drain of the equilibrium test from a single lumped node that draws
+/// saturated liquid.  Both are backward Euler of the same equilibrium
+/// tank: mass, energy and volume fixed, both phases saturated at the
+/// end-of-step pressure.  At every step and every dt the pressures agree
+/// to the solve tolerance (1e-9; bar 1e-8 relative).
+#[test]
+fn a_drained_two_zone_tank_steps_like_a_lumped_tank_with_a_liquid_draw() {
+    for dt in [0.1, 0.05] {
+        let two = transient_json(tank(dt, 1.0, 0.8, 0.3, 0.0, 0.0));
+        let one = lumped(dt, 1.0, 0.8, 0.3, 0.0);
+        assert!(two.converged && one.converged);
+        for k in 0..two.times.len() {
+            let (a, b) = (two.nodes["ull"].pressure[k], one.nodes["tank"].pressure[k]);
+            assert!((a / b - 1.0).abs() < 1e-8, "dt {dt} sample {k}: {a} vs {b} Pa");
+        }
+    }
+}
+
+/// Equilibrium limit of a heated tank: 20 kW into the liquid of a drained
+/// tank.  The liquid boils and the separated vapor raises the pressure,
+/// which compresses the ullage above saturation; only surface heat
+/// transfer brings it back to T_s.  As h_l = h_v = h grows the two-zone
+/// pressure approaches the lumped equilibrium tank's at the same dt, with
+/// a gap that falls as 1/h once the surface time constant is below the
+/// step: measured 1.3e-4, 1.5e-5, 1.5e-6 and 1.5e-7 relative at h = 1e5 to
+/// 1e8 W/(m²·K), ratios 8.99, 9.89, 9.99; from 1e6 on within 2 % of 10 per
+/// decade.
+#[test]
+fn a_heated_tank_approaches_the_lumped_tank_as_the_surface_coefficient_grows() {
+    let dt = 0.05;
+    let one = lumped(dt, 1.0, 0.8, 0.3, 2.0e4);
+    assert!(one.converged);
+    let p_ref = *one.nodes["tank"].pressure.last().unwrap();
+    let mut gaps = Vec::new();
+    for h in [1e5, 1e6, 1e7, 1e8] {
+        let two = transient_json(tank(dt, 1.0, 0.8, 0.3, 2.0e4, h));
+        assert!(two.converged, "h {h}");
+        gaps.push(*two.nodes["ull"].pressure.last().unwrap() / p_ref - 1.0);
+    }
+    for w in gaps[1..].windows(2) {
+        assert!((w[0] / w[1] / 10.0 - 1.0).abs() < 0.02, "1/h: {gaps:?}");
+    }
+    assert!(gaps[0] > 0.0 && gaps[3].abs() < 2e-7, "{gaps:?}");
+}
+
+/// The ullage of `fluid`-filled tank compressed by `mdot` \[kg/s\] of
+/// subcooled liquid at 270 K pumped into the liquid, the ullage
+/// superheated at 300 K, surface coefficients `h` \[W/(m²·K)\].
+fn compressed(dt: f64, end: f64, mdot: f64, h: f64) -> Value {
+    json!({
+        "settings": settings(dt, end),
+        "fluid": heos_n2o(),
+        "nodes": [
+            { "id": "sup", "type": "boundary", "pressure": 8.0e6, "temperature": 270.0 },
+            { "id": "liq", "type": "internal", "pressure": 4.0e6, "temperature": 270.0,
+              "volume": 0.8 * V_TANK },
+            { "id": "ull", "type": "internal", "pressure": 4.0e6, "temperature": 300.0,
+              "volume": 0.2 * V_TANK }
+        ],
+        "tanks": [
+            { "id": "run", "type": "twoZone", "liquid": "liq", "ullage": "ull",
+              "geometry": { "shape": "verticalCylinder", "diameter": 0.15 }, "fillLimits": [0.02, 0.98],
+              "interface": { "liquidSide": { "law": "constant", "h": h },
+                             "vaporSide": { "law": "constant", "h": h } } }
+        ],
+        "branches": [
+            { "id": "in", "from": "sup", "to": "liq", "initialMdot": mdot,
+              "component": { "type": "flowSource", "massFlow": mdot } }
+        ]
+    })
+}
+
+/// The pressure \[Pa\] of N₂O at density `rho` on the isentrope `s`, by the
+/// secant method on HEOS (P, s) states (converged to 1e-12 relative).
+fn isentrope_pressure(f: &RealFluid, rho: f64, s: f64, p_guess: f64) -> f64 {
+    let g = |p: f64| f.state_ps(p, s).unwrap().rho - rho;
+    let (mut p0, mut p1) = (p_guess, p_guess * 1.01);
+    let (mut g0, mut g1) = (g(p0), g(p1));
+    for _ in 0..50 {
+        let p2 = p1 - g1 * (p1 - p0) / (g1 - g0);
+        (p0, g0) = (p1, g1);
+        p1 = p2;
+        g1 = g(p1);
+        if (p1 - p0).abs() < 1e-12 * p1 {
+            break;
+        }
+    }
+    p1
+}
+
+/// Adiabatic limit: no surface heat transfer, a subcooled liquid and a
+/// superheated ullage (no separation, no rain-out).  The ullage keeps its
+/// mass and is compressed by the boundary work alone, du = −P dv, so it
+/// follows its isentrope: P(2 s) against the HEOS isentrope at the
+/// ullage's final density, first order in dt (backward Euler; ratio
+/// within 5 % of 2 per halving), below 2e-4 at dt = 0.025 s, and the
+/// Richardson extrapolation 2e(dt/2) − e(dt) of the errors of the two
+/// finest steps within 1e-6.
+#[test]
+fn an_adiabatic_ullage_is_compressed_along_its_isentrope() {
+    let f = n2o();
+    let mut errors = Vec::new();
+    for dt in [0.1, 0.05, 0.025] {
+        let r = transient_json(compressed(dt, 2.0, 0.1, 0.0));
+        assert!(r.converged, "dt {dt}");
+        let u = &r.nodes["ull"];
+        let t = tank_of(&r, "run");
+        assert!(t.separation_rate.iter().all(|v| *v == 0.0));
+        assert!(t.rain_out_rate.iter().all(|v| *v == 0.0));
+        assert!(t.evaporation_rate.iter().all(|v| *v == 0.0));
+        let v = u.volume.as_ref().unwrap();
+        let m0 = u.density[0] * v[0];
+        let n = r.times.len() - 1;
+        // The ullage mass is constant to round-off.
+        assert!((u.density[n] * v[n] / m0 - 1.0).abs() < 1e-12);
+        let s0 = f.entropy(u.pressure[0], u.temperature[0]).unwrap();
+        let p_ref = isentrope_pressure(&f, u.density[n], s0, u.pressure[n]);
+        errors.push(u.pressure[n] / p_ref - 1.0);
+    }
+    for w in errors.windows(2) {
+        assert!((w[0] / w[1] - 2.0).abs() < 0.05, "first order: {errors:?}");
+    }
+    assert!(errors[2].abs() < 2e-4, "{errors:?}");
+    let rich = 2.0 * errors[2] - errors[1];
+    assert!(rich.abs() < 1e-6, "Richardson {rich:e}");
+}
+
+/// With surface heat transfer the superheated ullage and the subcooled
+/// liquid both exchange heat with the surface; vapor evaporates while the
+/// ullage side dominates and condenses once compression raises T_s.  The
+/// tank's mass is the supply's integral and its energy balance closes at
+/// every step to the solve tolerance (1e-9 of ṁ·h_fg).
+#[test]
+fn surface_condensation_conserves_mass_and_energy() {
+    let (dt, mdot) = (0.05, 0.1);
+    let r = transient_json(compressed(dt, 2.0, mdot, 500.0));
+    assert!(r.converged);
+    let t = tank_of(&r, "run");
+    let evap = &t.evaporation_rate;
+    assert!(evap[1] > 0.0 && *evap.last().unwrap() < 0.0, "{evap:?}");
+    assert!(t.q_vapor_side.iter().skip(1).all(|v| *v > 0.0));
+    let f = n2o();
+    let h_in = f.state_pt(8.0e6, 270.0).unwrap().h;
+    for k in 1..r.times.len() {
+        let (m1, u1) = inventory(&r, k);
+        let (m0, u0) = inventory(&r, k - 1);
+        assert!(((m1 - m0) / dt / mdot - 1.0).abs() < 1e-9, "mass, sample {k}");
+        let s = f.saturation(r.nodes["ull"].pressure[k]).unwrap();
+        let e = ((u1 - u0) / dt - mdot * h_in) / (mdot * (s.hg - s.hf));
+        assert!(e.abs() < 1e-9, "energy, sample {k}: {e:e}");
+    }
+}
+
+/// Analytic (dual) Jacobian of the tank columns and the exchange terms in
+/// the zone rows against central/forward finite differences, at an
+/// iterate with both complementarity rows on their quality branch (liquid
+/// at x = 0.01, ullage at x = 0.99) and P_L ≠ P_U, so the surface heat
+/// fluxes are nonzero.  Tolerance as `interfaces.rs`: 1e-5 relative with
+/// a floor of 1e-8 of the row's largest entry.
+#[test]
+fn tank_jacobian_matches_finite_differences() {
+    let mut doc = tank(0.05, 0.05, 0.8, 0.3, 1e3, 300.0);
+    doc["nodes"][0]["quality"] = json!(0.01);
+    doc["nodes"][1]["quality"] = json!(0.99);
+    let config = cfg(doc);
+    let ctx = build_solver_context(&config).unwrap();
+    let prev = create_initial_state(&ctx, &config).unwrap();
+    let mut state = prev.clone();
+    state.node_p[0] = 4.79e6;
+    state.node_p[1] = 4.795e6;
+    state.iface_x[0] = -1e-5;
+    state.tank_flows[0] = [0.01, 0.002];
+    let probe = probe_jacobians(
+        &ctx,
+        &state,
+        ProbeOptions {
+            dt: Some(0.05),
+            t: Some(0.05),
+            prev_state: Some(&prev),
+        },
+        None,
+    )
+    .unwrap();
+    let n = probe.x.len();
+    // [P_L, P_U, ṁ, h_L, h_U, ṁ_b, ṁ_r, x]
+    assert_eq!(n, 8);
+    let mut tank_entries = 0;
+    for i in 0..n {
+        let row_max = (0..n).map(|k| probe.fd[i][k].abs()).fold(0.0, f64::max);
+        for k in 0..n {
+            let (a, f) = (probe.hybrid[i][k], probe.fd[i][k]);
+            let tol = (1e-5 * a.abs().max(f.abs())).max(1e-8 * row_max);
+            assert!(
+                (a - f).abs() <= tol,
+                "J[{i}][{k}] analytic {a:e} vs FD {f:e}"
+            );
+            if (i == 5 || i == 6 || k == 5 || k == 6) && a != 0.0 {
+                tank_entries += 1;
+            }
+        }
+    }
+    assert!((0..n).any(|i| (0..n).any(|k| probe.hybrid[i][k] != probe.fd[i][k])));
+    assert!(tank_entries >= 6, "{tank_entries}");
 }
