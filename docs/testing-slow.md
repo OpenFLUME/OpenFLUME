@@ -79,6 +79,14 @@ is a `failed` row. Run them in release mode.
 
 ## Developer tools
 
+The `openflume-core` feature `pure-limit` builds `tests/mixture_pure_limit.rs`,
+the pure-limit conformance check of every component kind at a `realMixture`
+node. Its ignored cases are known failures, so it belongs to no tier. Run it
+with `cargo test -p openflume-core --features pure-limit --test mixture_pure_limit`,
+and print the matrix of
+[docs/dev/mixture-pure-limit.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/mixture-pure-limit.md)
+with `-- --ignored pure_limit_matrix --nocapture`.
+
 These are examples in `openflume-validation`, run by hand:
 
 - `cargo run --release -p openflume-validation --example chilldown_baseline -- --n=3,4,6`:
