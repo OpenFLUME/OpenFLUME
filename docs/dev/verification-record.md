@@ -20,6 +20,9 @@ the commands are in [section 6](#6-reproduce).
 | Dalton mixture at the dome edge of a component | the (ρ, T, Y) partials of an N₂O-bearing mixture 2.4e-5 outside N₂O's saturated-vapor and 1.2e-4 inside its saturated-liquid density at 293 K, against the in-dome limit; the hybrid Jacobian of the He-into-N₂O tank at both edges against central finite differences at small steps (1 Pa, 1e-7 kg/s, 0.1 J/kg, 1e-8) that keep each component's phase | `crates/core/tests/real_mixture.rs`, `crates/core/tests/real_mixture_network.rs` | partials 1e-7 of their natural scale; Jacobian 1e-5 relative on the mass, energy and species rows; production FD 5e-3 (h columns) and 1e-3 (Y columns) of the small-step reference | partials worst 1.1e-8; Jacobian h columns 2.5e-3, Y columns 2.0e-4 |
 | Dalton mixture through heated pipes, heat exchangers and nozzles | a heated pipe, a lumped and a segmented exchanger, and a nozzle fed from a mixture node: Y = (0, 1) against the same network on pure HEOS N₂; the mixture's own c_p and counterflow effectiveness; both balances of the segmented exchanger; the nozzle at the chamber's current composition; the hybrid Jacobian against finite differences | `crates/core/tests/real_mixture_components.rs` | pure limit 1e-9 relative in P, T, ρ and 2e-10 kg/s in ṁ (twice the steady bar); Jacobian 1e-4 relative, 5e-2 on pure-node h columns, plus 1.5× the frozen-viscosity bound of `analytic_jacobian.rs` | all within their bars |
 | Dalton mixture ullage behind a diaphragm | He into a He–N₂ ullage that expels a liquid across a massless diaphragm, against RK4 of the lumped ODE on the same Dalton model (mixture-tank report) | `crates/validation/tests/mixture_tank.rs` | 1e-3 relative on P, T, V and outflow at dt = 0.01 s; error ratio 2 ± 0.1 between dt = 0.02 and 0.01 s; Y_He 1e-10 | 1.44e-4 (P); ratio 2.00; Y_He 9e-14 |
+| Two-zone tank → equilibrium and adiabatic limits | a saturated N₂O tank drained of liquid against a lumped node with a liquid `draw` and RK4 of the equilibrium tank ODE on HEOS; a heated tank at h = 1e5–1e8 W/(m²·K) against the lumped tank; an adiabatic ullage compressed by liquid inflow against its HEOS isentrope | `crates/core/tests/tanks.rs` | lumped node 1e-8 relative in P; equilibrium ODE first order in Δt; heated gap ratio within 2 % of 10 per decade of h from 1e6; isentrope 2e-4 at Δt = 0.025 s and error ratio 2 ± 5 % | lumped node within the solve tolerance (1e-9); heated gap 1.5e-7 at h = 1e8, ratios 8.99, 9.89, 9.99 |
+| Two-zone tank closures, stops and Jacobian | per-step tank mass and energy with surface exchange, gas ingestion at the lower fill limit and the upper stop; wall films with the wall energy; band conductances at the wetted fraction; analytic Jacobian of the tank columns, the blended outlet and the liquid head against finite differences; geometry levels against closed-form volumes | `crates/core/tests/tanks.rs` | mass and energy 1e-9 of ṁ and ṁ·h_fg; films 1e-12 (mass) and 1e-8 of the film heat (energy); bands 1e-9; Jacobian 1e-5 relative with a floor of 1e-8 of the row; geometry 1e-12 | film energy 1.1e-9 |
+| Two-zone tank, Sample F | the native tank (`lh2-tank-no-vent-fill-two-zone-tank`) at the emulation's coefficients against the deck's 15-minute values | `crates/core/tests/lh2_two_zone_tank.rs` | 2 %, the emulation's agreement with the deck | fill −1.80 %, P −0.54 %, T_L +1.93 %, TVS −1.87 %; T_V +2.08 %, Finding 3 |
 | reports on both backends | the 13 reports regenerated on HEOS against the committed tabular reports | `openflume-report check --backend heos --against-default` | gates, verdicts, marks and flags equal; numbers within one printed digit or 1e-5 relative | one printed digit differs (MRS, TP1A panel 5, 144.43 against 144.44 F) |
 
 ### TS → HEOS solver parity
@@ -470,6 +473,18 @@ Files: `subLH2-P86.73-N{3,6}.rust.json`, `subLH2-P111.72-N3-T300.json`,
 
 No solver or EOS difference shows in the other reports. The real-fluid cases
 (choked flow, Hord, the LH₂ tank, MRS on R21) agree to every printed digit.
+
+### Finding 3: the native Sample F ullage is 2.08 % warm
+
+The two-zone tank of `lh2-tank-no-vent-fill-two-zone-tank`, at the
+coefficients of the logic emulation, ends the 15-minute fill with the vapor
+at 48.37 R against the deck's 47.39 R, 2.08 % high and outside the 2 %
+agreement of the emulation. Fill, pressure, liquid temperature and vent flow
+are within 2 %. Against the emulation the native tank is within about 1 %
+(T_V +1.2 %), and the result does not move with `tolerance` or the backend.
+The deck's nucleate-boiling enhancement (C_pb) on wetted walls above
+saturation is not modeled in either. The test pins the deviation between 0
+and 2.1 %; it is a recorded finding, not a tolerance.
 
 ### Defects found by the parity comparison
 

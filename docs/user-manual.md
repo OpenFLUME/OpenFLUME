@@ -329,7 +329,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save and load, local autosave, 28 shipped examples                                                           |
+| Persistence             | `.fn` text save and load, local autosave, 30 shipped examples                                                           |
 
 ### 1.6 Program structure
 
@@ -435,12 +435,14 @@ the exchanger is their only coupling.
 **Two-phase flow is homogeneous-equilibrium.** HEM suits dispersed, well-mixed
 or low-quality flow. At high void fraction it under-predicts pressure drop
 against separated-flow correlations such as Lockhart–Martinelli, which are not
-implemented. There is no thermal non-equilibrium. Choked flow of a liquid near
+implemented. Flowing two-phase mixtures are in thermal equilibrium. Choked flow of a liquid near
 saturation, which stays metastable below its vapor pressure, is under-predicted.
 A lumped tank cannot stratify, so the self-pressurization of a heated tank in
 gravity is under-predicted (section 8.4). A branch end with a `draw` takes
 one saturated phase from a lumped tank (section 4.1.7); the tank itself stays
-one mixture at one temperature.
+one mixture at one temperature. A two-zone tank (section 3.16) holds a
+subcooled liquid and a superheated ullage at one pressure, each uniform, with
+constant surface coefficients and a single-component ullage.
 
 **Reacting flow has two separate models.** Species transport is
 ideal-gas-only, and its Arrhenius chemistry runs only in a transient. CEA-coupled reacting junctions
@@ -734,6 +736,7 @@ The `.fn` format is a line-oriented projection of this same object (Appendix C).
 | `conductors`       | no       | Thermal links                                                   |
 | `interfaces`       | no       | Moving boundaries between two fluid nodes (section 3.14)        |
 | `shafts`           | no       | Rotors linking pump, turbine and compressor branches (3.15)     |
+| `tanks`            | no       | Two-zone tanks over pairs of internal nodes (3.16)              |
 | `species`          | no       | Species list and Arrhenius reactions (ideal gas)                |
 | `junctions`        | no       | Reacting junctions: CEA chambers and fuel–air burners (3.9.2)   |
 | `registers`        | no       | Named numeric state for logic and expressions                   |
@@ -1482,6 +1485,100 @@ branch also gets a **Shaft power** channel: its torque on the shaft times the
 shaft speed, positive when it drives the shaft. A network without shafts gives the same results as before, to the
 bit.
 
+### 3.16 Tanks
+
+A two-zone tank holds a liquid zone and an ullage zone of one real fluid at
+one pressure, each lumped, with the liquid surface between them at
+saturation. The ullage can superheat and the liquid can subcool, which a
+single lumped two-phase node cannot. Each zone is an ordinary internal node,
+and the top-level `tanks` list ties the pair together. The tank volume is the
+sum of the two node volumes, and each node's `volume` is its zone volume at
+$t = 0$, so the initial fill is $V_L/(V_L + V_U)$. Section 4.5.5 gives the
+equations.
+
+| Field                  | Type                     | Unit     | Meaning                                                                         |
+| ---------------------- | ------------------------ | -------- | ------------------------------------------------------------------------------- |
+| `id`                   | string                   | —        | Unique among tanks                                                              |
+| `label`                | string                   | —        | Display name                                                                    |
+| `type`                 | `twoZone`                | —        | The tank model                                                                  |
+| `liquid`, `ullage`     | string                   | —        | The two zone nodes: internal, one `realFluid`, the same initial pressure        |
+| `geometry`             | object                   | —        | The shape the tank volume fills (below)                                         |
+| `fillLimits`           | `[min, max]`             | —        | Liquid volume fractions of the two stops; 0 < min < initial fill < max < 1      |
+| `interface.liquidSide` | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the liquid and its surface                                |
+| `interface.vaporSide`  | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the ullage and the surface                                |
+| `separation`           | `instant`                | —        | Vapor formed in the liquid and condensate formed in the ullage cross within the step (default) |
+| `acceleration`         | number                   | m/s²     | Body force along the tank axis, bottom to top; default 9.80665                  |
+| `accelerationSchedule` | `[[t, a], …]`            | s, m/s²  | Flight acceleration; replaces `acceleration`                                    |
+| `wallBands`            | `[{…}]`                  | —        | Wall bands whose conductors follow the level (below)                            |
+| `x`, `y`               | number                   | px       | Optional diagram position; never a solver input                                 |
+
+`fillLimits` and both `interface` coefficients are required and have no
+default. Surface coefficients are empirical and depend on the tank, the
+fluid and the flow; `h = 0` on both sides gives zones that exchange only
+boundary work, and a large `h` approaches the equilibrium of one lumped
+node.
+
+`geometry.shape` selects the shape:
+
+| `shape`            | Fields                                          | Shape                                                                         |
+| ------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `sphere`           | —                                               | A sphere of the tank volume                                                   |
+| `spheroid`         | `diameter` [m]                                  | A spheroid with a vertical axis, of equatorial `diameter` and height $6V/(\pi D^2)$ |
+| `verticalCylinder` | `diameter` [m], `heads`, `headHeight` [m]       | A vertical cylinder with `flat` (default) or `ellipsoidal` heads; the straight length holds the rest of the volume |
+| `table`            | `points` `[[fill, interfaceArea, level], …]`    | Surface area [m²] and level [m] against fill, linear in between               |
+
+Ellipsoidal heads need a positive `headHeight`, and two heads must fit in the
+tank volume; flat heads take no `headHeight`. A table has at least two rows,
+fill strictly increasing from 0 to 1, areas and levels non-negative, and
+levels not decreasing.
+
+A wall band is a solid node between two heights with one convection
+conductor to each zone:
+
+| Band field        | Type         | Unit     | Meaning                                                                    |
+| ----------------- | ------------ | -------- | -------------------------------------------------------------------------- |
+| `solid`           | string       | —        | The band's `solid` node                                                    |
+| `z`               | `[z0, z1]`   | m        | Heights of the band's bottom and top above the tank bottom; 0 ≤ z0 < z1    |
+| `liquidConductor` | string       | —        | Convection conductor between `solid` and the liquid, at the area of the whole band |
+| `ullageConductor` | string       | —        | Convection conductor between `solid` and the ullage, at the area of the whole band |
+| `condensation`    | `{h}`        | W/(m²·K) | Film condensation on the dry part while the wall is below saturation       |
+
+Both conductors carry a constant `h`, and a conductor belongs to one band.
+The tank scales the liquid conductor by the wetted fraction of the band and
+the ullage conductor by the dry fraction.
+
+Validation also refuses a steady model with a tank, a zone node of a fluid
+other than `realFluid` (a `realMixture` included), a zone node shared by two
+tanks, and a zone node with a wall compliance, a `gasCushion` or an
+interface, because the tank sets the zone volumes. A tank whose pressure
+reaches the critical pressure stops the solve with
+`SolverError::TankSupercritical`. Tank fields are plain numbers and are not
+formula-bindable; a variant replaces the whole `tanks` list.
+
+Branches attach to the zone nodes. A branch end at the liquid zone is at the
+tank bottom and sees the liquid head $\rho_L a z$ above it; one at the
+ullage sees the ullage pressure. While the liquid rests on its lower limit,
+the liquid zone's outlets take ullage gas for the volume the liquid cannot
+give (section 4.5.5), and the tank reports `liquidDepleted`. The solve
+continues. Put the liquid node's `position` at the tank bottom.
+
+In the `.fn` text a tank is one record line (Appendix C):
+
+```text
+tank "runTank" twoZone data: {"liquid":"runLiquid","ullage":"runUllage","geometry":{"shape":"sphere"},"fillLimits":[0.02,0.98],"interface":{"liquidSide":{"law":"constant","h":0},"vaporSide":{"law":"constant","h":0}}}
+```
+
+Transient results carry `tanks`, keyed by id, with one series each of
+`fillFraction`, `level` [m], `interfaceArea` [m²], `surfaceTemperature`
+[K], `evaporationRate` (negative for condensation), `separationRate`,
+`rainOutRate`, `gasIngestionRate`, `wallCondensationRate` [kg/s],
+`qLiquidSide`, `qVaporSide`, `wallFilmHeat` [W], `acceleration` [m/s²],
+`liquidHead` [Pa], and the flags `liquidDepleted` and `liquidFull`. The
+command-line summary prints a row per tank, CSV output has a
+`tank.<id>.<quantity>` column per series, and Python reads them as
+`result.tanks`. A network without tanks gives the same results as before, to
+the bit.
+
 ## 4. Mathematical formulation
 
 ### 4.1 Governing equations
@@ -1764,7 +1861,8 @@ liquid, 1 for saturated vapor, the node's quality when the end feeds the node
 state. Both are NaN while the flow leaves through an end without a draw.
 
 The tank does not stratify and its phases share one temperature. Liquid head
-above the outlet is not modeled; use the node `position` for elevation.
+above the outlet is not modeled; use the node `position` for elevation. A
+two-zone tank (section 4.5.5) separates the phases and carries the head.
 Verification is in `crates/core/tests/phase_draw.rs`: a 5 L N₂O tank drained
 of liquid at 0.3 kg/s and a heated tank vented of vapor follow an RK4
 integration of the equilibrium tank ODE with first-order convergence in
@@ -3226,6 +3324,112 @@ whose drive cannot overcome friction at rest is balanced at rest. The
 transient spin-up and the steady balance of the same network agree
 (`crates/core/tests/examples.rs`, cold-gas turbopump).
 
+#### 4.5.5 Two-zone tanks
+
+The liquid zone $L$ and the ullage $U$ of a tank are joined by a massless
+flat interface whose displacement $x$ is the change of the liquid volume:
+$V_L = V_{L,0} + x$, $V_U = V_{U,0} - x$. It is the interface of
+section 4.5.3 with no pressure difference, so its row holds $P_L = P_U$
+and both energy rows carry the boundary work $-P\,dV/dt$. Its stops are
+the upper fill limit and the empty tank. This is the FLAT interface of
+SINDA/FLUINT twinned tanks.
+
+**Surface exchange.** The surface is at $T_s = T_\text{sat}(P_U)$. Each
+zone exchanges heat with it over the surface area $A_i$:
+
+$$q_v = h_v A_i (T_U - T_s), \qquad q_l = h_l A_i (T_L - T_s)$$
+
+The surface stores nothing, so the evaporation rate (negative for
+condensation) is
+
+$$\dot m_i\,(h_{g,s} - h_{f,s}) = q_v + q_l$$
+
+with the saturated enthalpies at $P_U$.
+
+**Separation.** Two complementarity flows keep each zone on its side of the
+dome. With the extended quality $x = (h - h_f)/(h_g - h_f)$, negative for
+subcooled liquid and above 1 for superheated vapor:
+
+- separation $\dot m_b \ge 0$ carries vapor formed in the liquid to the
+  ullage at $h_g(P_L)$, with $x_L \le 0$ and $\dot m_b\,x_L = 0$;
+- rain-out $\dot m_r \ge 0$ carries condensate formed in the ullage to the
+  liquid at $h_f(P_U)$, with $x_U \ge 1$ and $\dot m_r\,(x_U - 1) = 0$.
+
+Each is a Newton row in the min form, $\min(\dot m_b, -x_L m_L/\Delta t) = 0$
+(Facchinei and Pang, *Finite-Dimensional Variational Inequalities and
+Complementarity Problems*, Springer, 2003, §1.5), with $m_L/\Delta t$ the
+zone's step-start mass over the step.
+
+**Gas ingestion.** A third flow $0 \le \dot m_g \le \dot m_\text{out}$ keeps
+the liquid volume at or above the lower limit $V_\text{min}$, with
+$\dot m_\text{out}$ the liquid zone's total outflow. Its row is the
+box-constrained complementarity
+
+$$\min\!\big(\dot m_g,\ \max(\dot m_g - \dot m_\text{out},\ (V_L - V_\text{min})\,\rho_L^n/\Delta t)\big) = 0$$
+
+so $\dot m_g = 0$ while $V_L > V_\text{min}$, $V_L = V_\text{min}$ while
+$0 < \dot m_g < \dot m_\text{out}$, and the liquid volume falls below the
+limit only once the outlets take nothing but gas. Each outlet of the
+liquid zone carries the fraction $\varphi = \dot m_g/\dot m_\text{out}$ of
+its flow at the ullage state and the rest at the liquid zone's outflow
+state. Branch results report the blend as `drawnEnthalpy` and
+`drawnQuality`.
+
+**Zone balances.** The ullage gains the mass
+$\dot m_i + \dot m_b - \dot m_r - \dot m_g$ and the energy
+
+$$E = \dot m_i h_{g,s} - q_v + \dot m_b h_g(P_L) - \dot m_r h_f(P_U) - \dot m_g h_U$$
+
+and the liquid loses both. Written once for both zones, the pair conserves
+mass and energy at every Newton iterate.
+
+**Geometry and head.** $A_i$ and the level $z$ follow $V_L$ through the
+geometry: closed forms for spheres, spheroids and cylinder heads, a
+safeguarded Newton on $V(z)$ for the level, and linear interpolation for a
+table. A branch end at the liquid zone sees $P_L + \rho_L a z$, with $a$
+the tank's acceleration, in its momentum row; its derivative carries
+$dz/dV_L = 1/A_i$. Pumps and turbomachines evaluate their work and inlet
+properties at the node pressure.
+
+**Wall bands.** A band's liquid conductor carries
+$h\,w\,A\,(T_w - T_L)$ and its ullage conductor
+$h\,(1 - w)\,A\,(T_w - T_U)$, with $w = (z - z_0)/(z_1 - z_0)$ held to
+$[0, 1]$. The height fraction is the area fraction for a spherical zone
+and a cylinder side. A band with `condensation` whose wall is below $T_s$
+carries a film on its dry part $A_\text{dry} = (1 - w)A$ in place of its
+ullage conductor: the film takes $q_c = h_c A_\text{dry}(T_s - T_w)$ into
+the wall, the vapor gives it $q_s = h_v A_\text{dry}(T_U - T_s)$ at the
+ullage conductor's coefficient, and the condensate
+$\dot m_c = (q_c - q_s)/h_{fg}$ drains to the liquid at $h_{f,s}$.
+
+$A_i$, the level, $w$ and whether a film is on are evaluated at the state
+the kernel is built on and lagged per outer iteration, like the conductor
+coefficients of section 4.4.1. With $h_l, h_v \to \infty$ the zones reach
+$T_s$ and the tank is the equilibrium tank of one lumped node with a
+liquid draw (section 4.1.7). With $h_l = h_v = 0$ and no phase change the
+zones exchange only boundary work, and a compressed vapor ullage follows
+its isentrope.
+
+Verification is in `crates/core/tests/tanks.rs`. A saturated N₂O tank
+drained of liquid steps like a lumped node with a liquid draw to 1e-8
+relative in pressure, and follows an RK4 integration of the equilibrium tank
+ODE with first-order convergence in $\Delta t$. Heated at 20 kW, its gap to
+the lumped tank falls as $1/h$, to 1.5e-7 relative at $h$ = 1e8 W/(m²·K).
+An adiabatic ullage compressed by liquid inflow follows its HEOS isentrope,
+first order in $\Delta t$ and within 2e-4 at $\Delta t$ = 0.025 s. Mass and
+energy close at every step to the solve tolerance, and with wall films
+fluid plus wall energy close to 1e-8 of the film heat. The analytic Jacobian
+of the tank columns, the blended outlet and the liquid head matches finite
+differences to 1e-5. The liquid stops at each fill limit, and at the lower
+one the outlet ingests gas. The band conductances split by the wetted
+fraction to 1e-9. `crates/core/tests/lh2_two_zone_tank.rs` compares the
+native Sample F with the deck (section 7.30).
+
+The zones are uniform: the model does not resolve thermal stratification,
+and the surface coefficients are constants. Natural-convection laws for
+them, helium or another non-condensable in the ullage, and finite-rate
+separation are not modeled.
+
 ### 4.6 Solution procedure
 
 #### 4.6.1 Steady state
@@ -3674,7 +3878,7 @@ buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
 any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
-or whose element references dangle. **Examples** lists the twenty-eight shipped
+or whose element references dangle. **Examples** lists the thirty shipped
 models in six groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
@@ -5339,7 +5543,59 @@ In the adiabatic bound the bottle cools to 248 K and reaches 1041 psia at
 456 s, where both regulators lose authority; the tank pressures sag to
 270 psi at cutoff, and the bottle ends the burn at 841 psia and 228 K.
 
-### 7.29 Additional configurations
+### 7.29 N₂O self-pressurizing feed (two-zone tank)
+
+_Propulsion · transient · real-fluid N₂O · two-zone tank_
+
+**Problem.** The feed of section 7.19, with the 5 L run tank 90 % full of
+saturated N₂O at 48 bar, run to 14 s so that the tank empties of liquid.
+
+**Model.** The run tank is a two-zone tank (section 3.16): a 4.5 L liquid
+zone and a 0.5 L ullage in a sphere, fill limits 2 % and 98 %, with no heat
+across the liquid surface ($h = 0$ on both sides). The feed line leaves the
+liquid zone at the tank bottom and sees the liquid head. Fixed step of
+0.1 s.
+
+**Check.** While liquid remains, the tank follows the lumped tank of
+section 7.19: the ullage pressure and the injector flow agree with it to
+0.001 bar and 2e-4 kg/s at every sample to 4 s, as flashing liquid
+separates into the ullage at 0.08 kg/s at 0.4 s, falling to 0.004 kg/s at
+10 s. At 10.4 s the
+liquid reaches the 2 % limit and the tank reports `liquidDepleted`. The feed
+line then ingests ullage gas, the injector flow drops from 0.25 kg/s to
+0.07 kg/s, and the tank blows down to the 20 bar chamber by 14 s.
+
+**Caveat.** $h = 0$ is the zero-exchange bound. Surface coefficients are
+empirical; set them for your tank. The example cites no test data.
+
+### 7.30 LH₂ tank no-vent fill (two-zone tank)
+
+_Cryogenics · transient · real-fluid parahydrogen · two-zone tank, wall bands_
+
+**Problem.** SINDA/FLUINT Sample Problem F, as in section 7.13.
+
+**Model.** The emulation's registers, logic and controllers are replaced by
+one two-zone tank: a 1.0668 m sphere, fill limits 1 % and 99 %, surface
+coefficients 0.750 W/(m²·K) on the liquid side and 0.0637 W/(m²·K) on the
+vapor side. Nine wall bands of $D/9$ each tie a wall node to both zones at
+113.6 W/(m²·K) to the liquid and 22.7 W/(m²·K) to the ullage, with a
+condensing film of 113.6 W/(m²·K) on the dry part below saturation. These
+are the emulation's coefficients. The tank starts half full and saturated at
+245.5 kPa.
+
+**Check.** At 15 minutes, against the deck: fill 72.6 % (73.9), pressure
+59.40 psia (59.72), vapor temperature 48.37 R (47.39), liquid temperature
+38.83 R (38.10) and thermodynamic-vent flow 0.0512 lbm/hr (0.0522). Fill,
+pressure, liquid temperature and vent flow are within 2 %, the emulation's
+agreement with the deck. The vapor temperature is 2.08 % high, a recorded
+disagreement (`crates/core/tests/lh2_two_zone_tank.rs`). Against the
+emulation the native tank is within about 1 %.
+
+**Caveat.** The deck's nucleate-boiling enhancement on wetted walls above
+saturation is not modeled. The vapor-cooled shield and the internal heat
+exchanger are thermal mass only, as in section 7.13.
+
+### 7.31 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
@@ -5657,6 +5913,7 @@ conductorRec ::= "conductor " jsonString ": " jsonString " -> " jsonString
                  " " conductorKind " data: " jsonObject
 interfaceRec ::= "interface " jsonString ": " jsonString " -> " jsonString
                  " " interfaceType " data: " jsonObject
+tankRec      ::= "tank " jsonString " " tankType " data: " jsonObject
 ```
 
 One record per line, with LF newlines. Values are read and written as JSON and
