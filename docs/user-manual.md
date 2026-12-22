@@ -1266,8 +1266,8 @@ place: N−1 internal nodes and N−1 pipes are inserted, and the original branc
 keeps its id as the last segment. Extensive quantities are divided: total
 length, elevation change and a heated pipe's $UA$ are the same after the split
 as before. Intensive quantities (diameter, roughness, wall temperature) are
-copied to every segment. Each new node takes its initial pressure and
-temperature from the internal end and binds its volume to its upstream pipe, so
+copied to every segment. Each new node takes its initial pressure, temperature
+and `massFractions` from the internal end and binds its volume to its upstream pipe, so
 the split line is ready for a transient.
 
 **Limitations.**
