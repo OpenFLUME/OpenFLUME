@@ -54,7 +54,7 @@ use super::draw::{ActiveDraws, DrawnState, saturated_draw};
 use super::interfaces::{InterfaceHistory, SEALED_MASS_TIME, VolumeLaw, positions_in};
 use super::law_memo::{LawMemo, lift};
 use super::matrix::Matrix;
-use super::mixture::MixturePh;
+use super::mixture::{MixturePh, mixture_in_dome};
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
 use super::tanks::{TankExchange, ZoneStates, box_ncp_row, ncp_row};
@@ -120,13 +120,19 @@ pub fn use_coupled_h_mode(ctx: &SolverContext, dt: Option<f64>) -> bool {
 /// Whether `node` feeds a restriction (orifice, valve) as a two-phase
 /// mixture, so the branch takes the homogeneous-equilibrium flow law: a
 /// single-fluid statePH node whose published quality lies strictly inside
-/// the dome.  The quality is the node state's, fixed during an inner Newton
-/// solve, so the closure does not switch between iterates.
+/// the dome, or a `realMixture` node with a component inside its own dome
+/// at the published state ([`mixture_in_dome`]).  The state is the node
+/// state's, fixed during an inner Newton solve, so the closure does not
+/// switch between iterates.  A mixture of one present component is then
+/// that fluid's two-phase state and takes the pure fluid's law.
 pub(crate) fn two_phase_restriction_inlet(
     ctx: &SolverContext,
     state: &StepState,
     node: usize,
 ) -> bool {
+    if ctx.node_mixture[node].is_some() {
+        return mixture_in_dome(ctx, state, node);
+    }
     let caps = ctx.node_fluid[node].capabilities();
     !ctx.has_species
         && caps.two_phase
@@ -2187,7 +2193,23 @@ impl NewtonKernel {
         if !self.use_ph[hi] || !two_phase_restriction_inlet(ctx, io.state, hi) {
             return Ok(false);
         }
-        let fluid = &ctx.node_fluid[hi];
+        // A mixture node expands at the iterate's composition, held frozen
+        // along the isentrope (the components neither react nor dissolve
+        // in one another, `fluids::real_mixture`); its condensable
+        // components stay in phase equilibrium with their vapor.  The law
+        // carries no composition partial: on the dual path the row is left
+        // to the finite-difference patch over the node's columns, mass
+        // fractions included, as the mixture nozzle's is.
+        let mixture_y: Option<Vec<f64>> = ctx.node_mixture[hi].and(
+            mode.mixture_y(hi)
+                .map(|y| y.iter().map(|v| v.value()).collect()),
+        );
+        if S::HAS_DERIVATIVE && mixture_y.is_some() {
+            self.mark_law_fd(io, mode, j, sc);
+            r[row] = S::constant(0.0);
+            return Ok(true);
+        }
+        let fluid = &self.fluid_at_iterate(io, mode, hi)?;
         // A drawing end feeds the restriction its saturated phase; the
         // isentrope then starts on the saturation line.
         let (h, rho_hi) = match self.drawn_state(io, mode, j, hi, from_is_high, x)? {
@@ -2197,7 +2219,10 @@ impl NewtonKernel {
                 (h, mode.ph(io, hi, p_hi, h)?.rho)
             }
         };
-        let inputs = [p_hi.value(), h.value(), p_lo.value()];
+        let mut inputs = vec![p_hi.value(), h.value(), p_lo.value()];
+        if let Some(y) = &mixture_y {
+            inputs.extend_from_slice(y);
+        }
         let memo = self.flow_memo.get_mut();
         let m_exp = if S::HAS_DERIVATIVE {
             match memo.value_with_partials(j, &inputs, || {

@@ -8,10 +8,10 @@
 use std::sync::Arc;
 
 use openflume_core::dual::Dual;
-use openflume_core::fluids::FluidError;
 use openflume_core::fluids::{
     DaltonMixture, FluidModel, MixingRule, MixtureError, MixtureFlashInput, MixtureState, RealFluid,
 };
+use openflume_core::fluids::{FluidError, FluidPhase};
 use openflume_heos::{HeosState, InputPair};
 
 fn rel(a: f64, b: f64) -> f64 {
@@ -428,6 +428,91 @@ fn flash_round_trips() {
                 input.as_str(),
                 back.t
             );
+        }
+    }
+}
+
+/// Compressed liquids from the default seed (ideal-gas density at 300 K):
+/// subcooled N₂ at 2.1 bar and 84 K (0.6 K below saturation) and 70 K, at
+/// 1.2 bar and 65 K; subcooled N₂O at 2 bar and 190 K and at 1 bar and
+/// 183 K (0.7 K above its triple point); each with a helium trace
+/// Y_He ∈ {0, 1e-6, 1e-3}.  Below Y_He = 1e-3 the condensable is a
+/// compressed liquid at its partial density; at 1e-3 the 84 K and 65 K N₂
+/// and both N₂O states are a gas carrying fog.  The reference is the `(P, T)` state
+/// (a bracketed density root).  Round trips of the `(P, h)`, `(P, s)` and
+/// `(P, u)` flashes: T and ρ to 1e-10 relative, P to the flash's own bar,
+/// 1e-13 · max(1, ρ (∂p/∂ρ)_T / P), which bounds the implied ρ error by
+/// 1e-13.  At Y_He = 0, the pure HEOS fluid's `(P, h)` flash, 1e-9 relative
+/// in T and ρ (two solvers, each converged far below that).  A repeated
+/// flash after others returns the same bits: the result does not depend on
+/// the pooled states' history.
+#[test]
+fn flashes_of_compressed_liquids_converge_from_the_default_seed() {
+    let cases = [
+        ("Nitrogen", 2.1e5, 84.0),
+        ("Nitrogen", 2.1e5, 70.0),
+        ("Nitrogen", 1.2e5, 65.0),
+        ("NitrousOxide", 2.0e5, 190.0),
+        ("NitrousOxide", 1.0e5, 183.0),
+    ];
+    for (name, p, t) in cases {
+        let m = mix(&["Helium", name]);
+        let pure = RealFluid::new(name).unwrap();
+        for y_he in [0.0, 1e-6, 1e-3] {
+            let y = [y_he, 1.0 - y_he];
+            let label = format!("{name} {p} Pa {t} K, Y_He {y_he}");
+            let st = m.state_pt(p, t, &y, false).unwrap();
+            if y_he < 1e-3 {
+                let liquid = st.components[1].unwrap().phase;
+                assert_eq!(liquid, FluidPhase::Liquid, "{label}");
+            }
+            let flashes = [
+                (MixtureFlashInput::Enthalpy, st.h),
+                (MixtureFlashInput::Entropy, st.s),
+                (MixtureFlashInput::InternalEnergy, st.u),
+            ];
+            for (input, target) in flashes {
+                let back = m
+                    .flash(p, input, target, &y, None, false)
+                    .unwrap_or_else(|e| panic!("{label} {}: {e}", input.as_str()));
+                let what = format!("{label} {}", input.as_str());
+                assert!(rel(back.t, t) < 1e-10, "{what}: T {}", back.t);
+                assert!(
+                    rel(back.rho, st.rho) < 1e-10,
+                    "{what}: ρ {} vs {}",
+                    back.rho,
+                    st.rho
+                );
+                let bar = 1e-13 * (back.rho * back.dp_drho / p).max(1.0);
+                assert!(rel(back.p, p) <= bar, "{what}: P {} (bar {bar:e})", back.p);
+                assert!(
+                    (back.h - st.h).abs() < 1e-6,
+                    "{what}: h {} vs {}",
+                    back.h,
+                    st.h
+                );
+            }
+            let first = m.state_ph(p, st.h, &y, None, false).unwrap();
+            if y_he == 0.0 {
+                let r = pure.state_ph(p, st.h).unwrap();
+                assert!(
+                    rel(first.t, r.t) < 1e-9,
+                    "{label}: T {} vs {}",
+                    first.t,
+                    r.t
+                );
+                assert!(
+                    rel(first.rho, r.rho) < 1e-9,
+                    "{label}: ρ {} vs {}",
+                    first.rho,
+                    r.rho
+                );
+            }
+            let other = m.state_ph(2.0 * p, st.h + 1e4, &y, None, false);
+            assert!(other.is_ok(), "{label}: a second flash");
+            let again = m.state_ph(p, st.h, &y, None, false).unwrap();
+            assert_eq!(again.rho.to_bits(), first.rho.to_bits(), "{label}");
+            assert_eq!(again.t.to_bits(), first.t.to_bits(), "{label}");
         }
     }
 }

@@ -117,10 +117,12 @@ pub fn orifice_kappa(fluid: &dyn FluidModel, p: f64, t: f64, rho: f64) -> Option
 /// exact for liquids. ρ is the density of the pressure-upstream node, the
 /// state that enters the vena contracta.
 ///
-/// A two-phase upstream node (0 < x < 1) has neither κ nor a single-phase
+/// A two-phase upstream node (0 < x < 1, or a `realMixture` node with a
+/// component inside its own dome) has neither κ nor a single-phase
 /// density. Its flow is the homogeneous-equilibrium (HEM) law
 /// `ṁ = C_d A G(P_down)` on the real-fluid isentrope through the upstream
-/// state, choked at the maximum flux G*
+/// state, choked at the maximum flux G*; a mixture expands at its frozen
+/// composition with each condensable in phase equilibrium
 /// ([`hem_mass_flux`](super::isentrope::hem_mass_flux); Dyer et al.,
 /// AIAA 2007-5702, eq. 29). G → √(2ρ ΔP) as ΔP → 0, so the law continues
 /// the Bernoulli row at small drops. HEM is the equilibrium limit: it lets

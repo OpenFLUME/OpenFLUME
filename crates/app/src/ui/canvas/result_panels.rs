@@ -419,8 +419,21 @@ fn chips(
             })
         })
         .inner;
-    relabel(&r, egui::Role::ComboBox, "More color quantities", None);
+    // Named as the chips are: "Color by …" and selected while it holds a
+    // quantity of its list, "More color quantities" otherwise.
+    match other {
+        Some(q) => relabel(
+            &r,
+            egui::Role::ComboBox,
+            &format!("Color by {}", quantity_label(q)),
+            Some(true),
+        ),
+        None => relabel(&r, egui::Role::ComboBox, MORE_LABEL, None),
+    }
 }
+
+/// The accessible name of the More menu while it holds no quantity.
+const MORE_LABEL: &str = "More color quantities";
 
 /// The narrow-canvas form: one picker with the chips' quantities first.
 fn compact_picker(

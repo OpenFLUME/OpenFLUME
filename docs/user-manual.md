@@ -1149,7 +1149,14 @@ A heated pipe at a mixture node takes no `boilingModel`: a mixture state is
 never a two-phase state of one substance. An upstream mixture whose present
 components all lie inside their domes has no finite $c_p$, and its heated pipe
 transfers $UA\,(T_\text{wall} - T_\text{in})$, as for a real fluid in its dome
-(section 4.3.15). A nozzle expands the chamber mixture on its isentrope
+(section 4.3.15). An `orifice` or `valve` fed by a mixture node with a
+component inside its dome takes the homogeneous-equilibrium law of section
+4.3.2 on the mixture's isentrope at the node's composition, with each
+condensable component in phase equilibrium at its partial density; a node
+that holds one component passes that fluid's two-phase flow. Fed by a
+mixture with no component in its dome, the orifice takes the expansibility
+factor on the mixture's frozen sound speed and the valve the Bernoulli law.
+A nozzle expands the chamber mixture on its isentrope
 at frozen composition, with each condensable component in phase equilibrium
 at its partial density, as a pure real fluid expands inside its dome; fog
 that forms in the expansion is not reported. The other components,
@@ -1936,10 +1943,13 @@ positive, which for these pairs holds above about 45 K, and low in He–H₂ at
 20–40 K. A component whose partial state lies inside its dome contributes
 its saturated mixture at that density (fog). The
 $(P, h)$ state comes from a Newton flash in $(\ln\rho, T)$, converged to
-1e-9 relative. Viscosity is Wilke's rule (Wilke, J. Chem. Phys. 18:517,
+1e-13 relative in density and enthalpy. A flash that does not converge from
+its starting point, such as a compressed liquid reached from the gas side,
+is solved along the isobar as the root in $T$ of $h(P, T) = h$, bracketed by
+the components' temperature range. Viscosity is Wilke's rule (Wilke, J. Chem. Phys. 18:517,
 1950), and 0 when a present component has no viscosity model. The sound
-speed is the frozen-composition value, which an `orifice` uses for its
-expansibility.
+speed is the frozen-composition value, which an `orifice` fed by a mixture
+with no component in its dome uses for its expansibility.
 
 **Incompressible coolants (`incompCoolant`).** The 120 non-example fluids
 of CoolProp's incompressible library (`openflume fluids list --incomp`):
@@ -2164,7 +2174,8 @@ lags the equilibrium quality, at low inlet quality, and their model reduces
 to HEM when the lag vanishes. A lagging quality keeps the mixture denser, so
 $G^\ast$ is a lower bound for a short restriction at low inlet quality.
 OpenFLUME's $G^\ast$ reproduces an independent HEM calculation to 10⁻⁶ on
-the NASA nozzle data of section 8.4. The law needs a `realFluid`; the
+the NASA nozzle data of section 8.4. The law needs a `realFluid`, or a
+`realMixture` node with a component inside its dome (section 3.9.3); the
 quality is the node's state at the start of the Newton solve. The reported
 $\Delta P$ is $P_\text{from} - P_\text{to}$.
 

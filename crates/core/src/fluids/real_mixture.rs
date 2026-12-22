@@ -618,6 +618,17 @@ impl MixtureState {
             .collect()
     }
 
+    /// Whether a present component lies inside its saturation dome
+    /// (`0 < q_k < 1`): its condensate is in phase equilibrium with its
+    /// vapor, so the mixture is two-phase although [`Self::phase`] reports
+    /// a gas carrying fog as vapor.
+    pub fn has_two_phase_component(&self) -> bool {
+        self.components
+            .iter()
+            .flatten()
+            .any(|c| matches!(c.quality, Some(q) if q > 0.0 && q < 1.0))
+    }
+
     /// (∂u/∂ρ)_T,Y = (p − T (∂p/∂T)_ρ)/ρ².
     pub fn du_drho(&self) -> f64 {
         (self.p - self.t * self.dp_dt) / (self.rho * self.rho)
@@ -689,10 +700,11 @@ pub struct DaltonMixture {
 /// `tests/real_mixture.rs` a flash takes 2–12 from the default seed and 2
 /// from a nearby guess; the cap only bounds a failing one.
 const MAX_FLASH_ITERATIONS: usize = 100;
-/// Converged when the pressure residual is below this fraction of P and the
-/// second residual below this fraction of its scale: about 500 ulps, above
-/// the rounding floor of a sum of a few HEOS terms, far below any solver
-/// tolerance.
+/// Converged when the second residual is below this fraction of its scale
+/// and the pressure residual below this fraction of P times
+/// `max(1, ρ (∂p/∂ρ)_T / P)`, so that it implies ρ to this fraction: about
+/// 500 ulps, above the rounding floor of a sum of a few HEOS terms, far
+/// below any solver tolerance.
 const FLASH_TOLERANCE: f64 = 1e-13;
 /// Step caps of the `(ln ρ, T)` Newton: ρ may change by at most e² and T by
 /// a quarter of its value per iteration, so an iterate never jumps across a
@@ -704,9 +716,11 @@ const MAX_REL_T_STEP: f64 = 0.25;
 /// 1.5 `T_max` (`HSU_P_flash`, mirrored in `openflume-heos`).
 const T_MAX_FACTOR: f64 = 1.5;
 /// Seed temperature of a flash without a caller guess \[K\], clamped into
-/// the components' range.  It is not a property of the result: the flash
-/// converges from it on every state of `tests/real_mixture.rs`, the 25 K
-/// He–p-H₂ and 95 K fogged He–O₂ ones included.
+/// the components' range, and the first temperature of the isobar fallback
+/// (`DaltonMixture::isobar_flash`).  It is not a property of the result:
+/// the flash converges from it on every state of `tests/real_mixture.rs`,
+/// the 25 K He–p-H₂, the 95 K fogged He–O₂ and the subcooled N₂ and N₂O
+/// ones included.
 const SEED_T: f64 = 300.0;
 
 impl DaltonMixture {
@@ -947,7 +961,10 @@ impl DaltonMixture {
     /// Flash `(P, e, Y)` to `(ρ, T)` for `e` = h, u or s, by Newton in
     /// `(ln ρ, T)` with a backtracking line search.  `guess = (ρ, T)` seeds
     /// it; without one the seed is the ideal-gas density at 300 K, clamped
-    /// into the components' temperature range.
+    /// into the components' temperature range.  When the Newton from that
+    /// seed does not converge, the flash is solved along the isobar
+    /// as the root in T of `e(P, T, Y) = target`, whose bracket does not
+    /// depend on a seed.
     /// The result depends on the seed only at the level of the convergence
     /// tolerance: pass a seed that is itself deterministic (the previous
     /// iterate of the same solve), never one taken from a shared cache.
@@ -979,27 +996,58 @@ impl DaltonMixture {
             return self.state_pt_mix(p, target, y, transport);
         }
         let (t_lo, t_hi) = self.t_range(y);
-        let r_mix = self.r_mix(y);
-        let (mut rho, mut t) = match guess {
+        let seed = match guess {
             Some((r, tt)) if r.is_finite() && r > 0.0 && tt.is_finite() && tt > 0.0 => (r, tt),
             _ => {
                 let t0 = js_clamp(SEED_T, t_lo, t_hi);
-                (p / (r_mix * t0), t0)
+                (p / (self.r_mix(y) * t0), t0)
             }
         };
-        t = js_clamp(t, t_lo, t_hi);
-        // Scale of the second residual: R_mix T for energies, R_mix for
-        // entropy, so both residuals are relative.
-        let scale = |t: f64| match input {
+        match self.newton_flash(p, input, target, y, seed, transport) {
+            Ok(st) => Ok(st),
+            Err(_) => self.isobar_flash(p, input, target, y, transport),
+        }
+    }
+
+    /// Scale of the second flash residual at temperature `t`: `R_mix T` for
+    /// energies (at least |target|), `R_mix` for entropy, so both residuals
+    /// are relative.
+    fn flash_scale(&self, input: MixtureFlashInput, target: f64, y: &[f64], t: f64) -> f64 {
+        let r_mix = self.r_mix(y);
+        match input {
             MixtureFlashInput::Entropy => r_mix,
             _ => js_max(target.abs(), r_mix * t),
-        };
-        let e_scale = scale(t);
+        }
+    }
+
+    /// The `(ln ρ, T)` Newton of [`Self::flash`] from `seed = (ρ, T)`.
+    fn newton_flash(
+        &self,
+        p: f64,
+        input: MixtureFlashInput,
+        target: f64,
+        y: &[f64],
+        seed: (f64, f64),
+        transport: bool,
+    ) -> Result<MixtureState, MixtureError> {
+        let (t_lo, t_hi) = self.t_range(y);
+        let (mut rho, mut t) = seed;
+        t = js_clamp(t, t_lo, t_hi);
+        let e_scale = self.flash_scale(input, target, y, t);
         let resid = |s: &MixtureState| ((s.p - p) / p, (s.flash_value(input) - target) / e_scale);
+        // The pressure residual is met when it implies ρ to FLASH_TOLERANCE
+        // relative: |r1| ≤ FLASH_TOLERANCE · max(1, ρ (∂p/∂ρ)_T / P).  In a
+        // gas the factor is about 1; in a liquid far below its bulk modulus
+        // (nitrogen at 2 bar and 70 K: about 5e3) one ulp of ρ moves P by
+        // more than FLASH_TOLERANCE, which would make the bar unreachable.
+        let converged = |s: &MixtureState, r1: f64, r2: f64| {
+            r1.abs() <= FLASH_TOLERANCE * js_max(1.0, s.rho * s.dp_drho / p)
+                && r2.abs() <= FLASH_TOLERANCE
+        };
         let mut st = self.state_rho_t_checked(rho, t, y, transport)?;
         let (mut r1, mut r2) = resid(&st);
         for _ in 0..MAX_FLASH_ITERATIONS {
-            if r1.abs() <= FLASH_TOLERANCE && r2.abs() <= FLASH_TOLERANCE {
+            if converged(&st, r1, r2) {
                 return Ok(self.with_ph_partials(st, input));
             }
             let (e_rho, e_t) = st.flash_partials(input);
@@ -1009,7 +1057,7 @@ impl DaltonMixture {
             let j22 = e_t / e_scale;
             let det = j11 * j22 - j12 * j21;
             if !det.is_finite() || det == 0.0 {
-                return Err(MixtureError::SingularJacobian { input, rho, t }.into());
+                return Err(MixtureError::SingularJacobian { input, rho, t });
             }
             let mut dl = -(j22 * r1 - j12 * r2) / det;
             let mut dt = -(-j21 * r1 + j11 * r2) / det;
@@ -1039,7 +1087,7 @@ impl DaltonMixture {
             };
             (rho, t, st, r1, r2) = (rn, tn, sn, a, b);
         }
-        if r1.abs() <= FLASH_TOLERANCE && r2.abs() <= FLASH_TOLERANCE {
+        if converged(&st, r1, r2) {
             return Ok(self.with_ph_partials(st, input));
         }
         Err(MixtureError::FlashNotConverged {
@@ -1047,8 +1095,63 @@ impl DaltonMixture {
             iterations: MAX_FLASH_ITERATIONS,
             p,
             target,
+        })
+    }
+
+    /// The flash solved along the isobar: the root in T of
+    /// `e(P, T, Y) = target`, each `(P, T)` state from [`Self::state_pt`],
+    /// by safeguarded Newton in T inside the bracket of the components'
+    /// temperature range, then the `(ln ρ, T)` Newton from the state with
+    /// the smallest residual.
+    ///
+    /// At fixed P and Y, h and s increase with T (`(∂h/∂T)_P = c_p > 0`,
+    /// `(∂s/∂T)_P = c_p/T`), and so does u wherever `c_p > P v β`, every
+    /// fluid state of the catalogue.  Across the dome of a single present
+    /// component e jumps up at T_sat.  The bracket therefore closes on the
+    /// one root, wherever the `(ρ, T)` Newton's seed would lie: on the
+    /// vapor side of a compressed liquid, its linearization inside the dome
+    /// has `(∂p/∂ρ)_T = 0` and cannot see the liquid's pressure rise, so its
+    /// steps stall at the bubble point.  At the dome jump the bracket
+    /// closes on T_sat, and the final Newton solves the two-phase state.
+    fn isobar_flash(
+        &self,
+        p: f64,
+        input: MixtureFlashInput,
+        target: f64,
+        y: &[f64],
+        transport: bool,
+    ) -> FluidResult<MixtureState> {
+        let (mut lo, mut hi) = self.t_range(y);
+        let mut t = js_clamp(SEED_T, lo, hi);
+        let mut best: Option<(f64, MixtureState)> = None;
+        for _ in 0..MAX_FLASH_ITERATIONS {
+            let st = self.state_pt_mix(p, t, y, transport)?;
+            let e_scale = self.flash_scale(input, target, y, t);
+            let g = (st.flash_value(input) - target) / e_scale;
+            let (e_rho, e_t) = st.flash_partials(input);
+            // (∂e/∂T)_P = (∂e/∂T)_ρ − (∂e/∂ρ)_T (∂p/∂T)_ρ/(∂p/∂ρ)_T.
+            let slope = (st.dp_drho > 0.0)
+                .then(|| (e_t - e_rho * st.dp_dt / st.dp_drho) / e_scale)
+                .filter(|s| s.is_finite() && *s > 0.0);
+            let done = g.abs() <= FLASH_TOLERANCE;
+            if g < 0.0 {
+                lo = t;
+            } else {
+                hi = t;
+            }
+            if best.as_ref().is_none_or(|(b, _)| g.abs() < *b) {
+                best = Some((g.abs(), st));
+            }
+            if done || hi - lo <= 4.0 * f64::EPSILON * hi {
+                break;
+            }
+            t = match slope.map(|s| t - g / s) {
+                Some(n) if n > lo && n < hi => n,
+                _ => (lo * hi).sqrt(),
+            };
         }
-        .into())
+        let (_, st) = best.expect("one isobar state was evaluated");
+        Ok(self.newton_flash(p, input, target, y, (st.rho, st.t), transport)?)
     }
 
     fn with_ph_partials(&self, mut st: MixtureState, input: MixtureFlashInput) -> MixtureState {
