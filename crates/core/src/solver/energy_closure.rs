@@ -193,11 +193,11 @@ impl ClosureReader<'_> {
                 // The kernel evaluates the upstream state with the upstream
                 // node's fluid; the segregated update with THIS node's.
                 let fluid = if path == RowPath::Coupled {
-                    &ctx.node_fluid[up]
+                    ctx.fluid_of(state, up)?
                 } else {
-                    &ctx.node_fluid[node]
+                    ctx.node_fluid[node].clone()
                 };
-                let ph_up = safe_state_ph(&**fluid, p_up, h_up)?;
+                let ph_up = safe_state_ph(&*fluid, p_up, h_up)?;
                 b.component.branch_heat(
                     mdot,
                     ph_up.t,

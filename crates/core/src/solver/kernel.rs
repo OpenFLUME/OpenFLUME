@@ -54,6 +54,7 @@ use super::draw::{ActiveDraws, DrawnState, saturated_draw};
 use super::interfaces::{InterfaceHistory, SEALED_MASS_TIME, VolumeLaw, positions_in};
 use super::law_memo::{LawMemo, lift};
 use super::matrix::Matrix;
+use super::mixture::MixturePh;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
 use super::thermal::{ThermalOptions, WallResponse};
@@ -75,7 +76,8 @@ use crate::components::{
 };
 use crate::dual::Dual;
 use crate::fluids::{
-    FluidModel, FluidModelExt, FluidPhase, MixtureFluidModel, PHDerivatives, PHState,
+    FluidModel, FluidModelExt, FluidPhase, MixtureFluidModel, MixturePhPartials, MixtureState,
+    PHDerivatives, PHState,
 };
 use crate::js_compat::{js_max, js_min};
 use crate::perf::{
@@ -144,10 +146,45 @@ pub(crate) struct PhS<S> {
 /// build's base state, obtained ONCE per node per build.  Every Jacobian
 /// column then chains its seed direction through this table — pure arithmetic,
 /// zero property calls.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct DualPropEntry {
     st: PHState,
     der: PHDerivatives,
+    /// A mixture node's (∂ρ/∂Y_k, ∂T/∂Y_k)_P,h, one per component.
+    mix: Option<MixtureYPartials>,
+}
+
+/// The mass-fraction partials of a mixture node's `(P, h, Y)` flash, every
+/// Y_k taken as independent ([`MixturePhPartials`]).  Chained along the
+/// derivatives of the full composition Y_1 … Y_N, whose last entry is
+/// 1 − Σ Y_k of the columns, they give each column the constrained
+/// derivative ∂/∂Y_k − ∂/∂Y_N.
+#[derive(Debug, Clone)]
+struct MixtureYPartials {
+    drho_dy: Vec<f64>,
+    dt_dy: Vec<f64>,
+}
+
+/// The `(P, h, Y)` state of mixture node `node` (mixture `m`), seeded from
+/// the node's state in `io.state` ([`super::mixture::mixture_state_ph`]).
+fn mixture_ph_state(
+    io: &KernelIo<'_>,
+    node: usize,
+    m: usize,
+    p: f64,
+    h: f64,
+    y: &[f64],
+) -> SolverResult<MixturePh> {
+    super::mixture::mixture_state_ph(io.ctx, io.state, node, m, p, h, y)
+}
+
+/// Memo key of a scalar mixture evaluation: the exact doubles.
+fn mixture_key(p: f64, h: f64, y: &[f64]) -> Vec<u64> {
+    let mut k = Vec::with_capacity(2 + y.len());
+    k.push(p.to_bits());
+    k.push(h.to_bits());
+    k.extend(y.iter().map(|v| v.to_bits()));
+    k
 }
 
 /// How the generic residual obtains properties and records FD patches.
@@ -164,6 +201,11 @@ pub(crate) trait Mode<S: DropScalar> {
     fn mark_fd(&mut self, row: usize, cols: &[usize]);
     /// Isobaric specific heat of `node` at `(p, h)` (see [`state_cp`]).
     fn cp(&mut self, io: &KernelIo<'_>, node: usize, p: S, h: S) -> SolverResult<S>;
+    /// Set the full compositions Y_1 … Y_N of the mixture nodes at the
+    /// iterate, by node index (`None` for a node of a pure fluid).
+    fn set_mixture_y(&mut self, ys: Vec<Option<Vec<S>>>);
+    /// The composition of mixture node `node` at the iterate.
+    fn mixture_y(&self, node: usize) -> Option<&[S]>;
 }
 
 /// Isobaric specific heat of a `(P, h)` state: the backend's own value, else
@@ -178,10 +220,52 @@ pub(crate) fn state_cp(fluid: &dyn FluidModel, p: f64, st: &PHState) -> SolverRe
     })
 }
 
-struct ScalarMode;
+#[derive(Default)]
+struct ScalarMode {
+    ys: Vec<Option<Vec<f64>>>,
+    /// The last mixture state of each node in this evaluation, by its
+    /// exact inputs: the rows read a node's state many times.
+    memo: Vec<Option<(Vec<u64>, MixturePh)>>,
+}
+
+impl ScalarMode {
+    /// The `(P, h, Y)` state of mixture node `node` at the iterate's Y.
+    fn mixture_state(
+        &mut self,
+        io: &KernelIo<'_>,
+        node: usize,
+        m: usize,
+        p: f64,
+        h: f64,
+    ) -> SolverResult<&MixturePh> {
+        let y = self
+            .ys
+            .get(node)
+            .and_then(|v| v.as_deref())
+            .ok_or(SolverError::Invariant("mixture node without a composition"))?;
+        let key = mixture_key(p, h, y);
+        if self.memo.len() < io.ctx.nodes.len() {
+            self.memo.resize_with(io.ctx.nodes.len(), || None);
+        }
+        let hit = matches!(&self.memo[node], Some((k, _)) if *k == key);
+        if !hit {
+            let v = mixture_ph_state(io, node, m, p, h, y)?;
+            self.memo[node] = Some((key, v));
+        }
+        Ok(&self.memo[node].as_ref().expect("filled above").1)
+    }
+}
 
 impl Mode<f64> for ScalarMode {
     fn ph(&mut self, io: &KernelIo<'_>, node: usize, p: f64, h: f64) -> SolverResult<PhS<f64>> {
+        if let Some(m) = io.ctx.node_mixture[node] {
+            let v = self.mixture_state(io, node, m, p, h)?;
+            return Ok(PhS {
+                t: v.st.t,
+                rho: v.st.rho,
+                mu: v.mu,
+            });
+        }
         let st = safe_state_ph(&*io.ctx.node_fluid[node], p, h)?;
         Ok(PhS {
             t: st.t,
@@ -226,6 +310,9 @@ impl Mode<f64> for ScalarMode {
         h: f64,
         _rho: f64,
     ) -> SolverResult<f64> {
+        if let Some(m) = io.ctx.node_mixture[node] {
+            return Ok(self.mixture_state(io, node, m, p, h)?.st.u);
+        }
         safe_internal_energy_ph(&*io.ctx.node_fluid[node], p, h)
     }
 
@@ -233,15 +320,36 @@ impl Mode<f64> for ScalarMode {
     fn mark_fd(&mut self, _row: usize, _cols: &[usize]) {}
 
     fn cp(&mut self, io: &KernelIo<'_>, node: usize, p: f64, h: f64) -> SolverResult<f64> {
+        if let Some(m) = io.ctx.node_mixture[node] {
+            return mixture_cp(&self.mixture_state(io, node, m, p, h)?.st);
+        }
         let f = &*io.ctx.node_fluid[node];
         state_cp(f, p, &safe_state_ph(f, p, h)?)
     }
+
+    fn set_mixture_y(&mut self, ys: Vec<Option<Vec<f64>>>) {
+        self.ys = ys;
+    }
+
+    fn mixture_y(&self, node: usize) -> Option<&[f64]> {
+        self.ys.get(node).and_then(|v| v.as_deref())
+    }
+}
+
+/// Isobaric specific heat of a mixture state; undefined where (∂p/∂ρ)_T = 0
+/// (a single present component inside its dome), which no row can use.
+fn mixture_cp(st: &MixtureState) -> SolverResult<f64> {
+    st.cp.ok_or(SolverError::Fluid(crate::fluids::FluidError::Property(
+        "realMixture: isobaric specific heat undefined (a single present component inside its dome)"
+            .into(),
+    )))
 }
 
 struct DualMode<'c> {
     cache: &'c [Option<DualPropEntry>],
     fd_rows: &'c mut BTreeMap<usize, BTreeSet<usize>>,
     collect: bool,
+    ys: Vec<Option<Vec<Dual>>>,
 }
 
 impl Mode<Dual> for DualMode<'_> {
@@ -254,9 +362,20 @@ impl Mode<Dual> for DualMode<'_> {
             .ok_or(SolverError::Invariant("dual property cache miss"))?;
         let pd = p.d;
         let hd = h.d;
+        let mut t_d = e.der.dt_dp_h * pd + e.der.dt_dh_p * hd;
+        let mut rho_d = e.der.drho_dp_h * pd + e.der.drho_dh_p * hd;
+        if let Some(mix) = &e.mix {
+            let y = self.ys[node]
+                .as_deref()
+                .ok_or(SolverError::Invariant("mixture node without a composition"))?;
+            for (k, yk) in y.iter().enumerate() {
+                t_d += mix.dt_dy[k] * yk.d;
+                rho_d += mix.drho_dy[k] * yk.d;
+            }
+        }
         Ok(PhS {
-            t: Dual::new(e.st.t, e.der.dt_dp_h * pd + e.der.dt_dh_p * hd),
-            rho: Dual::new(e.st.rho, e.der.drho_dp_h * pd + e.der.drho_dh_p * hd),
+            t: Dual::new(e.st.t, t_d),
+            rho: Dual::new(e.st.rho, rho_d),
             mu: Dual::new(e.st.mu, 0.0),
         })
     }
@@ -297,9 +416,25 @@ impl Mode<Dual> for DualMode<'_> {
         let e = self.cache[node]
             .as_ref()
             .ok_or(SolverError::Invariant("dual property cache miss"))?;
+        if e.mix.is_some() {
+            // The mixture's c_p carries no derivative (the adapter's
+            // convention, `MixtureAtComposition`).
+            let v = e.st.cp.ok_or(SolverError::Invariant(
+                "mixture c_p undefined at a cached state",
+            ))?;
+            return Ok(Dual::new(v, 0.0));
+        }
         let v = state_cp(&*io.ctx.node_fluid[node], p.v, &e.st)?;
         let d = e.der.dcp_dp_h.unwrap_or(0.0) * p.d + e.der.dcp_dh_p.unwrap_or(0.0) * h.d;
         Ok(Dual::new(v, if v.is_finite() { d } else { 0.0 }))
+    }
+
+    fn set_mixture_y(&mut self, ys: Vec<Option<Vec<Dual>>>) {
+        self.ys = ys;
+    }
+
+    fn mixture_y(&self, node: usize) -> Option<&[Dual]> {
+        self.ys.get(node).and_then(|v| v.as_deref())
     }
 }
 
@@ -849,6 +984,20 @@ impl NewtonKernel {
             let mut v = Vec::with_capacity(ctx.n_int);
             for &node in &ctx.internal_nodes {
                 let h_prev = prev.h(node).ok_or(SolverError::PrevStateWithoutEnthalpy)?;
+                if let Some(m) = ctx.node_mixture[node] {
+                    // At the previous step's own composition, seeded from it.
+                    let y_prev = ctx
+                        .mixture_y(prev, node)
+                        .ok_or(SolverError::Invariant("previous state without a composition"))?;
+                    let prev_io = KernelIo {
+                        ctx,
+                        state: prev,
+                        prev_state: None,
+                    };
+                    let st = mixture_ph_state(&prev_io, node, m, prev.node_p[node], h_prev, &y_prev)?;
+                    v.push(st.st.u);
+                    continue;
+                }
                 v.push(safe_internal_energy_ph(
                     &*ctx.node_fluid[node],
                     prev.node_p[node],
@@ -878,7 +1027,7 @@ impl NewtonKernel {
         r.clear();
         r.resize(self.dof.n_var, 0.0);
         let mut scratch = std::mem::take(&mut self.scratch_f64);
-        let res = self.residual_generic(io, x, &mut ScalarMode, r, &mut scratch);
+        let res = self.residual_generic(io, x, &mut ScalarMode::default(), r, &mut scratch);
         self.scratch_f64 = scratch;
         res
     }
@@ -906,7 +1055,13 @@ impl NewtonKernel {
         for v in r.iter_mut() {
             *v = S::constant(0.0);
         }
+        if !io.ctx.mixtures.is_empty() {
+            mode.set_mixture_y(self.mixture_compositions(io, x));
+        }
         self.mass_rows(io, x, mode, r)?;
+        if !self.dof.mixture_nodes.is_empty() {
+            self.species_rows(io, x, mode, r)?;
+        }
         self.upwind_face_pass(io, x, mode, sc)?;
         self.momentum_rows(io, x, mode, r, sc)?;
         self.energy_rows(io, x, mode, r, sc)?;
@@ -985,8 +1140,163 @@ impl NewtonKernel {
         Ok(())
     }
 
+    /// The full composition Y_1 … Y_N of every mixture node at the iterate:
+    /// the mass-fraction columns of an internal node with Y_N = 1 − Σ Y_k,
+    /// the state's record for a boundary.
+    fn mixture_compositions<S: Scalar>(&self, io: &KernelIo<'_>, x: &[S]) -> Vec<Option<Vec<S>>> {
+        let ctx = io.ctx;
+        (0..ctx.nodes.len())
+            .map(|node| {
+                ctx.node_mixture[node]?;
+                if let Some((c0, n)) = self.dof.y_cols(node) {
+                    let mut y: Vec<S> = x[c0..c0 + n].to_vec();
+                    let mut last = S::constant(1.0);
+                    for v in &y {
+                        last -= *v;
+                    }
+                    y.push(last);
+                    Some(y)
+                } else {
+                    ctx.mixture_y(io.state, node)
+                        .map(|v| v.into_iter().map(S::constant).collect())
+                }
+            })
+            .collect()
+    }
+
+    /// Mass fraction `k` of the flow that leaves node `up` toward a node of
+    /// mixture `m`: the node's own Y_k for a node of the mixture, the unit
+    /// vector of its component for a node of a pure component fluid.
+    fn upwind_fraction<'y, S: Scalar + 'y>(
+        ctx: &SolverContext,
+        y_of: impl Fn(usize) -> Option<&'y [S]>,
+        m: usize,
+        up: usize,
+        k: usize,
+    ) -> SolverResult<S> {
+        if ctx.node_mixture[up] == Some(m) {
+            return y_of(up)
+                .map(|y| y[k])
+                .ok_or(SolverError::Invariant("mixture node without a composition"));
+        }
+        let c = ctx.component_in(m, up).ok_or(SolverError::Invariant(
+            "branch joins a mixture node to a fluid that is not one of its components",
+        ))?;
+        Ok(S::constant(if c == k { 1.0 } else { 0.0 }))
+    }
+
+    /// Species mass rows (Y_1 … Y_{N−1} of each internal mixture node,
+    /// opposite its mass-fraction columns), in the sign convention of the
+    /// mass rows \[kg/s\]:
+    ///
+    /// ```text
+    ///   Σ_branches q·Y_k,up − (ρ Y_k V − ρⁿ Y_kⁿ Vⁿ)/Δt
+    /// ```
+    ///
+    /// with q the branch flow into the node (−ṁ at its from end, +ṁ at its
+    /// to end) and Y_up the composition of the branch's upstream node (the
+    /// from node at ṁ ≥ 0, as in `upstream_state`).  ρ and V are the mass
+    /// row's, so the N species rows with Y_N = 1 − Σ Y_k sum to the mass row
+    /// exactly.  A steady node reads the mass row's steady form; a steady
+    /// node with no outflow has no composition equation (every term is
+    /// inflow) and holds the composition of its state instead.
+    fn species_rows<S: DropScalar, M: Mode<S>>(
+        &mut self,
+        io: &KernelIo<'_>,
+        x: &[S],
+        mode: &mut M,
+        r: &mut [S],
+    ) -> SolverResult<()> {
+        let ctx = io.ctx;
+        let n_int = ctx.n_int;
+        let transient = self.is_transient(io);
+        for i in 0..n_int {
+            let node = ctx.internal_nodes[i];
+            let Some((c0, n)) = self.dof.y_cols(node) else {
+                continue;
+            };
+            let m = ctx.node_mixture[node].ok_or(SolverError::Invariant(
+                "mass-fraction columns on a node without a mixture",
+            ))?;
+            let y_own: Vec<S> = mode
+                .mixture_y(node)
+                .ok_or(SolverError::Invariant("mixture node without a composition"))?
+                .to_vec();
+            let mut flux = vec![S::constant(0.0); n];
+            let mut has_outflow = false;
+            let mut m_ref = 0.1;
+            for &(j, neg) in &self.mass_incident[i] {
+                let mj = x[n_int + j];
+                let q = if neg { -mj } else { mj };
+                let b = &ctx.branches[j];
+                let up = if mj.value() >= 0.0 {
+                    b.from_idx
+                } else {
+                    b.to_idx
+                };
+                m_ref = js_max(m_ref, mj.value().abs());
+                if up == node {
+                    has_outflow |= q.value() != 0.0;
+                    for k in 0..n {
+                        flux[k] += q * y_own[k];
+                    }
+                } else {
+                    for k in 0..n {
+                        flux[k] += q * Self::upwind_fraction(ctx, |n| mode.mixture_y(n), m, up, k)?;
+                    }
+                }
+            }
+            let law = ctx.volume_laws[node].as_ref();
+            if let (true, Some(dt), Some(prev)) = (transient, self.dt, io.prev_state) {
+                let p_curr = x[i];
+                let rho_curr = self.node_density_at(io, mode, node, p_curr, x)?;
+                let y_prev = ctx
+                    .mixture_y(prev, node)
+                    .ok_or(SolverError::Invariant("previous state without a composition"))?;
+                let (m_curr, m_prev) = match law {
+                    Some(law) => (
+                        rho_curr * law.volume(p_curr, positions_in(x, ctx.interfaces.len())),
+                        prev.node_rho[node] * law.volume_of_state(prev, node),
+                    ),
+                    None => {
+                        let v = ctx.nodes[node].volume;
+                        (rho_curr * v, prev.node_rho[node] * v)
+                    }
+                };
+                for k in 0..n {
+                    r[c0 + k] = flux[k] - (m_curr * y_own[k] - m_prev * y_prev[k]) / dt;
+                }
+            } else if let Some(m0) = law.and_then(|l| l.sealed_mass) {
+                let law = law.expect("sealed mass comes from a volume law");
+                let p_curr = x[i];
+                let rho_curr = self.node_density_at(io, mode, node, p_curr, x)?;
+                let m_curr = rho_curr * law.volume(p_curr, positions_in(x, ctx.interfaces.len()));
+                let y0 = ctx.mixture_y0[node]
+                    .as_deref()
+                    .ok_or(SolverError::Invariant("mixture node without an initial composition"))?;
+                for k in 0..n {
+                    r[c0 + k] = flux[k] - (m_curr * y_own[k] - S::constant(m0 * y0[k])) / SEALED_MASS_TIME;
+                }
+            } else if has_outflow {
+                r[c0..c0 + n].copy_from_slice(&flux);
+            } else {
+                // The precedent of the energy row's degenerate pin: the
+                // frozen state, scaled to a mass flow by the node's flow
+                // scale (`h_power_ref`'s m_ref), with the mass row's sign.
+                let y_pin = ctx
+                    .mixture_y(io.state, node)
+                    .ok_or(SolverError::Invariant("state without a composition"))?;
+                for k in 0..n {
+                    r[c0 + k] = (S::constant(y_pin[k]) - y_own[k]) * m_ref;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The mass balance of every internal node of a transient step at `x`,
-    /// whose residual is `r`; empty in a steady solve.
+    /// whose residual is `r`, followed by the species balances of the mixture
+    /// nodes; empty in a steady solve.
     pub fn node_mass_balances(
         &self,
         io: &KernelIo<'_>,
@@ -997,24 +1307,84 @@ impl NewtonKernel {
         let (true, Some(dt), Some(prev)) = (self.is_transient(io), self.dt, io.prev_state) else {
             return Vec::new();
         };
-        (0..ctx.n_int)
+        let volume_of = |node: usize| match &ctx.volume_laws[node] {
+            Some(law) => law.volume_of_state(prev, node),
+            None => ctx.nodes[node].volume,
+        };
+        let mut out: Vec<NodeMassBalance> = (0..ctx.n_int)
             .map(|i| {
                 let node = ctx.internal_nodes[i];
                 let mut throughput = self.fuel_into_node[node].abs();
                 for &(j, _) in &self.mass_incident[i] {
                     throughput += x[ctx.n_int + j].abs();
                 }
-                let volume = match &ctx.volume_laws[node] {
-                    Some(law) => law.volume_of_state(prev, node),
-                    None => ctx.nodes[node].volume,
-                };
                 NodeMassBalance {
                     imbalance: r[i].abs(),
                     throughput,
-                    content_rate: prev.node_rho[node] * volume / dt,
+                    content_rate: prev.node_rho[node] * volume_of(node) / dt,
                 }
             })
-            .collect()
+            .collect();
+        if !self.dof.mixture_nodes.is_empty() {
+            self.species_mass_balances(io, x, r, dt, prev, volume_of, &mut out);
+        }
+        out
+    }
+
+    /// The mass balance of every species of every internal mixture node,
+    /// appended to `out`: species k < N its own row, species N the mass row
+    /// minus the species rows (the rows sum to the mass row); throughput
+    /// Σ |ṁ|·Y_k,up and content ρⁿ Y_kⁿ Vⁿ/Δt of that species.  A
+    /// composition that cannot be read leaves the node's species out (its
+    /// rows then failed to evaluate, which the residual reports).
+    #[allow(clippy::too_many_arguments)]
+    fn species_mass_balances(
+        &self,
+        io: &KernelIo<'_>,
+        x: &[f64],
+        r: &[f64],
+        dt: f64,
+        prev: &StepState,
+        volume_of: impl Fn(usize) -> f64,
+        out: &mut Vec<NodeMassBalance>,
+    ) {
+        let ctx = io.ctx;
+        let ys = self.mixture_compositions(io, x);
+        for i in 0..ctx.n_int {
+            let node = ctx.internal_nodes[i];
+            let (Some((c0, n)), Some(m), Some(y_prev)) = (
+                self.dof.y_cols(node),
+                ctx.node_mixture[node],
+                ctx.mixture_y(prev, node),
+            ) else {
+                continue;
+            };
+            let content = prev.node_rho[node] * volume_of(node) / dt;
+            let mut rest = r[i];
+            for k in 0..=n {
+                let imbalance = if k < n {
+                    rest -= r[c0 + k];
+                    r[c0 + k].abs()
+                } else {
+                    rest.abs()
+                };
+                let mut throughput = 0.0;
+                for &(j, _) in &self.mass_incident[i] {
+                    let mj = x[ctx.n_int + j];
+                    let b = &ctx.branches[j];
+                    let up = if mj >= 0.0 { b.from_idx } else { b.to_idx };
+                    let Ok(yk) = Self::upwind_fraction(ctx, |n| ys[n].as_deref(), m, up, k) else {
+                        continue;
+                    };
+                    throughput += mj.abs() * yk;
+                }
+                out.push(NodeMassBalance {
+                    imbalance,
+                    throughput,
+                    content_rate: content * y_prev[k],
+                });
+            }
+        }
     }
 
     /// Density of internal node `node` at the iterate: ρ(P, h) on the
@@ -1621,7 +1991,7 @@ impl NewtonKernel {
                 hi_t = ph.t.value();
             } else {
                 hi_t = state.node_t[hi_node];
-                hi_rho = ScalarMode.rho_pt(io, hi_node, p_hi, hi_t)?;
+                hi_rho = ScalarMode::default().rho_pt(io, hi_node, p_hi, hi_t)?;
             }
         }
         let kappa = if ctx.has_species
@@ -1639,6 +2009,12 @@ impl NewtonKernel {
             // mixture isentropic exponent.
             match state.quality(hi_node) {
                 Some(q) if q > 0.0 && q < 1.0 => None,
+                _ if ctx.node_mixture[hi_node].is_some() => {
+                    // The frozen-composition sound speed of the Dalton state
+                    // (design §1.3), κ = a²ρ/P as `orifice_kappa` forms it.
+                    let fluid = self.fluid_at_iterate(io, mode, hi_node)?;
+                    orifice_kappa(&*fluid, p_hi, hi_t, hi_rho)
+                }
                 _ => orifice_kappa(&*ctx.node_fluid[hi_node], p_hi, hi_t, hi_rho),
             }
         };
@@ -1859,6 +2235,29 @@ impl NewtonKernel {
         } else {
             Ok(S::constant(io.state.node_t[node]))
         }
+    }
+
+    /// The fluid model of `node` at the iterate: the composition adapter at
+    /// the iterate's Y (values) for a mixture node, else `node_fluid`.  For
+    /// the value-only closures, whose dual-path entries are FD-patched over
+    /// the node's columns, mass fractions included.
+    fn fluid_at_iterate<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &M,
+        node: usize,
+    ) -> SolverResult<crate::components::SharedFluid> {
+        let ctx = io.ctx;
+        let Some(m) = ctx.node_mixture[node] else {
+            return Ok(ctx.node_fluid[node].clone());
+        };
+        let y: Vec<f64> = mode
+            .mixture_y(node)
+            .ok_or(SolverError::Invariant("mixture node without a composition"))?
+            .iter()
+            .map(|v| v.value())
+            .collect();
+        Ok(std::sync::Arc::new(ctx.mixtures[m].mixture.at_composition(&y)?))
     }
 
     /// Turbine and compressor momentum rows: the machine's mass-flow law.
@@ -2152,11 +2551,24 @@ impl NewtonKernel {
         let comp = b.component.as_ref();
         let dt = self.dt;
         let transient = self.is_transient(io);
-        let UpstreamState { rho, mu, up_t, .. } = *up;
+        let UpstreamState {
+            up_node,
+            rho,
+            mu,
+            up_t,
+            ..
+        } = *up;
+        // A component that reads the fluid (a user component's `args.fluid`)
+        // sees a mixture at the upstream composition of the iterate.
+        let up_fluid = if ctx.node_mixture[up_node].is_some() {
+            Some(self.fluid_at_iterate(io, mode, up_node)?)
+        } else {
+            None
+        };
         let drop_ctx = DropContext {
             t: self.t,
             temperature: Some(up_t),
-            fluid: Some(&ctx.branch_fluid[j]),
+            fluid: Some(up_fluid.as_ref().unwrap_or(&ctx.branch_fluid[j])),
             p_from: Some(p_from.value()),
             p_to: Some(p_to.value()),
         };
@@ -2473,12 +2885,18 @@ impl NewtonKernel {
             } else {
                 let p_up = self.pressure_at(io, up, x).value();
                 let h_up = self.node_h_from_x(io, up, x)?.value();
-                let ph_up = safe_state_ph(&*ctx.node_fluid[up], p_up, h_up)?;
+                let fluid = self.fluid_at_iterate(io, mode, up)?;
+                let ph_up = safe_state_ph(&*fluid, p_up, h_up)?;
+                let branch_fluid = if ctx.node_mixture[up].is_some() {
+                    &fluid
+                } else {
+                    &ctx.branch_fluid[j]
+                };
                 let heat = b.component.branch_heat(
                     mdot.value(),
                     ph_up.t,
                     ph_up.cp.unwrap_or(0.0),
-                    Some(&ctx.branch_fluid[j]),
+                    Some(branch_fluid),
                     Some(p_up),
                     Some(h_up),
                 )?;
@@ -3017,9 +3435,54 @@ impl NewtonKernel {
     ) -> Option<Vec<Option<DualPropEntry>>> {
         let ctx = io.ctx;
         let mut cache = vec![None; ctx.nodes.len()];
+        let ys = if ctx.mixtures.is_empty() {
+            Vec::new()
+        } else {
+            self.mixture_compositions(io, x)
+        };
         for (id, slot) in cache.iter_mut().enumerate() {
             // Frozen-T nodes never read the cache.
             if !self.use_ph[id] {
+                continue;
+            }
+            if let Some(m) = ctx.node_mixture[id] {
+                let p = match ctx.nodes[id].internal {
+                    Some(col) => x[col],
+                    None => io.state.node_p[id],
+                };
+                let h = self.node_h_from_x(io, id, x).ok()?;
+                let y = ys[id].as_deref()?;
+                let v = mixture_ph_state(io, id, m, p, h, y).ok()?;
+                let MixturePhPartials {
+                    drho_dp_h,
+                    drho_dh_p,
+                    dt_dp_h,
+                    dt_dh_p,
+                    drho_dy,
+                    dt_dy,
+                } = v.st.ph.clone()?;
+                let phase = v.st.phase();
+                *slot = Some(DualPropEntry {
+                    st: PHState {
+                        t: v.st.t,
+                        rho: v.st.rho,
+                        quality: None,
+                        mu: v.mu,
+                        k: None,
+                        cp: v.st.cp,
+                        phase,
+                    },
+                    der: PHDerivatives {
+                        drho_dp_h,
+                        drho_dh_p,
+                        dt_dp_h,
+                        dt_dh_p,
+                        dcp_dp_h: None,
+                        dcp_dh_p: None,
+                        phase,
+                    },
+                    mix: Some(MixtureYPartials { drho_dy, dt_dy }),
+                });
                 continue;
             }
             let f: &dyn FluidModel = &*ctx.node_fluid[id];
@@ -3034,7 +3497,7 @@ impl NewtonKernel {
             let (cp, ch) = clamp_to_valid_ph_for(f, p, h);
             let st = safe_state_ph(f, cp, ch).ok()?;
             let der = f.derivatives_ph(cp, ch).ok()?;
-            *slot = Some(DualPropEntry { st, der });
+            *slot = Some(DualPropEntry { st, der, mix: None });
         }
         Some(cache)
     }
@@ -3138,6 +3601,7 @@ impl NewtonKernel {
                 // The FD marks depend only on the flow directions (values),
                 // identical in every pass.
                 collect: k == 0,
+                ys: Vec::new(),
             };
             if let Err(e) = self.residual_generic(io, &x_dual, &mut mode, &mut r_dual, &mut scratch)
             {

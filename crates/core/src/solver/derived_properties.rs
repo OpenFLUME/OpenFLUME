@@ -64,7 +64,13 @@ pub fn node_derived_properties(
         };
     }
 
-    let fluid = &ctx.node_fluid[node];
+    // A mixture node reports at its own composition.
+    let Ok(fluid) = ctx.fluid_of(state, node) else {
+        return NodeStateProperties {
+            viscosity,
+            ..Default::default()
+        };
+    };
     if fluid.capabilities().enthalpy_state {
         let h = match state.h(node) {
             Some(h) => Some(h),
@@ -258,7 +264,9 @@ pub fn branch_derived_properties(
     let two_phase_up = matches!(state.quality(up), Some(q) if q > 0.0 && q < 1.0);
     let orifice_uses_y = b.closure == MomentumClosure::Orifice
         && !two_phase_up
-        && orifice_kappa(&*ctx.node_fluid[up], state.node_p[up], up_t, rho).is_some();
+        && ctx
+            .fluid_of(state, up)
+            .is_ok_and(|f| orifice_kappa(&*f, state.node_p[up], up_t, rho).is_some());
 
     // A restriction fed by a two-phase mixture uses the homogeneous-equilibrium
     // flow law, so its dP is the endpoint drop too.
@@ -286,10 +294,17 @@ pub fn branch_derived_properties(
     {
         p_from - p_to
     } else {
+        // A mixture upstream at its own composition, as the momentum row
+        // reads it.
+        let up_fluid = if ctx.node_mixture[up].is_some() {
+            Some(ctx.fluid_of(state, up)?)
+        } else {
+            None
+        };
         let dctx = DropContext {
             t,
             temperature: Some(up_t),
-            fluid: Some(&ctx.branch_fluid[j]),
+            fluid: Some(up_fluid.as_ref().unwrap_or(&ctx.branch_fluid[j])),
             p_from: Some(p_from),
             p_to: Some(p_to),
         };

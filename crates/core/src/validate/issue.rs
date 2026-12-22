@@ -530,6 +530,8 @@ pub enum ValidationIssue {
     },
     #[error("Node {node}: {field} does not apply to a realMixture node")]
     MixtureNodeField { node: NodeId, field: &'static str },
+    #[error("Node {node}: partialPressures applies only to a node of a realMixture fluid")]
+    PartialPressuresWithoutMixture { node: NodeId },
     #[error(
         "Branch {id} connects \"{from}\" and \"{to}\"; a branch joins a realMixture node only to a node of the same mixture or of one of its components"
     )]
@@ -713,7 +715,8 @@ impl ValidationIssue {
             | ValidationIssue::NodeComplianceBoundary { node }
             | ValidationIssue::NodeComplianceGasCushion { node }
             | ValidationIssue::MixtureComposition { node, .. }
-            | ValidationIssue::MixtureNodeField { node, .. } => {
+            | ValidationIssue::MixtureNodeField { node, .. }
+            | ValidationIssue::PartialPressuresWithoutMixture { node } => {
                 Some((EntityKind::Node, node.as_str()))
             }
             ValidationIssue::MixtureBranchFluids { id, .. }

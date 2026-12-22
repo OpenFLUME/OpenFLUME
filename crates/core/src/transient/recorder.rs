@@ -25,6 +25,7 @@ use crate::schema::{
 };
 use crate::schema::{InterfaceId, InterfaceTransientResult};
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
+use crate::solver::mixture::composition_report;
 use crate::solver::derived_properties::{
     BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
 };
@@ -204,6 +205,9 @@ pub fn init_transient_results(
             }),
             phase: None,
             mass_fractions: None,
+            mole_fractions: None,
+            partial_pressures: None,
+            condensate_fractions: None,
         };
         if ctx.is_real_fluid {
             r.phase = Some(vec![state.phase(i).map(|p| p.as_str().to_string())]);
@@ -212,6 +216,15 @@ pub fn init_transient_results(
             && let Some(y) = &state.node_y[i]
         {
             r.mass_fractions = Some(y.iter().map(|(k, v)| (k.clone(), vec![*v])).collect());
+        }
+        if let Some(c) = composition_report(ctx, state, i) {
+            let series = |m: IndexMap<String, f64>| -> IndexMap<String, Vec<f64>> {
+                m.into_iter().map(|(k, v)| (k, vec![v])).collect()
+            };
+            r.mass_fractions = Some(series(c.mass_fractions));
+            r.mole_fractions = Some(series(c.mole_fractions));
+            r.partial_pressures = Some(series(c.partial_pressures));
+            r.condensate_fractions = Some(series(c.condensate_fractions));
         }
         nodes.insert(n.id.clone(), r);
     }
@@ -348,6 +361,21 @@ pub fn record_transient_step(
                     arr.push(*v);
                 }
             }
+        }
+        if let Some(c) = composition_report(ctx, state, i) {
+            let push = |series: Option<&mut IndexMap<String, Vec<f64>>>, m: IndexMap<String, f64>| {
+                if let Some(series) = series {
+                    for (k, v) in m {
+                        if let Some(arr) = series.get_mut(&k) {
+                            arr.push(v);
+                        }
+                    }
+                }
+            };
+            push(r.mass_fractions.as_mut(), c.mass_fractions);
+            push(r.mole_fractions.as_mut(), c.mole_fractions);
+            push(r.partial_pressures.as_mut(), c.partial_pressures);
+            push(r.condensate_fractions.as_mut(), c.condensate_fractions);
         }
     }
     for j in 0..ctx.n_branch {
@@ -700,6 +728,18 @@ pub fn build_partial(
                     phase: r.phase.as_ref().map(|v| sl_gen(v, n)),
                     mass_fractions: r
                         .mass_fractions
+                        .as_ref()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
+                    mole_fractions: r
+                        .mole_fractions
+                        .as_ref()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
+                    partial_pressures: r
+                        .partial_pressures
+                        .as_ref()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
+                    condensate_fractions: r
+                        .condensate_fractions
                         .as_ref()
                         .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
                 },

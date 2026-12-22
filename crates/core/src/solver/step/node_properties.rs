@@ -2,7 +2,8 @@
 
 use crate::fluids::{FluidModelExt, MixtureFluidModel};
 use crate::solver::props::safe_state_ph;
-use crate::solver::types::{SolverContext, SolverResult, StepState};
+use crate::solver::mixture::mixture_state_ph;
+use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
 
 // ──────────────────────────────────────────────────────────────────────────
 // Helpers shared by the outer Picard loop of one attempt
@@ -56,7 +57,17 @@ pub(super) fn sync_extended_node(
 ) -> SolverResult<f64> {
     let delta_h = (h_curr - state.h_or_nan(node)).abs();
     set_h(state, node, h_curr);
-    let ph = safe_state_ph(&*ctx.node_fluid[node], p_curr, h_curr)?;
+    let ph = if let Some(m) = ctx.node_mixture[node] {
+        // The residual's own flash: the published composition, seeded from
+        // the state the solve iterated on, so ρ and T are the values the
+        // inner Newton's rows held.
+        let y = ctx
+            .mixture_y(state, node)
+            .ok_or(SolverError::Invariant("mixture node without a composition"))?;
+        mixture_state_ph(ctx, state, node, m, p_curr, h_curr, &y)?.ph_state()
+    } else {
+        safe_state_ph(&*ctx.node_fluid[node], p_curr, h_curr)?
+    };
     publish_ph(state, node, &ph);
     Ok(delta_h)
 }
@@ -69,6 +80,14 @@ pub(super) fn refresh_node_properties(
     state: &mut StepState,
 ) -> SolverResult<()> {
     for &node in ctx.internal_nodes.iter().chain(ctx.boundary_nodes.iter()) {
+        // An internal mixture node's properties were published from its
+        // (P, h, Y) by the residual's own flash (`sync_extended_node`); a
+        // second flash seeded from that result would move them by the flash
+        // tolerance.  A mixture boundary keeps its composition, the one its
+        // adapter holds.
+        if ctx.node_mixture[node].is_some() && ctx.nodes[node].internal.is_some() {
+            continue;
+        }
         let p = state.node_p[node];
         let t = state.node_t[node];
         let fluid = &ctx.node_fluid[node];

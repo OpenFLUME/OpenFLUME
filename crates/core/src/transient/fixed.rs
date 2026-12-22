@@ -217,6 +217,7 @@ impl FixedRun {
         // Stateful extensions advance only from a genuinely converged step.
         if res.converged() {
             check_exchanger_outlets(&run.ctx, &run.state)?;
+            crate::solver::mixture::check_mixture_outflows(&run.ctx, &run.state)?;
             let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
             run.history.record_tt_wf(s);
             let f = update_fluid_front_states(&mut run.ctx, &run.state, Some(dt), None);

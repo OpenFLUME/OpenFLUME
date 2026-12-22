@@ -447,6 +447,30 @@ pub struct SteadyNodeResult {
         deserialize_with = "nan::opt_map"
     )]
     pub mass_fractions: Option<IndexMap<String, f64>>,
+    /// Mole fractions of a realMixture node, by component.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub mole_fractions: Option<IndexMap<String, f64>>,
+    /// Partial pressures \[Pa\] of a realMixture node, by component (the
+    /// vapor pressure of a component inside its dome, 0 for an absent one).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub partial_pressures: Option<IndexMap<String, f64>>,
+    /// Condensate mass fraction of each component of a realMixture node (the
+    /// share of the component's mass that is liquid fog; 0 outside its dome
+    /// or when absent).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub condensate_fractions: Option<IndexMap<String, f64>>,
 }
 
 /// Flow regime of a `nozzle` at its back pressure (`components::nozzle`).
@@ -1276,6 +1300,28 @@ pub struct TransientNodeResult {
         deserialize_with = "nan::opt_map_vec"
     )]
     pub mass_fractions: Option<IndexMap<String, Vec<f64>>>,
+    /// Mole fractions of a realMixture node per sample, by component.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map_vec"
+    )]
+    pub mole_fractions: Option<IndexMap<String, Vec<f64>>>,
+    /// Partial pressures \[Pa\] of a realMixture node per sample.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map_vec"
+    )]
+    pub partial_pressures: Option<IndexMap<String, Vec<f64>>>,
+    /// Condensate mass fraction of each component of a realMixture node per
+    /// sample.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map_vec"
+    )]
+    pub condensate_fractions: Option<IndexMap<String, Vec<f64>>>,
 }
 
 /// Trajectories of one branch.

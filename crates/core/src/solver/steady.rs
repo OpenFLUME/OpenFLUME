@@ -16,6 +16,7 @@ use super::context::{
 use super::derived_properties::{branch_derived_properties, conductor_heat_flux, node_derived_map};
 use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
 use super::heat_exchanger::heat_exchanger_results;
+use super::mixture::{check_mixture_outflows, composition_report};
 use super::junction_summary::compute_junction_summaries;
 use super::step::{CancelToken, SolveStepResult, solve_state_step};
 use super::step_controls::{StepControls, steady_step_controls};
@@ -187,6 +188,9 @@ pub fn solve_steady(
         l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)?;
     }
 
+    if res.converged() {
+        check_mixture_outflows(&ctx, &state)?;
+    }
     let mut result = pack_steady_result(
         &ctx,
         config,
@@ -370,6 +374,9 @@ fn pack_steady_result(
             quality: None,
             phase: None,
             mass_fractions: None,
+            mole_fractions: None,
+            partial_pressures: None,
+            condensate_fractions: None,
         };
         if ctx.is_real_fluid {
             r.quality = state.quality(i);
@@ -379,6 +386,12 @@ fn pack_steady_result(
             && let Some(y) = &state.node_y[i]
         {
             r.mass_fractions = Some((**y).clone());
+        }
+        if let Some(c) = composition_report(ctx, state, i) {
+            r.mass_fractions = Some(c.mass_fractions);
+            r.mole_fractions = Some(c.mole_fractions);
+            r.partial_pressures = Some(c.partial_pressures);
+            r.condensate_fractions = Some(c.condensate_fractions);
         }
         nodes.insert(node.id.clone(), r);
     }

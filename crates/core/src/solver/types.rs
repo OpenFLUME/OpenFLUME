@@ -736,6 +736,9 @@ pub struct SolverContext {
     /// Per node index: the `fluids` key of the node's fluid (`""` for the
     /// default fluid).
     pub node_fluid_key: Vec<String>,
+    /// Per node index: the initial composition of a mixture node, in
+    /// component order.
+    pub mixture_y0: Vec<Option<Vec<f64>>>,
 }
 
 impl std::fmt::Debug for SolverContext {

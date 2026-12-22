@@ -125,6 +125,7 @@ pub fn build_solver_context_resolved(
         mixtures,
         node_mixture,
         node_fluid_key,
+        mixture_y0,
     } = build_fluid_assignment(config, &fluid, &nodes, &branches)?;
 
     let junctions = build_junctions(config, &branch_index, &node_index)?;
@@ -271,6 +272,7 @@ pub fn build_solver_context_resolved(
         mixtures,
         node_mixture,
         node_fluid_key,
+        mixture_y0,
     };
     if !ctx.shafts.is_empty() {
         super::turbomachinery::apply_shaft_speeds(&mut ctx);
@@ -449,6 +451,7 @@ struct AssignedFluids {
     mixtures: Vec<SolverMixture>,
     node_mixture: Vec<Option<usize>>,
     node_fluid_key: Vec<String>,
+    mixture_y0: Vec<Option<Vec<f64>>>,
 }
 
 /// The initial mass fractions of a mixture node, in component order, and
@@ -569,6 +572,7 @@ fn build_fluid_assignment(
     // Only the mixtures some node holds take part in the solve.
     let mut mixtures: Vec<SolverMixture> = Vec::new();
     let mut node_mixture = vec![None; nodes.len()];
+    let mut mixture_y0 = vec![None; nodes.len()];
     for (i, n) in nodes.iter().enumerate() {
         let Some(spec_idx) = mixture_specs
             .iter()
@@ -586,6 +590,7 @@ fn build_fluid_assignment(
         node_mixture[i] = Some(m);
         let (y, _) = initial_composition(&mixtures[m], &n.config)?;
         node_fluid[i] = Arc::new(mixtures[m].mixture.at_composition(&y)?);
+        mixture_y0[i] = Some(y);
     }
     for (j, b) in branches.iter().enumerate() {
         if node_mixture[b.from_idx].is_some() {
@@ -600,6 +605,7 @@ fn build_fluid_assignment(
         mixtures,
         node_mixture,
         node_fluid_key,
+        mixture_y0,
     })
 }
 

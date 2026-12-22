@@ -85,6 +85,9 @@ impl OuterLoop<'_> {
             max_delta_h: 0.0,
             max_delta_t: 0.0,
         };
+        // The compositions first: a mixture node's properties are published
+        // at its new (P, h, Y).
+        crate::solver::mixture::publish_mass_fractions(ctx, state, &self.kernel.dof, &self.x);
         for i in 0..n_int {
             let node = ctx.internal_nodes[i];
             let p_curr = self.x[self.kernel.dof.internal_pressure_col(node)];

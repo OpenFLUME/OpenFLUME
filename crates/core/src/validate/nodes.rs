@@ -169,7 +169,9 @@ pub fn validate_nodes(config: &ResolvedNetworkConfig) -> NodeValidation {
                             node.id
                         ));
                     }
-                    if !pressure_set {
+                    // A mixture node's partialPressures set its pressure
+                    // (their sum).
+                    if !pressure_set && node.partial_pressures.is_none() {
                         errors.push_other(format!(
                             "Internal node {} must have initial pressure in transient mode",
                             node.id

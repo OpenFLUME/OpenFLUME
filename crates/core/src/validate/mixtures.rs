@@ -66,6 +66,13 @@ pub fn validate_mixtures(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue>
     if config.fluid.model == FluidModelKind::RealMixture {
         errors.push(ValidationIssue::MixtureAsDefaultFluid);
     }
+    for node in &config.nodes {
+        if node.partial_pressures.is_some() && node_mixture(config, node).is_none() {
+            errors.push(ValidationIssue::PartialPressuresWithoutMixture {
+                node: node.id.clone(),
+            });
+        }
+    }
     let mut any_mixture = false;
     for (name, spec) in config.fluids.iter().flatten() {
         if spec.model != FluidModelKind::RealMixture {

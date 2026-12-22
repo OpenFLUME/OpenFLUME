@@ -162,8 +162,8 @@ pub(super) fn seed_node_enthalpies(ctx: &SolverContext, state: &mut StepState) -
     Ok(())
 }
 
-/// Warm start: the pressure and mass-flow entries of the unknown vector from
-/// the current state.  The energy entries (if any) are zero until
+/// Warm start: the pressure, mass-flow, interface and mass-fraction entries
+/// of the unknown vector from the current state.  The energy entries (if any) are zero until
 /// [`seed_coupled_enthalpies`] / [`seed_extended_enthalpies`] set them.
 pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &DofMap) -> Vec<f64> {
     let mut x = vec![0.0; dof.n_var];
@@ -176,6 +176,7 @@ pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &Dof
     for k in 0..dof.n_iface {
         x[dof.position_col(k)] = state.iface_x[k];
     }
+    crate::solver::mixture::fill_mass_fractions(ctx, state, dof, &mut x);
     x
 }
 
@@ -331,7 +332,8 @@ pub(super) fn seed_extended_enthalpies(
 ) -> SolverResult<()> {
     for &node in &dof.energy_nodes {
         let n = &ctx.nodes[node];
-        let fluid = &ctx.node_fluid[node];
+        // A mixture node at the composition of the state its h belongs to.
+        let fluid = &ctx.fluid_of(cfg.prev_state.unwrap_or(state), node)?;
         let (h_prev, p_prev) = match cfg.prev_state {
             Some(p) => (p.h_or_nan(node), p.node_p[node]),
             None => (state.h_or_nan(node), state.node_p[node]),
