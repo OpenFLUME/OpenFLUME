@@ -19,12 +19,13 @@ use crate::scalar::Scalar;
 /// central-difference pressure column visits two).
 const WAYS: usize = 4;
 
-/// Inputs of a law, as bits.
-type Key = [u64; 5];
+/// Inputs of a law, as bits: the scalar inputs, then the composition of a
+/// mixture state, one entry per component.
+type Key = Vec<u64>;
 
 /// A law's value and, once a dual evaluation asked for them, its partials
 /// with respect to its three scalar inputs.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Entry {
     key: Key,
     value: f64,
@@ -38,11 +39,7 @@ pub(crate) struct LawMemo {
 }
 
 fn key(inputs: &[f64]) -> Key {
-    let mut k = [0; 5];
-    for (slot, v) in k.iter_mut().zip(inputs) {
-        *slot = v.to_bits();
-    }
-    k
+    inputs.iter().map(|v| v.to_bits()).collect()
 }
 
 impl LawMemo {
@@ -58,12 +55,14 @@ impl LawMemo {
         }
     }
 
-    fn find(&mut self, j: usize, k: &Key) -> Option<Entry> {
+    /// The value and partials held for `k`, moved to the front of the slot.
+    fn find(&mut self, j: usize, k: &Key) -> Option<(f64, Option<[f64; 3]>)> {
         let slot = &mut self.slots[j];
         let i = slot.iter().position(|e| &e.key == k)?;
         let e = slot.remove(i);
+        let found = (e.value, e.partials);
         slot.insert(0, e);
-        Some(e)
+        Some(found)
     }
 
     fn put(&mut self, j: usize, e: Entry) {
@@ -84,8 +83,8 @@ impl LawMemo {
         value: impl FnOnce() -> FluidResult<f64>,
     ) -> FluidResult<f64> {
         let k = key(inputs);
-        if let Some(e) = self.find(j, &k) {
-            return Ok(e.value);
+        if let Some((value, _)) = self.find(j, &k) {
+            return Ok(value);
         }
         let v = value()?;
         self.put(
@@ -108,12 +107,7 @@ impl LawMemo {
         with_partials: impl FnOnce() -> FluidResult<(f64, [f64; 3])>,
     ) -> FluidResult<(f64, [f64; 3])> {
         let k = key(inputs);
-        if let Some(Entry {
-            value,
-            partials: Some(p),
-            ..
-        }) = self.find(j, &k)
-        {
+        if let Some((value, Some(p))) = self.find(j, &k) {
             return Ok((value, p));
         }
         let (v, p) = with_partials()?;
@@ -139,4 +133,20 @@ pub(crate) fn lift<S: Scalar>(v: f64, partials: [f64; 3], x: [S; 3]) -> S {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inputs_that_differ_past_the_fifth_entry_are_distinct_keys() {
+        // A three-component mixture's law: (P, h, P_out, Y_1, Y_2, Y_3).
+        let mut memo = LawMemo::new(1);
+        let a = [1e5, 2e4, 5e4, 0.2, 0.3, 0.5];
+        let b = [1e5, 2e4, 5e4, 0.2, 0.3, 0.4];
+        assert_eq!(memo.value(0, &a, || Ok(1.0)).unwrap(), 1.0);
+        assert_eq!(memo.value(0, &b, || Ok(2.0)).unwrap(), 2.0);
+        assert_eq!(memo.value(0, &a, || Ok(3.0)).unwrap(), 1.0);
+    }
 }

@@ -618,6 +618,17 @@ impl MixtureState {
             .collect()
     }
 
+    /// Whether a present component lies inside its saturation dome
+    /// (`0 < q_k < 1`): its condensate is in phase equilibrium with its
+    /// vapor, so the mixture is two-phase although [`Self::phase`] reports
+    /// a gas carrying fog as vapor.
+    pub fn has_two_phase_component(&self) -> bool {
+        self.components
+            .iter()
+            .flatten()
+            .any(|c| matches!(c.quality, Some(q) if q > 0.0 && q < 1.0))
+    }
+
     /// (∂u/∂ρ)_T,Y = (p − T (∂p/∂T)_ρ)/ρ².
     pub fn du_drho(&self) -> f64 {
         (self.p - self.t * self.dp_dt) / (self.rho * self.rho)

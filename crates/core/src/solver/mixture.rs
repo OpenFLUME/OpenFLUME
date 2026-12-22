@@ -70,6 +70,20 @@ pub fn mixture_state_ph(
     Ok(MixturePh { st, mu })
 }
 
+/// Whether mixture node `node` at its published `(ρ, T, Y)` in `state` has a
+/// component inside its dome ([`MixtureState::has_two_phase_component`]):
+/// the mixture counterpart of a pure node's quality in (0, 1), read from
+/// the same published state.  False for a pure node and for a state that
+/// cannot be evaluated.
+pub fn mixture_in_dome(ctx: &SolverContext, state: &StepState, node: usize) -> bool {
+    let (Some(mix), Some(y)) = (ctx.mixture_of(node), ctx.mixture_y(state, node)) else {
+        return false;
+    };
+    mix.mixture
+        .state_rho_t(state.node_rho[node], state.node_t[node], &y, false)
+        .is_ok_and(|st| st.has_two_phase_component())
+}
+
 /// The implied last fraction Y_N = 1 − Σ Y_k of the free fractions,
 /// subtracted in column order: the operation order of the kernel's
 /// composition (`kernel::NewtonKernel::mixture_compositions`), so a

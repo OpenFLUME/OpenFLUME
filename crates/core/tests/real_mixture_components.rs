@@ -7,6 +7,7 @@ mod support;
 use std::sync::Arc;
 
 use openflume_core::components::heated_pipe::miropolskii_pipe_h_stub;
+use openflume_core::components::isentrope::{Isentrope, hem_mass_flux, search_floor};
 use openflume_core::components::{BranchComponent, DropContext, HeatedPipe, Nozzle, SharedFluid};
 use openflume_core::fluids::{DaltonMixture, FluidModel, FluidModelExt, RealFluid};
 use openflume_core::math::DetMath;
@@ -451,15 +452,16 @@ fn assert_jacobians_agree(config: &NetworkConfig, steps: usize) {
 }
 
 /// [`assert_jacobians_agree`] at the advanced state's vector as `edit`
-/// changes it.  The columns `edit` returns are mixture h columns inside a
-/// dome, where ρ = 1/(v_f + (h − h_f) v_fg/h_fg) curves enough that the
-/// kernel's one-sided 100 J/kg step misses the slope by Δv/v ≈ 1e-3: their
-/// reference is the central difference of the residual at ±100 J/kg, whose
-/// truncation (Δv/v)² ≈ 1e-6 is inside REL.
+/// changes it.  The columns `edit` returns, with a step, are mixture
+/// columns inside a dome, where ρ curves enough that the kernel's one-sided
+/// step misses the slope (in h, ρ = 1/(v_f + (h − h_f) v_fg/h_fg): Δv/v ≈
+/// 1e-3 at 100 J/kg): their reference is the central difference of the
+/// residual at ± the step, whose truncation is the square of that, inside
+/// REL.
 fn assert_jacobians_agree_at(
     config: &NetworkConfig,
     steps: usize,
-    edit: impl Fn(&SolverContext, &mut Vec<f64>) -> Vec<usize>,
+    edit: impl Fn(&SolverContext, &mut Vec<f64>) -> Vec<(usize, f64)>,
 ) {
     let (ctx, state) = advance(config, steps);
     let prev = state.clone();
@@ -479,8 +481,7 @@ fn assert_jacobians_agree_at(
             .r0
             .unwrap()
     };
-    for &k in &central {
-        let dh = 100.0;
+    for &(k, dh) in &central {
         let (mut xp, mut xm) = (x.clone(), x.clone());
         xp[k] += dh;
         xm[k] -= dh;
@@ -553,9 +554,7 @@ fn a_boiling_model_on_a_heated_pipe_at_a_mixture_node_is_refused() {
 /// fed through a pipe into a mixture node that holds no helium, so its
 /// stream lies inside nitrogen's dome; a heated pipe (UA = 2 W/K, wall at
 /// 120 K) takes it to a second mixture node, drawn off at 1.2 g/s by a flow
-/// source (a restriction would read the two-phase pure node by the
-/// homogeneous-equilibrium law and the mixture node by its frozen sound
-/// speed, so the pure limit would differ there).
+/// source.
 fn dome_heated_pipe() -> Value {
     let mut inlet = node("inlet", "boundary", 2.2e5, 0.0, json!({ "fluid": "n2" }));
     inlet.as_object_mut().unwrap().remove("temperature");
@@ -687,8 +686,211 @@ fn the_hybrid_jacobian_matches_finite_differences_with_a_heated_pipe_fed_inside_
             .map(|(id, q)| {
                 let i = ctx.internal_index(id).unwrap();
                 x[h0 + i] = n2.enthalpy_pq(x[i], q).unwrap();
-                h0 + i
+                (h0 + i, 100.0)
             })
             .collect()
     });
+}
+
+/// Steady: saturated nitrogen (2.2 bar, quality 0.5, a pure `n2` boundary)
+/// fed through a pipe into a mixture node that holds no helium, vented
+/// through `restriction` to a mixture boundary at `p_out`: the vent's
+/// upstream state lies inside nitrogen's dome.
+fn dome_restriction(restriction: Value, p_out: f64) -> Value {
+    let mut inlet = node("inlet", "boundary", 2.2e5, 0.0, json!({ "fluid": "n2" }));
+    inlet.as_object_mut().unwrap().remove("temperature");
+    inlet["quality"] = json!(0.5);
+    model(
+        "steady",
+        vec![
+            inlet,
+            node("sat", "internal", 2.1e5, 90.0, gas(0.0)),
+            node("out", "boundary", p_out, 300.0, gas(0.0)),
+        ],
+        json!([
+            { "id": "feed", "from": "inlet", "to": "sat", "component": { "type": "pipe",
+              "length": 1.0, "diameter": 0.01, "roughness": 1e-6 } },
+            { "id": "vent", "from": "sat", "to": "out", "component": restriction }
+        ]),
+    )
+}
+
+fn orifice() -> Value {
+    json!({ "type": "orifice", "area": 2e-6, "cd": 0.6 })
+}
+
+fn valve() -> Value {
+    json!({ "type": "valve", "area": 4e-6, "cd": 0.6, "position": 0.5 })
+}
+
+/// The homogeneous-equilibrium flux of `fluid` from `(p, h)` into `p_out`
+/// and the critical pressure p* of its isentrope.
+fn hem(fluid: &dyn FluidModel, p: f64, h: f64, p_out: f64) -> (f64, f64) {
+    let g = hem_mass_flux(fluid, p, h, p_out).unwrap();
+    let ise = Isentrope::new(fluid, p, h).unwrap();
+    let (p_star, _) = ise.critical(search_floor(fluid, 1.0)).unwrap();
+    (g, p_star)
+}
+
+#[test]
+fn the_homogeneous_equilibrium_flux_of_a_pure_nitrogen_mixture_is_the_pure_fluids() {
+    // Reference: the HEM flux of pure HEOS nitrogen (Dyer et al., AIAA
+    // 2007-5702, eq. 29) from saturated nitrogen at 2.2 bar, quality 0.2
+    // and 0.5.  Tolerance 1e-9 relative: the Dalton state at Y = (0, 1) is
+    // nitrogen's own HEOS state through flashes converged to 1e-13, and the
+    // golden-section search's flux error is of the order of the square of
+    // its 1e-9 width.  1.0 bar is below p* (choked), 2.0 bar above it.
+    let n2 = RealFluid::new("Nitrogen").unwrap();
+    let mix = he_n2();
+    let fluid = mix.at_composition(&[0.0, 1.0]).unwrap();
+    let p = 2.2e5;
+    for q in [0.2, 0.5] {
+        let h = n2.enthalpy_pq(p, q).unwrap();
+        for (p_out, choked) in [(1.0e5, true), (2.0e5, false)] {
+            let (g_pure, p_star) = hem(&n2, p, h, p_out);
+            let (g_mix, p_star_mix) = hem(&fluid, p, h, p_out);
+            assert_eq!(p_out < p_star, choked, "q {q}: p* {p_star} Pa");
+            assert!(
+                rel(p_star_mix, p_star) < 1e-6,
+                "p* {p_star_mix} vs {p_star}"
+            );
+            assert!(
+                rel(g_mix, g_pure) < 1e-9,
+                "q {q}, {p_out} Pa: {g_mix} vs {g_pure}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_restriction_at_a_two_phase_mixture_node_holding_no_helium_matches_the_pure_fluid() {
+    // Reference: the same network on pure HEOS nitrogen, whose restriction
+    // takes the homogeneous-equilibrium law at its two-phase node.
+    // Tolerances of `assert_same_steady` (ṁ to the 2e-10 kg/s steady bar,
+    // 1.3e-7 of the 1.5 g/s flow), and the vent's ṁ against C_d A G(P, h)
+    // of the law on pure nitrogen at the mixture node's published state,
+    // 1e-9 relative (`the_homogeneous_equilibrium_flux_of_a_pure_nitrogen_mixture_is_the_pure_fluids`).
+    // At 1 bar the vent is choked, at 2 bar it is not.
+    let n2 = RealFluid::new("Nitrogen").unwrap();
+    for (restriction, cd_a) in [(orifice(), 0.6 * 2e-6), (valve(), 0.6 * 4e-6 * 0.5)] {
+        for p_out in [1.0e5, 2.0e5] {
+            let m = dome_restriction(restriction.clone(), p_out);
+            let rm = steady(&cfg(m.clone()));
+            let rp = steady(&cfg(pure_nitrogen(m)));
+            assert!(rm.converged && rp.converged);
+            assert_same_steady(&rm, &rp, 1e-9);
+            let sat = &rm.nodes["sat"];
+            let h = sat.properties.enthalpy.unwrap();
+            let q = rp.nodes["sat"].quality.unwrap();
+            assert!(q > 0.0 && q < 1.0, "pure node quality {q}");
+            let law = cd_a * hem_mass_flux(&n2, sat.pressure, h, p_out).unwrap();
+            let mdot = rm.branches["vent"].mdot;
+            assert!(rel(mdot, law) < 1e-9, "{p_out} Pa: ṁ {mdot} vs law {law}");
+        }
+    }
+}
+
+#[test]
+fn the_homogeneous_equilibrium_flux_of_nitrogen_fog_tends_to_the_pure_fluids_as_helium_vanishes() {
+    // He–N₂ at 2.2 bar and the enthalpy of saturated nitrogen at quality
+    // 0.5, expanded into 1 bar (choked) and 2 bar (unchoked).  With helium
+    // present the nitrogen is fog in a gas; at Y_He = 0 the state is inside
+    // nitrogen's dome.  Reference: the pure HEOS nitrogen flux G₀.  To
+    // first order in Y_He the flux moves in proportion to Y_He (the Dalton
+    // state is smooth in Y at fixed (P, h) while a component stays inside
+    // its dome); the bound is |G/G₀ − 1| < 10 Y_He, and the four decades of
+    // Y_He must shrink the gap by more than 100.
+    let n2 = RealFluid::new("Nitrogen").unwrap();
+    let mix = he_n2();
+    let p = 2.2e5;
+    let h = n2.enthalpy_pq(p, 0.5).unwrap();
+    for p_out in [1.0e5, 2.0e5] {
+        let g0 = hem_mass_flux(&n2, p, h, p_out).unwrap();
+        let mut gaps = Vec::new();
+        for y_he in [1e-3, 1e-4, 1e-5, 1e-6] {
+            let fluid = mix.at_composition(&[y_he, 1.0 - y_he]).unwrap();
+            let st = fluid.state_ph_full(p, h).unwrap();
+            assert!(st.0.has_two_phase_component(), "Y_He {y_he}: fog");
+            let g = hem_mass_flux(&fluid, p, h, p_out).unwrap();
+            let gap = rel(g, g0);
+            assert!(gap < 10.0 * y_he, "{p_out} Pa, Y_He {y_he}: {g} vs {g0}");
+            gaps.push(gap);
+        }
+        assert!(gaps[3] * 100.0 < gaps[0], "{gaps:?}");
+    }
+}
+
+/// Transient: a 1 L tank of He–N₂ at 2.2 bar and 84 K with helium mass
+/// fraction `y_he`, vented through `restriction` to a mixture boundary at
+/// `p_out`.  Nitrogen's vapor pressure at 84 K is below 2.2 bar, so with
+/// Y_He = 3e-3 or 1e-3 helium takes the difference and the nitrogen is fog
+/// (a vapor capped at p_sat and condensate, mixture density about 25 and
+/// 75 kg/m³).
+fn fog_tank(restriction: Value, p_out: f64, y_he: f64) -> Value {
+    let mut m = model(
+        "transient",
+        vec![
+            node("tank", "internal", 2.2e5, 84.0, gas(y_he)),
+            node("out", "boundary", p_out, 300.0, gas(y_he)),
+        ],
+        json!([{ "id": "vent", "from": "tank", "to": "out", "component": restriction }]),
+    );
+    // A tolerance of 1e-8 Pa: the flux along the isentrope carries the
+    // (P, s) flashes' 1e-13 relative error, a residual noise of about
+    // 1e-8 Pa in this row, which a pure two-phase tank shares; below it the
+    // steps take about a hundred Newton iterations instead of ten.  It bounds
+    // the ṁ error by ρ (C_d A)² R/ṁ ≈ 4e-16 kg/s.
+    m["settings"]["tolerance"] = json!(1e-8);
+    m
+}
+
+#[test]
+fn a_restriction_fed_by_nitrogen_fog_in_helium_follows_the_homogeneous_equilibrium_law() {
+    // Reference: the HEM law itself on the Dalton adapter at the tank's
+    // published (P, h, Y) of every step, C_d A G(P, h, P_out), to 1e-9
+    // relative (the step solved to 1e-10), as the nozzle's test does; the
+    // tank holds fog at every step.
+    let mix = he_n2();
+    for (restriction, cd_a) in [(orifice(), 0.6 * 2e-6), (valve(), 0.6 * 4e-6 * 0.5)] {
+        for p_out in [1.0e5, 2.0e5] {
+            for y0 in [3e-3, 1e-3] {
+                let r = transient(&cfg(fog_tank(restriction.clone(), p_out, y0)));
+                assert!(r.converged, "{p_out} Pa, Y_He {y0}");
+                let n = &r.nodes["tank"];
+                let y = &n.mass_fractions.as_ref().unwrap()["he"];
+                let h = n.properties.enthalpy.as_ref().unwrap();
+                for k in 1..r.times.len() {
+                    let fluid = mix.at_composition(&[y[k], 1.0 - y[k]]).unwrap();
+                    let st = fluid.state_ph_full(n.pressure[k], h[k]).unwrap();
+                    assert!(st.0.has_two_phase_component(), "step {k}: fog");
+                    let law = cd_a * hem_mass_flux(&fluid, n.pressure[k], h[k], p_out).unwrap();
+                    let mdot = r.branches["vent"].mdot[k];
+                    assert!(
+                        rel(mdot, law) < 1e-9,
+                        "{p_out} Pa, Y_He {y0}, step {k}: ṁ {mdot} vs law {law}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_hybrid_jacobian_matches_finite_differences_with_a_restriction_fed_by_fog() {
+    // The vent's row is left to the finite-difference patch at a mixture
+    // node (the law carries no composition partial); its entries, and the
+    // rest of the analytic rows, against the full FD Jacobian, choked and
+    // unchoked.  The tank's h and Y_He columns are inside the dome: their
+    // reference is the central difference at ±100 J/kg and ±1e-7
+    // (`assert_jacobians_agree_at`).
+    for restriction in [orifice(), valve()] {
+        for p_out in [1.0e5, 2.0e5] {
+            let m = fog_tank(restriction.clone(), p_out, 1e-3);
+            assert_jacobians_agree_at(&cfg(m), 2, |ctx, _| {
+                let i = ctx.internal_index("tank").unwrap();
+                let h = ctx.n_int + ctx.n_branch + i;
+                vec![(h, 100.0), (h + ctx.n_int, 1e-7)]
+            });
+        }
+    }
 }
