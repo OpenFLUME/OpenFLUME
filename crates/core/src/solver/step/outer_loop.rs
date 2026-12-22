@@ -137,6 +137,9 @@ pub(super) struct OuterLoop<'a> {
     /// The unknowns x = [P of internal nodes, ṁ of branches (, h or T)]: the
     /// Newton iterate carried from one outer iteration to the next.
     pub(super) x: Vec<f64>,
+    /// The attempt's warm start x, for the best-iterate rule of
+    /// `Newton::solve`; empty in a steady solve, which has no previous step.
+    x_warm: Vec<f64>,
     pub(super) weights: MassRowWeights,
     pub(super) orifice_nodes: Vec<usize>,
     /// Node temperatures at the start of the step.
@@ -263,10 +266,16 @@ impl<'a> OuterLoop<'a> {
         } else {
             None
         };
+        let x_warm = if cfg.dt.is_some() {
+            x.clone()
+        } else {
+            Vec::new()
+        };
         Ok(OuterLoop {
             cfg,
             kernel,
             x,
+            x_warm,
             weights,
             orifice_nodes,
             start_t,
@@ -401,6 +410,7 @@ impl<'a> OuterLoop<'a> {
         ctx: &SolverContext,
         state: &StepState,
     ) -> SolverResult<InnerOutcome> {
+        let starts_at_warm_start = self.x == self.x_warm;
         let mut newton = Newton::new(
             &mut self.kernel,
             self.cfg.relax,
@@ -412,6 +422,7 @@ impl<'a> OuterLoop<'a> {
             std::mem::take(&mut self.x),
             self.inner.trust_region_delta,
         );
+        newton.starts_at_warm_start = starts_at_warm_start;
         let io = KernelIo {
             ctx,
             state,

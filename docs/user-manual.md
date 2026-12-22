@@ -3172,8 +3172,12 @@ Marching from $t = 0$ to `endTime` in uniform steps of `dt`, each step:
    fabricated state, and a reaction sub-step whose stiff integration failed.
    A step built on either is not a solution of the equations.
 
-Every step is appended to the trajectory, converged or not. Unconverged steps
-are flagged `converged: false`. `stepResiduals` and `stepResidualsScaled`
+Every step is appended to the trajectory, converged or not. A step that misses
+the bar holds the best iterate its Newton iterations reached, never the
+previous step's state: that state breaks every node mass balance by
+$\dot m\,\Delta t$. `stepConverged[n]` is `true` when the step ending at
+`times[n + 1]` met the bar, and the result's `converged` is `true` only when
+every step did. `stepResiduals` and `stepResidualsScaled`
 record the raw and scaled norm reached, `stepNewtonIterations` each step's inner
 Newton iterations (Jacobian evaluations) over all its outer iterations, and
 `stepOuterIterations` the outer coupling iterations (section 4.4.1). Fixed

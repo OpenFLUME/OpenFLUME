@@ -844,6 +844,7 @@ pub fn build_partial(
         step_residuals_scaled: None,
         step_newton_iterations: None,
         step_outer_iterations: None,
+        step_converged: None,
         outer_cap_steps: None,
         tt_wf,
         fluid_front,

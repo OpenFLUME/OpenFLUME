@@ -69,6 +69,10 @@ pub(super) struct Newton<'k> {
     /// inner iteration on a bit-identical result.  Left None whenever X
     /// moves by any route that did not evaluate its residual.
     pub(super) pending_r: Option<Vec<f64>>,
+    /// The iterate this inner solve starts from is the attempt's warm start
+    /// (the previous step's state): it is a candidate for the best iterate
+    /// only if it already meets the stopping rule (see `Newton::solve`).
+    pub(super) starts_at_warm_start: bool,
 }
 
 impl<'k> Newton<'k> {
@@ -105,6 +109,7 @@ impl<'k> Newton<'k> {
             trust_region_delta,
             best,
             pending_r: None,
+            starts_at_warm_start: false,
         }
     }
 }

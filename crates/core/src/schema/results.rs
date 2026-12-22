@@ -1423,6 +1423,12 @@ pub struct TransientResult {
     /// fixed-stepping solves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_outer_iterations: Option<Vec<u32>>,
+    /// Per-step convergence flags: `stepConverged[n]` is true when the step
+    /// ending at `times[n + 1]` met the convergence bar.  `converged` is
+    /// their AND.  A non-converged step is still appended to the trajectory
+    /// with its best iterate.  Present for fixed-stepping solves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_converged: Option<Vec<bool>>,
     /// Number of solved steps (fixed stepping) or candidate solves (adaptive
     /// stepping) in which an attempt with the full configured budget ran to
     /// `settings.maxOuterIterations` without converging.  Such a step returns
