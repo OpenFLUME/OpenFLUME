@@ -38,15 +38,38 @@ pub const SWEEP_MAX_VARIANTS: usize = 25;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SweepTarget {
-    Settings { field: String },
-    Node { id: String, field: String },
-    SolidNode { id: String, field: String },
-    Branch { id: String, field: String },
-    Conductor { id: String, field: String },
-    Interface { id: String, field: String },
-    Shaft { id: String, field: String },
+    Settings {
+        field: String,
+    },
+    Node {
+        id: String,
+        field: String,
+    },
+    SolidNode {
+        id: String,
+        field: String,
+    },
+    Branch {
+        id: String,
+        field: String,
+    },
+    Conductor {
+        id: String,
+        field: String,
+    },
+    Interface {
+        id: String,
+        field: String,
+    },
+    Shaft {
+        id: String,
+        field: String,
+    },
     /// A tank field; nested fields by path (`interface.liquidSide.h`).
-    Tank { id: String, field: String },
+    Tank {
+        id: String,
+        field: String,
+    },
 }
 
 impl SweepTarget {

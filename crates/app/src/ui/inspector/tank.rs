@@ -24,8 +24,8 @@ use super::widgets::{
 use crate::state::selection::Selection;
 use crate::state::store::Store;
 use crate::state::tank_ui::{
-    BandPick, BandSlot, heads_label, reshape, separation_label, shape_label, side_h,
-    tank_of_node, tank_volume,
+    BandPick, BandSlot, heads_label, reshape, separation_label, shape_label, side_h, tank_of_node,
+    tank_volume,
 };
 use crate::state::units::QuantityKind as Q;
 use crate::ui::components::{self as c, ButtonKind, ControlSize};
@@ -188,8 +188,7 @@ fn geometry(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &T
                 .iter()
                 .map(|h| (*h, heads_label(*h)))
                 .collect();
-            if let Some(next) = select(ui, Id::unique((salt, "heads")), "Heads", heads, &options)
-            {
+            if let Some(next) = select(ui, Id::unique((salt, "heads")), "Heads", heads, &options) {
                 store.update_tank(id, |t| {
                     if let TankGeometry::VerticalCylinder {
                         heads, head_height, ..
@@ -240,14 +239,12 @@ fn geometry(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &T
 }
 
 /// The three-column `[fill, interfaceArea, level]` grid of a table tank.
-fn table_editor(
-    ui: &mut Ui,
-    id: Id,
-    ctx: &FieldCtx,
-    rows: &[[f64; 3]],
-) -> Option<Vec<[f64; 3]>> {
+fn table_editor(ui: &mut Ui, id: Id, ctx: &FieldCtx, rows: &[[f64; 3]]) -> Option<Vec<[f64; 3]>> {
     let kinds = [Q::Dimensionless, Q::Area, Q::Length];
-    let units: Vec<String> = kinds.iter().map(|k| ctx.prefs.get(*k).to_string()).collect();
+    let units: Vec<String> = kinds
+        .iter()
+        .map(|k| ctx.prefs.get(*k).to_string())
+        .collect();
     let mut working = rows.to_vec();
     let mut next = None;
     egui::Grid::new(id.with("grid"))
@@ -445,7 +442,12 @@ fn named(id: &str, label: Option<&str>) -> String {
 
 /// The choices of `slot` of a band: the solid nodes, or the convection
 /// conductors that touch the zone; the current value is always listed.
-fn slot_options(ctx: &FieldCtx, tank: &Tank, slot: BandSlot, current: &str) -> Vec<(String, String)> {
+fn slot_options(
+    ctx: &FieldCtx,
+    tank: &Tank,
+    slot: BandSlot,
+    current: &str,
+) -> Vec<(String, String)> {
     let mut options: Vec<(String, String)> = vec![(
         String::new(),
         match slot {
@@ -541,8 +543,7 @@ fn wall_bands(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: 
                             _ => "Click the conductor on the canvas",
                         },
                     );
-                    if c::button(ui, ButtonKind::Ghost, ControlSize::Xs, None, "Cancel").clicked()
-                    {
+                    if c::button(ui, ButtonKind::Ghost, ControlSize::Xs, None, "Cancel").clicked() {
                         store.set_tank_pick(None);
                     }
                 } else if c::button(
@@ -632,7 +633,11 @@ pub fn zone_section(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, node: &str) 
     let tid = tank.id.clone();
     labelled(
         ui,
-        if liquid { "Liquid zone of" } else { "Ullage of" },
+        if liquid {
+            "Liquid zone of"
+        } else {
+            "Ullage of"
+        },
         |ui| {
             if c::button(ui, ButtonKind::Ghost, ControlSize::Xs, None, &name)
                 .on_hover_text("Select the tank")

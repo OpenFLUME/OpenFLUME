@@ -1277,9 +1277,7 @@ fn transient_source<'a>(
                 F::QVaporSide => Some(Cow::Borrowed(t.q_vapor_side.as_slice())),
                 F::TankAcceleration => Some(Cow::Borrowed(t.acceleration.as_slice())),
                 F::LiquidHead => Some(Cow::Borrowed(t.liquid_head.as_slice())),
-                F::WallCondensationRate => {
-                    Some(Cow::Borrowed(t.wall_condensation_rate.as_slice()))
-                }
+                F::WallCondensationRate => Some(Cow::Borrowed(t.wall_condensation_rate.as_slice())),
                 F::WallFilmHeat => Some(Cow::Borrowed(t.wall_film_heat.as_slice())),
                 F::LiquidDepleted => Some(flag(&t.liquid_depleted)),
                 F::LiquidFull => Some(flag(&t.liquid_full)),

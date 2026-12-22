@@ -444,8 +444,7 @@ impl Store {
         let tank_nodes: HashMap<&str, &str> = node_map
             .iter()
             .filter(|(k, _)| {
-                pasted_fluid.contains(k.as_str())
-                    || clip.solid_nodes.iter().any(|n| &n.id == *k)
+                pasted_fluid.contains(k.as_str()) || clip.solid_nodes.iter().any(|n| &n.id == *k)
             })
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();

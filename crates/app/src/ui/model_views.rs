@@ -4,11 +4,11 @@ use egui::{Id, Key, RichText, TextEdit, Ui};
 use openflume_core::text::ParseErrorSeverity;
 
 use crate::state::component_registry::{component_label, conductor_label, interface_label};
-use crate::state::tank_ui::{shape_label, side_h};
 use crate::state::fields::get_param;
 use crate::state::format::format_sig;
 use crate::state::selection::Selection;
 use crate::state::store::Store;
+use crate::state::tank_ui::{shape_label, side_h};
 use crate::state::text_sync::{
     entity_at_line, line_end_offset, line_for_offset, line_map_key_for_selection,
     line_start_offsets, offset_for_line, selection_for_caret_line,

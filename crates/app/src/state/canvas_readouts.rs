@@ -118,7 +118,10 @@ pub fn build_readouts(
         .flatten()
         .filter_map(|t| {
             let (fill, level) = *snap.tanks.get(t.id.as_str())?;
-            let mut text = format!("fill {} %", crate::state::format::format_sig(fill * 100.0, 3));
+            let mut text = format!(
+                "fill {} %",
+                crate::state::format::format_sig(fill * 100.0, 3)
+            );
             if level.is_finite() {
                 text.push_str(&format!(" · level {}", f(level, QuantityKind::Length)));
             }

@@ -167,9 +167,7 @@ pub fn reshape(geometry: &TankGeometry, shape: TankShape, volume: Option<f64>) -
         _ => None,
     };
     let diameter = carried
-        .or_else(|| {
-            volume.map(|v| openflume_core::math::cbrt(6.0 * v / std::f64::consts::PI))
-        })
+        .or_else(|| volume.map(|v| openflume_core::math::cbrt(6.0 * v / std::f64::consts::PI)))
         .unwrap_or(0.0);
     match shape {
         TankShape::Sphere => TankGeometry::Sphere {},
@@ -399,11 +397,7 @@ fn at(series: &[f64], time_index: Option<usize>) -> Option<f64> {
 
 /// The liquid fill fraction and level \[m\] of tank `id` at `time_index`
 /// of a transient run (tanks are transient only).
-pub fn tank_level(
-    result: &SolveOutput,
-    id: &str,
-    time_index: Option<usize>,
-) -> Option<(f64, f64)> {
+pub fn tank_level(result: &SolveOutput, id: &str, time_index: Option<usize>) -> Option<(f64, f64)> {
     let SolveOutput::Transient(t) = result else {
         return None;
     };

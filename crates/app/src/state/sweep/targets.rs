@@ -1392,7 +1392,9 @@ fn resolve_json(root: &Value, target: &SweepTarget) -> Result<SweepTargetDescrip
                 ));
             };
             let Some(v) = finite(at_path(tank, field)) else {
-                return Err(format!("Tank {id} field {field} is not set to a finite number"));
+                return Err(format!(
+                    "Tank {id} field {field} is not set to a finite number"
+                ));
             };
             num(descriptor(
                 target.clone(),

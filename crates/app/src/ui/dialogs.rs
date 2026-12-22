@@ -304,7 +304,10 @@ pub fn new_tank(ctx: &egui::Context, store: &mut Store) -> bool {
                     ui.end_row();
                 }
                 for (label, text) in [
-                    (format!("Liquid-side h ({unit})"), &mut pending.draft.liquid_h),
+                    (
+                        format!("Liquid-side h ({unit})"),
+                        &mut pending.draft.liquid_h,
+                    ),
                     (format!("Vapor-side h ({unit})"), &mut pending.draft.vapor_h),
                 ] {
                     ui.label(label);

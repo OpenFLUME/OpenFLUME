@@ -36,13 +36,12 @@ pub fn color_by_options() -> Vec<ChannelFieldInfo> {
     list_channel_fields()
         .into_iter()
         .filter_map(|mut info| {
-            info.entities
-                .retain(|e| {
-                    !matches!(
-                        e,
-                        ChannelEntity::Interface | ChannelEntity::Shaft | ChannelEntity::Tank
-                    )
-                });
+            info.entities.retain(|e| {
+                !matches!(
+                    e,
+                    ChannelEntity::Interface | ChannelEntity::Shaft | ChannelEntity::Tank
+                )
+            });
             (!info.entities.is_empty()).then_some(info)
         })
         .collect()
