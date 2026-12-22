@@ -129,12 +129,37 @@ fn a_vanishing_trace_of_helium_gives_the_tank_of_one_fluid() {
         let rho0 = r.nodes["ull"].density[0] / pure.nodes["ull"].density[0];
         for k in 0..r.times.len() {
             for (id, q, x, y) in [
-                ("liq", "P", &pure.nodes["liq"].pressure, &r.nodes["liq"].pressure),
-                ("liq", "T", &pure.nodes["liq"].temperature, &r.nodes["liq"].temperature),
-                ("ull", "P", &pure.nodes["ull"].pressure, &r.nodes["ull"].pressure),
-                ("ull", "T", &pure.nodes["ull"].temperature, &r.nodes["ull"].temperature),
+                (
+                    "liq",
+                    "P",
+                    &pure.nodes["liq"].pressure,
+                    &r.nodes["liq"].pressure,
+                ),
+                (
+                    "liq",
+                    "T",
+                    &pure.nodes["liq"].temperature,
+                    &r.nodes["liq"].temperature,
+                ),
+                (
+                    "ull",
+                    "P",
+                    &pure.nodes["ull"].pressure,
+                    &r.nodes["ull"].pressure,
+                ),
+                (
+                    "ull",
+                    "T",
+                    &pure.nodes["ull"].temperature,
+                    &r.nodes["ull"].temperature,
+                ),
                 ("tank", "fill", &a.fill_fraction, &b.fill_fraction),
-                ("tank", "T_s", &a.surface_temperature, &b.surface_temperature),
+                (
+                    "tank",
+                    "T_s",
+                    &a.surface_temperature,
+                    &b.surface_temperature,
+                ),
             ] {
                 assert!(
                     rel(y[k], x[k]) < 1e-9,
@@ -158,7 +183,10 @@ fn a_vanishing_trace_of_helium_gives_the_tank_of_one_fluid() {
                 );
             }
             let p_s = b.surface_vapor_pressure.as_ref().expect("surface pressure")[k];
-            assert!(rel(p_s, r.nodes["ull"].pressure[k]) < 1e-9, "P_s sample {k}");
+            assert!(
+                rel(p_s, r.nodes["ull"].pressure[k]) < 1e-9,
+                "P_s sample {k}"
+            );
         }
         assert!(a.surface_vapor_pressure.is_none());
     }
@@ -365,7 +393,10 @@ fn gas_tank_validation_names_each_problem() {
     doc["fluids"]["co2"] = heos("CarbonDioxide");
     doc["fluids"]["gas"]["params"]["components"] = json!(["co2", "n2o"]);
     doc["nodes"][1]["massFractions"] = json!({ "co2": 1e-3, "n2o": 1.0 - 1e-3 });
-    assert!(has(&issues(doc), "condenses above the liquid's triple point"));
+    assert!(has(
+        &issues(doc),
+        "condenses above the liquid's triple point"
+    ));
 
     let mut doc = gas_tank(0.05, 1.0, 1e-3);
     doc["fluids"]["n2"] = heos("Nitrogen");

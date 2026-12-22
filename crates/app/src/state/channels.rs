@@ -180,6 +180,7 @@ pub enum ChannelField {
     Level,
     InterfaceArea,
     SurfaceTemperature,
+    SurfaceVaporPressure,
     EvaporationRate,
     SeparationRate,
     RainOutRate,
@@ -263,6 +264,7 @@ impl ChannelField {
             Level => "level",
             InterfaceArea => "interfaceArea",
             SurfaceTemperature => "surfaceTemperature",
+            SurfaceVaporPressure => "surfaceVaporPressure",
             EvaporationRate => "evaporationRate",
             SeparationRate => "separationRate",
             RainOutRate => "rainOutRate",
@@ -302,7 +304,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 74] = [
+const ALL_FIELDS: [ChannelField; 75] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -357,6 +359,7 @@ const ALL_FIELDS: [ChannelField; 74] = [
     F::Level,
     F::InterfaceArea,
     F::SurfaceTemperature,
+    F::SurfaceVaporPressure,
     F::EvaporationRate,
     F::SeparationRate,
     F::RainOutRate,
@@ -600,7 +603,7 @@ const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
 
 // Tanks are transient only (`TankTransientResult`).  No acceleration
 // quantity in the unit system: m/s².
-const TANK_FIELDS: [(ChannelField, FieldMeta); 16] = [
+const TANK_FIELDS: [(ChannelField, FieldMeta); 17] = [
     (
         F::FillFraction,
         meta("Fill fraction", Q::Dimensionless, Transient, false),
@@ -613,6 +616,10 @@ const TANK_FIELDS: [(ChannelField, FieldMeta); 16] = [
     (
         F::SurfaceTemperature,
         meta("Surface temperature", Q::Temperature, Transient, false),
+    ),
+    (
+        F::SurfaceVaporPressure,
+        meta("Surface vapor pressure", Q::Pressure, Transient, false),
     ),
     (
         F::EvaporationRate,
@@ -1269,6 +1276,7 @@ fn transient_source<'a>(
                 F::Level => Some(Cow::Borrowed(t.level.as_slice())),
                 F::InterfaceArea => Some(Cow::Borrowed(t.interface_area.as_slice())),
                 F::SurfaceTemperature => Some(Cow::Borrowed(t.surface_temperature.as_slice())),
+                F::SurfaceVaporPressure => t.surface_vapor_pressure.as_deref().map(Cow::Borrowed),
                 F::EvaporationRate => Some(Cow::Borrowed(t.evaporation_rate.as_slice())),
                 F::SeparationRate => Some(Cow::Borrowed(t.separation_rate.as_slice())),
                 F::RainOutRate => Some(Cow::Borrowed(t.rain_out_rate.as_slice())),

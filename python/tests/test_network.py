@@ -410,3 +410,15 @@ def test_two_zone_tank_example_ingests_gas_at_the_fill_limit():
     assert all(level >= 0.0 for level in result.series("runTank", "level"))
     assert all(head >= 0.0 for head in result.series("runTank", "liquidHead"))
     assert set(result.series("runTank", "acceleration")) == {9.80665}
+
+
+def test_helium_pressurized_tank_example_reports_the_surface_vapor_pressure():
+    result = of.example("n2o-helium-pressurized-feed-two-zone-tank").solve()
+    assert result.converged
+    p_s = list(result.series("runTank", "surfaceVaporPressure"))
+    p_u = list(result.series("runUllage", "pressure"))
+    assert len(p_s) == len(p_u)
+    # Helium holds the rest of the ullage pressure at the surface.
+    assert all(0.0 < s < u for s, u in zip(p_s, p_u))
+    assert max(result.series("runTank", "rainOutRate")) > 0.0
+    assert "surfaceVaporPressure" not in of.example("n2o-self-pressurizing-feed-two-zone-tank").solve().tanks["runTank"]
