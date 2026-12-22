@@ -17,7 +17,7 @@ through two coefficients, one on each side, which a model must state. None
 of the sources below gives them. Each case except Sample F therefore runs
 at h = 0, where the surface exchanges nothing, and at an h large enough that
 the tank is within the stated tolerance of its equilibrium limit. The two
-runs are bounds, not predictions.
+runs are bounds; neither is a prediction.
 
 - Sample F with a native tank agrees with the deck within 2 % for
   fill, pressure, liquid temperature, TVS flow. Outside the gates: vapor temperature (+2.08 %) against the deck, and vapor temperature (+1.23 %) against the
@@ -139,8 +139,9 @@ pressure. For the autogenous case the pressurant is the tank's own fluid.
 
 The cases use the conditions printed for their Fig. 2: a 4.89 m³ tank,
 an initial pressure of 100 kPa and pressurant at 285 K, here all
-para-hydrogen (Fig. 2's pressurant is normal hydrogen, so these cases check
-the bounds' equations against the tank, not Fig. 2's data). Each ramps to
+para-hydrogen. Fig. 2's pressurant is normal hydrogen, so these cases check
+the bounds' equations against the tank, and Fig. 2's data are not compared.
+Each ramps to
 P2 = 200 kPa; the expulsions run to a fill of about 0.05 at P2. The tank
 is a sphere with an adiabatic wall. Both zones start saturated at
 100 kPa. The pressurant enters the ullage from a boundary at P2 and
@@ -193,8 +194,8 @@ than Eq. 1, because the mixed ullage warms the cold initial vapor with
 pressurant energy that Eq. 1 leaves in the pressurant. The two-zone tank
 agrees with the mixed-ullage reference to 1e-5 relative in every case,
 which confirms the cause. The deviation from Eq. 1 falls with the initial
-ullage, 1 − F1. Eq. 1 is therefore a lower bound of a three-zone tank and
-not of a two-zone tank with a well-mixed ullage. In every run the tank's
+ullage, 1 − F1. Eq. 1 is therefore a lower bound of a three-zone tank; a
+two-zone tank with a well-mixed ullage can need less. In every run the tank's
 mass change equals the pressurant in minus the liquid out to 7e-12 of the
 pressurant mass.
 
