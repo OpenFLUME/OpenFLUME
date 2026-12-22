@@ -545,7 +545,7 @@ const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
 
 /// The composition of a node, one channel per component its result carries
 /// (a realMixture node, or a node of a multi-species network for the mass
-/// fraction).  These are not in [`NODE_FIELDS`]: a field without its
+/// fraction).  These are not in `NODE_FIELDS`: a field without its
 /// component names no value, so the per-field lists (color, tables) leave
 /// them out.
 pub const COMPOSITION_FIELDS: [(ChannelField, FieldMeta); 4] = [
