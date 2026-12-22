@@ -12,6 +12,7 @@
 mod support;
 
 use openflume_core::fluids::{FluidModel, RealFluid};
+use openflume_core::math::DetMath;
 use openflume_core::schema::{TankTransientResult, TransientResult};
 use openflume_core::solver::{
     ProbeOptions, SolverError, build_solver_context, create_initial_state, probe_jacobians,
@@ -278,7 +279,7 @@ fn the_surface_obeys_the_stagnant_film_law() {
         let rho_he = he.state_pt(u.pressure[k] - p_s[k], t_s).unwrap().rho;
         let gas_s = rho_he / (s.rhog + rho_he);
         let gas_bulk = u.mass_fractions.as_ref().unwrap()["he"][k];
-        let film = area * u.density[k] * d12 / delta * (gas_bulk / gas_s).ln();
+        let film = area * u.density[k] * d12 / delta * (gas_bulk / gas_s).dln();
         assert!(
             (evap - film).abs() < 1e-9 * film.abs(),
             "film law sample {k}: {evap:e} vs {film:e}"

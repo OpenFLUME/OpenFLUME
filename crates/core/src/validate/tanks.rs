@@ -13,7 +13,7 @@ use crate::schema::{
 };
 
 /// The catalogue name of the named `realFluid` `key`.
-fn catalogue_name<'a>(config: &'a NetworkConfig, key: &str) -> Option<&'static str> {
+fn catalogue_name(config: &NetworkConfig, key: &str) -> Option<&'static str> {
     let spec = config.fluids.as_ref()?.get(key)?;
     if spec.model != FluidModelKind::RealFluid {
         return None;
