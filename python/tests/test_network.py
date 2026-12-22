@@ -11,7 +11,7 @@ import openflume as of
 
 def test_examples_listed():
     names = of.examples()
-    assert len(names) == 30
+    assert len(names) == 31
     assert "Tank blowdown" in names
     assert "Sanity: orifice hand-calc" in names
 
@@ -419,6 +419,6 @@ def test_helium_pressurized_tank_example_reports_the_surface_vapor_pressure():
     p_u = list(result.series("runUllage", "pressure"))
     assert len(p_s) == len(p_u)
     # Helium holds the rest of the ullage pressure at the surface.
-    assert all(0.0 < s < u for s, u in zip(p_s, p_u))
+    assert all(0.0 < s < u for s, u in zip(p_s, p_u, strict=True))
     assert max(result.series("runTank", "rainOutRate")) > 0.0
     assert "surfaceVaporPressure" not in of.example("n2o-self-pressurizing-feed-two-zone-tank").solve().tanks["runTank"]
