@@ -18,6 +18,7 @@
 //! | [`capillary`]         | capillary-channel ranges and wetting rules                |
 //! | [`conductors`]        | conductor endpoints and per-kind checks                   |
 //! | [`interfaces`]        | interface ranges, stroke and chambers; wall compliance    |
+//! | [`tanks`]             | two-zone tank nodes, fluids, geometry and laws            |
 //! | [`logic`]             | register + `LogicRule` expression checks                  |
 //! | [`controllers`]       | PID/register controller reference and range checks        |
 //! | [`junctions`]         | reacting-junction reference / type / fluid checks         |
@@ -69,6 +70,7 @@ pub mod shafts;
 pub mod solid_nodes;
 pub mod solver_settings;
 pub mod species;
+pub mod tanks;
 pub mod transient_settings;
 pub mod valves;
 
@@ -183,6 +185,7 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
 
     errors.extend(conductors::validate_conductors(config, &topology));
     errors.extend(interfaces::validate_interfaces(config));
+    errors.extend(tanks::validate_tanks(config));
 
     errors.extend(logic::validate_registers_and_logic(config));
 

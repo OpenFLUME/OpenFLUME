@@ -107,6 +107,7 @@ pub fn default_config() -> NetworkConfig {
         solid_nodes: None,
         conductors: None,
         interfaces: None,
+        tanks: None,
         groups: None,
         variants: None,
         notes: None,

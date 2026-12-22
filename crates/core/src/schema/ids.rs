@@ -156,6 +156,11 @@ string_id! {
     InterfaceId
 }
 
+string_id! {
+    /// Id of a two-zone tank (`Tank::id`).
+    TankId
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, HashMap};

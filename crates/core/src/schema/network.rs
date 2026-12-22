@@ -14,6 +14,7 @@ use super::logic::{ControllerConfig, LogicRule, UserComponentLibraryEntry};
 use super::nodes::{FluidNode, GravityVector};
 use super::shafts::ShaftConfig;
 use super::solids::{Conductor, SolidNode};
+use super::tanks::Tank;
 use super::variants::VariantSpec;
 
 /// The canonical NetworkConfig schema version.  Decoding accepts exactly this
@@ -547,6 +548,9 @@ pub struct NetworkConfig {
     /// pairs of fluid nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interfaces: Option<Vec<Interface>>,
+    /// Two-zone tanks, each over a liquid node and an ullage node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tanks: Option<Vec<Tank>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<Group>>,
     /// Named simulation variants: sparse patches over THIS network.

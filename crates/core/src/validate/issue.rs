@@ -21,7 +21,7 @@ use thiserror::Error;
 
 use crate::schema::{
     BranchId, ComponentKind, ConductorId, ConductorKind, DrawEnd, FluidModelKind, InterfaceId,
-    InterfaceKind, NodeId,
+    InterfaceKind, NodeId, TankId,
 };
 
 /// The kind of document entity an issue can be attributed to.  Each kind has
@@ -35,6 +35,7 @@ pub enum EntityKind {
     Group,
     Note,
     Interface,
+    Tank,
 }
 
 impl EntityKind {
@@ -48,6 +49,7 @@ impl EntityKind {
             EntityKind::Group => "group",
             EntityKind::Note => "note",
             EntityKind::Interface => "interface",
+            EntityKind::Tank => "tank",
         }
     }
 
@@ -510,9 +512,55 @@ pub enum ValidationIssue {
     #[error("Node {node}: compliance and gasCushion cannot be combined")]
     NodeComplianceGasCushion { node: NodeId },
     #[error(
-        "Interfaces and wall compliance do not support species transport or the ttWf fluidFront model"
+        "Interfaces, tanks and wall compliance do not support species transport or the ttWf fluidFront model"
     )]
     VariableVolumeUnsupported,
+
+    // ---- two-zone tanks ----
+    #[error("Tank {tank} references missing node: {node}")]
+    TankMissingNode { tank: TankId, node: NodeId },
+    #[error("Tank {id}: liquid and ullage must be two different nodes")]
+    TankSameNode { id: TankId },
+    #[error("Tank {id}: node {node} must be an internal node")]
+    TankNodeNotInternal { id: TankId, node: NodeId },
+    #[error("Tank {id}: node {node} already belongs to tank {other}")]
+    TankNodeShared {
+        id: TankId,
+        node: NodeId,
+        other: TankId,
+    },
+    #[error("Tank {id}: node {node} must hold a realFluid (it holds a {} fluid)", .model.as_str())]
+    TankNeedsRealFluid {
+        id: TankId,
+        node: NodeId,
+        model: FluidModelKind,
+    },
+    #[error("Tank {id}: liquid and ullage must hold the same fluid")]
+    TankFluidMismatch { id: TankId },
+    #[error("Tank {id} needs a transient solve (a steady tank has no storage to balance)")]
+    TankNeedsTransient { id: TankId },
+    #[error("Tank {id}: node {node} {what}; the tank sets its volume")]
+    TankNodeVolumeLaw {
+        id: TankId,
+        node: NodeId,
+        what: &'static str,
+    },
+    #[error("Tank {id} {field} {rule}")]
+    TankParam {
+        id: TankId,
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error(
+        "Tank {id} fillLimits must satisfy 0 < min < initial fill < max < 1 (initial fill {fill})"
+    )]
+    TankFillLimits { id: TankId, fill: String },
+    #[error(
+        "Tank {id} geometry points must be at least 2 finite [fill, interfaceArea] pairs with fill strictly increasing from 0 to 1 and area non-negative"
+    )]
+    TankTable { id: TankId },
+    #[error("Tank {id}: liquid and ullage must start at the same pressure")]
+    TankPressureMismatch { id: TankId },
 
     // ---- real-fluid mixtures ----
     #[error(
@@ -712,6 +760,20 @@ impl ValidationIssue {
             | ValidationIssue::InterfaceSteadyUndetermined { id } => {
                 Some((EntityKind::Interface, id.as_str()))
             }
+            ValidationIssue::TankMissingNode { tank, .. } => {
+                Some((EntityKind::Tank, tank.as_str()))
+            }
+            ValidationIssue::TankSameNode { id }
+            | ValidationIssue::TankNodeNotInternal { id, .. }
+            | ValidationIssue::TankNodeShared { id, .. }
+            | ValidationIssue::TankNeedsRealFluid { id, .. }
+            | ValidationIssue::TankFluidMismatch { id }
+            | ValidationIssue::TankNeedsTransient { id }
+            | ValidationIssue::TankNodeVolumeLaw { id, .. }
+            | ValidationIssue::TankParam { id, .. }
+            | ValidationIssue::TankFillLimits { id, .. }
+            | ValidationIssue::TankTable { id }
+            | ValidationIssue::TankPressureMismatch { id } => Some((EntityKind::Tank, id.as_str())),
             ValidationIssue::NodesIsolatedByClosedValves { nodes, .. } => {
                 nodes.first().map(|n| (EntityKind::Node, n.as_str()))
             }
