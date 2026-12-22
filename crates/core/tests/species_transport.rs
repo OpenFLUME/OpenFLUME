@@ -168,6 +168,7 @@ fn mixing_junction_energy_balance_uses_mixture_cp_not_the_carriers() {
 }
 
 type Transient = openflume_core::schema::TransientResult;
+type SteadyResult = openflume_core::schema::SteadyResult;
 
 /// Inventory of species `sp` in node `id` of volume `v` at record `i`:
 /// ρ·V·Y \[kg\].
@@ -473,4 +474,123 @@ fn species_transport_is_refused_with_a_fuel_air_burner() {
             .contains("Species transport is only supported for idealGas")),
         "{issues:?}"
     );
+}
+
+/// Feed, mixing node and sink of a steady N₂/O₂ network, with `feed` the
+/// composition of the feed and the sink (absent when `None`).  The mixing
+/// node gives none, so it takes the feed's composition only through the
+/// flow.
+fn steady_single_feed(feed: Option<Value>) -> SteadyResult {
+    let (p, dp, a) = (2e5, 1e4, 0.001);
+    let node = |id: &str, kind: &str, p: f64| {
+        let mut n = json!({ "id": id, "type": kind, "pressure": p, "temperature": 300 });
+        if kind == "boundary"
+            && let Some(f) = &feed
+        {
+            n["massFractions"] = f.clone();
+        }
+        n
+    };
+    let c = cfg(steady_cfg(
+        n2_o2(),
+        json!([
+            node("in", "boundary", p + dp),
+            node("mix", "internal", p),
+            node("out", "boundary", p - dp)
+        ]),
+        json!([orif("b1", "in", "mix", a), orif("b2", "mix", "out", a)]),
+    ));
+    assert!(validate_network(&c).is_empty());
+    let res = steady(&c);
+    assert!(res.converged);
+    res
+}
+
+/// A draining N₂/O₂ tank whose tank and sink give `y` (absent when `None`).
+/// With no reaction a single-stream drain keeps the tank's initial
+/// composition.
+fn transient_drain(y: Option<Value>) -> Transient {
+    let node = |id: &str, kind: &str, p: f64| {
+        let mut n = json!({ "id": id, "type": kind, "pressure": p, "temperature": 300 });
+        if kind == "internal" {
+            n["volume"] = 0.01.into();
+        }
+        if let Some(f) = &y {
+            n["massFractions"] = f.clone();
+        }
+        n
+    };
+    let res = transient_json(json!({
+        "settings": { "mode": "transient", "dt": 0.05, "endTime": 0.5, "tolerance": 1e-9, "maxIterations": 200, "relaxation": 1.0 },
+        "fluid": { "model": "idealGas", "preset": "air" },
+        "species": n2_o2(),
+        "nodes": [node("tank", "internal", 3e5), node("sink", "boundary", 1e5)],
+        "branches": [orif("o", "tank", "sink", 1e-6)]
+    }));
+    assert!(res.converged);
+    res
+}
+
+/// A `massFractions` map that names only O₂ makes the node pure O₂: a
+/// species the map leaves out has mass fraction 0, the first species
+/// included.  Reference: the given composition itself, Y_O₂ = 1 within
+/// 1e-12 at the feed and at the mixing node it alone supplies.  Defaulting
+/// the omitted N₂ to 1 gave Y_O₂ = 0.5 after normalization.
+#[test]
+fn a_steady_mass_fraction_map_naming_only_o2_makes_the_feed_pure_o2() {
+    let res = steady_single_feed(Some(json!({ "O2": 1.0 })));
+    for id in ["in", "mix"] {
+        let y = res.nodes[id].mass_fractions.as_ref().unwrap();
+        assert!((y["O2"] - 1.0).abs() < 1e-12, "{id}: Y_O2 = {}", y["O2"]);
+        assert!(y["N2"].abs() < 1e-12, "{id}: Y_N2 = {}", y["N2"]);
+    }
+}
+
+/// The transient counterpart: a tank and sink given `{ "O2": 1 }` hold
+/// Y_O₂ = 1 within 1e-12 at every record, t = 0 included.
+#[test]
+fn a_transient_mass_fraction_map_naming_only_o2_makes_the_tank_pure_o2() {
+    let res = transient_drain(Some(json!({ "O2": 1.0 })));
+    for id in ["tank", "sink"] {
+        for y in y_series(&res, id, "O2") {
+            assert!((y - 1.0).abs() < 1e-12, "{id}: Y_O2 = {y}");
+        }
+    }
+    assert_sum_y_is_one(&res, "tank");
+}
+
+/// A node without `massFractions` is the first species of `species.names`
+/// alone: Y_N₂ = 1 within 1e-12, steady and transient.
+#[test]
+fn a_node_without_mass_fractions_is_the_first_species() {
+    let res = steady_single_feed(None);
+    for id in ["in", "mix", "out"] {
+        let y = res.nodes[id].mass_fractions.as_ref().unwrap();
+        assert!((y["N2"] - 1.0).abs() < 1e-12, "{id}: Y_N2 = {}", y["N2"]);
+    }
+    let res = transient_drain(None);
+    for id in ["tank", "sink"] {
+        for y in y_series(&res, id, "N2") {
+            assert!((y - 1.0).abs() < 1e-12, "{id}: Y_N2 = {y}");
+        }
+    }
+}
+
+/// A map that gives every species keeps its values whatever their order:
+/// `{ "O2": 0.3, "N2": 0.7 }` is Y_O₂ = 0.3 within 1e-12, steady and
+/// transient.
+#[test]
+fn a_mass_fraction_map_naming_every_species_keeps_its_values() {
+    let y = json!({ "O2": 0.3, "N2": 0.7 });
+    let res = steady_single_feed(Some(y.clone()));
+    for id in ["in", "mix"] {
+        let mf = res.nodes[id].mass_fractions.as_ref().unwrap();
+        assert!((mf["O2"] - 0.3).abs() < 1e-12, "{id}: Y_O2 = {}", mf["O2"]);
+    }
+    let res = transient_drain(Some(y));
+    for id in ["tank", "sink"] {
+        for y in y_series(&res, id, "O2") {
+            assert!((y - 0.3).abs() < 1e-12, "{id}: Y_O2 = {y}");
+        }
+    }
 }
