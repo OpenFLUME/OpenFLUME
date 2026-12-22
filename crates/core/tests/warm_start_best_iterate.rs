@@ -36,7 +36,9 @@ fn a_step_from_a_far_warm_start_publishes_its_newton_iterate() {
     assert_eq!(r.times, [0.0, 1.25, 2.5]);
 
     // The nodes leave their initial pressures: a published warm start would
-    // repeat every pressure, density and flow of the step before.
+    // repeat every pressure, density and flow of the step before.  (The
+    // t = 0 sample carries the `initialMdot` flows, not the solver's warm
+    // start, so it is the second step that shows the repeat.)
     for k in 0..r.times.len() - 1 {
         assert!(
             fluid_state(&r, k + 1) != fluid_state(&r, k),
