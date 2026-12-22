@@ -133,6 +133,11 @@ fn coordinate_of(
         }
         // A shaft has no place of its own.
         ChannelEntity::Shaft => None,
+        // A tank is where its liquid sits.
+        ChannelEntity::Tank => {
+            let t = config.tanks.iter().flatten().find(|t| t.id == id)?;
+            node_pos(t.liquid.as_str())
+        }
     }
 }
 

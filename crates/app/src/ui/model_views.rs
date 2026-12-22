@@ -4,6 +4,7 @@ use egui::{Id, Key, RichText, TextEdit, Ui};
 use openflume_core::text::ParseErrorSeverity;
 
 use crate::state::component_registry::{component_label, conductor_label, interface_label};
+use crate::state::tank_ui::{shape_label, side_h};
 use crate::state::fields::get_param;
 use crate::state::format::format_sig;
 use crate::state::selection::Selection;
@@ -590,6 +591,52 @@ fn build_tables(store: &Store) -> Vec<Table> {
             .collect(),
     });
     out.push(Table {
+        title: "Tanks",
+        kind: K::Tank,
+        headers: vec![
+            col("ID"),
+            col("Name"),
+            col("Liquid"),
+            col("Ullage"),
+            col("Shape"),
+            ncol("Lower fill limit"),
+            ncol("Upper fill limit"),
+            qcol("Liquid-side h", QuantityKind::HeatTransferCoeff),
+            qcol("Vapor-side h", QuantityKind::HeatTransferCoeff),
+            ncol("Wall bands"),
+        ],
+        rows: c
+            .tanks
+            .iter()
+            .flatten()
+            .map(|t| {
+                (
+                    t.id.to_string(),
+                    vec![
+                        Cell::text(t.id.clone()),
+                        Cell::text(t.label.clone().unwrap_or_default()),
+                        Cell::text(t.liquid.clone()),
+                        Cell::text(t.ullage.clone()),
+                        Cell::text(shape_label(t.geometry.shape())),
+                        Cell::number(format_number(t.fill_limits[0]), t.fill_limits[0]),
+                        Cell::number(format_number(t.fill_limits[1]), t.fill_limits[1]),
+                        value_cell(
+                            store,
+                            Some(side_h(&t.interface.liquid_side)),
+                            QuantityKind::HeatTransferCoeff,
+                        ),
+                        value_cell(
+                            store,
+                            Some(side_h(&t.interface.vapor_side)),
+                            QuantityKind::HeatTransferCoeff,
+                        ),
+                        Cell::number(t.wall_bands.len().to_string(), t.wall_bands.len() as f64),
+                    ],
+                )
+            })
+            .collect(),
+    });
+    out.push(Table {
         title: "Notes",
         kind: K::Note,
         headers: vec![col("ID"), col("Text"), ncol("X"), ncol("Y")],
@@ -670,6 +717,12 @@ fn table_view(
                 .iter()
                 .flatten()
                 .flat_map(|i| [i.from.as_str(), i.to.as_str()]),
+        )
+        .chain(
+            c.tanks
+                .iter()
+                .flatten()
+                .flat_map(|t| [t.liquid.as_str(), t.ullage.as_str()]),
         )
         .collect();
     let disconnected = c

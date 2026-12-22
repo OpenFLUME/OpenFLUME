@@ -93,6 +93,14 @@ fn ids(r: &SolveOutput, entity: ChannelEntity) -> Vec<String> {
         (SolveOutput::Transient(t), ChannelEntity::Shaft) => {
             t.shafts.iter().flatten().map(|(k, _)| k.clone()).collect()
         }
+        // Tanks are transient only.
+        (SolveOutput::Steady(_), ChannelEntity::Tank) => Vec::new(),
+        (SolveOutput::Transient(t), ChannelEntity::Tank) => t
+            .tanks
+            .iter()
+            .flatten()
+            .map(|(k, _)| k.to_string())
+            .collect(),
     }
 }
 

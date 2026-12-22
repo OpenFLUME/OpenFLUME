@@ -17,6 +17,7 @@ use openflume_core::schema::{
 
 use super::ids::create_id;
 use super::solve::SolveOutput;
+use super::units::{QuantityKind, UnitPreferences, convert_to_si};
 
 /// The display name of a tank kind.
 pub fn tank_kind_label(kind: TankKind) -> &'static str {
@@ -68,7 +69,8 @@ pub struct TankEntry {
     pub vapor_h: f64,
 }
 
-/// The new-tank form as typed (SI: fill fractions and W/(m²·K)).
+/// The new-tank form as typed: fill fractions, and the coefficients in the
+/// display unit of a heat-transfer coefficient.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TankDraft {
     pub min_fill: String,
@@ -78,9 +80,12 @@ pub struct TankDraft {
 }
 
 impl TankDraft {
-    /// The entry, or the first field that is not a finite number.  Ranges
-    /// are left to the tank's validation, which reports them on its panel.
-    pub fn parse(&self) -> Result<TankEntry, String> {
+    /// The entry in SI, or the first field that is not a finite number.
+    /// Ranges are left to the tank's validation, which reports them on its
+    /// panel.
+    pub fn parse(&self, units: &UnitPreferences) -> Result<TankEntry, String> {
+        let unit = units.get(QuantityKind::HeatTransferCoeff);
+        let h = |v: f64| convert_to_si(QuantityKind::HeatTransferCoeff, v, unit);
         let num = |text: &str, name: &str| {
             text.trim()
                 .parse::<f64>()
@@ -93,8 +98,8 @@ impl TankDraft {
                 num(&self.min_fill, "lower fill limit")?,
                 num(&self.max_fill, "upper fill limit")?,
             ],
-            liquid_h: num(&self.liquid_h, "liquid-side h")?,
-            vapor_h: num(&self.vapor_h, "vapor-side h")?,
+            liquid_h: h(num(&self.liquid_h, "liquid-side h")?),
+            vapor_h: h(num(&self.vapor_h, "vapor-side h")?),
         })
     }
 }

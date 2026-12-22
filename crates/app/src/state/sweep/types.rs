@@ -45,6 +45,8 @@ pub enum SweepTarget {
     Conductor { id: String, field: String },
     Interface { id: String, field: String },
     Shaft { id: String, field: String },
+    /// A tank field; nested fields by path (`interface.liquidSide.h`).
+    Tank { id: String, field: String },
 }
 
 impl SweepTarget {
@@ -83,6 +85,12 @@ impl SweepTarget {
             field: field.into(),
         }
     }
+    pub fn tank(id: &str, field: &str) -> Self {
+        SweepTarget::Tank {
+            id: id.into(),
+            field: field.into(),
+        }
+    }
     pub fn shaft(id: &str, field: &str) -> Self {
         SweepTarget::Shaft {
             id: id.into(),
@@ -98,7 +106,8 @@ impl SweepTarget {
             | SweepTarget::Branch { field, .. }
             | SweepTarget::Conductor { field, .. }
             | SweepTarget::Interface { field, .. }
-            | SweepTarget::Shaft { field, .. } => field,
+            | SweepTarget::Shaft { field, .. }
+            | SweepTarget::Tank { field, .. } => field,
         }
     }
 
@@ -111,7 +120,8 @@ impl SweepTarget {
             | SweepTarget::Branch { id, .. }
             | SweepTarget::Conductor { id, .. }
             | SweepTarget::Interface { id, .. }
-            | SweepTarget::Shaft { id, .. } => Some(id),
+            | SweepTarget::Shaft { id, .. }
+            | SweepTarget::Tank { id, .. } => Some(id),
         }
     }
 }

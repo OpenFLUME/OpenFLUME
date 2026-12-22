@@ -460,6 +460,31 @@ pub fn show(
                     }
                 },
             );
+            let tanks = cfg.tanks.as_deref().unwrap_or_default();
+            section(
+                ui,
+                Icon::Drop,
+                "Tanks",
+                tanks.len(),
+                "Click Two-zone tank in Parts, then click the canvas.",
+                &mut |ui| {
+                    for (i, t) in tanks.iter().enumerate() {
+                        let extra = format!("{} {} {}", t.kind.as_str(), t.liquid, t.ullage);
+                        if let Some(r) = row(
+                            ui,
+                            store,
+                            EntityKind::Tank,
+                            t.id.as_str(),
+                            &label_of(&t.label, t.id.as_str()),
+                            &extra,
+                            i,
+                            None,
+                        ) {
+                            request = Some(r);
+                        }
+                    }
+                },
+            );
             let groups = cfg.groups.as_deref().unwrap_or_default();
             section(
                 ui,

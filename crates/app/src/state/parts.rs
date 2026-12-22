@@ -67,6 +67,8 @@ pub enum PlaceKind {
     Solid,
     Ambient,
     Note,
+    /// A two-zone tank: its liquid and ullage nodes and the tank record.
+    Tank,
 }
 
 impl PlaceKind {
@@ -77,6 +79,7 @@ impl PlaceKind {
             PlaceKind::Solid => "Solid node",
             PlaceKind::Ambient => "Ambient",
             PlaceKind::Note => "Text note",
+            PlaceKind::Tank => "Two-zone tank",
         }
     }
 }
@@ -203,6 +206,16 @@ pub fn parts_catalog(library: &[LocalComponent]) -> Vec<Part> {
             PartGroup::Nodes,
             "internal node volume tank junction plenum",
         ),
+        Part {
+            kind: PartKind::Place(PlaceKind::Tank),
+            label: PlaceKind::Tank.label().to_string(),
+            hint: "liquid and ullage zones; transient".into(),
+            group: PartGroup::Nodes,
+            shortcut: None,
+            secondary: false,
+            keywords: "tank two-zone liquid ullage vapor cryogenic propellant self-pressurizing \
+                       stratified vessel",
+        },
         place(
             PlaceKind::Note,
             "an annotation on the canvas",

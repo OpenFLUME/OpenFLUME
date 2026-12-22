@@ -821,6 +821,9 @@ pub fn place(store: &mut Store, kind: PlaceKind, at: Placement, group_tab: Optio
             };
             store.place_note((x, y), group_tab);
         }
+        // The tank's fill limits and interfacial coefficients come from
+        // the user: the New two-zone tank dialog asks for them.
+        PlaceKind::Tank => store.request_new_tank(at, group_tab),
     }
 }
 

@@ -362,6 +362,33 @@ const SHAFT_FIELDS: &Table = &[
     ("motorTorque", DIMLESS.raw("N·m")),
 ];
 
+/// Sweepable tank fields (plain numbers; nested ones by path; only those
+/// present on the tank are enumerated).  The interfacial coefficients are
+/// empirical, so a sweep over them is the sensitivity study a tank model
+/// needs.  The fill limits are left out: swept past the initial fill they
+/// only produce invalid variants.
+const TANK_FIELDS: &Table = &[
+    ("interface.liquidSide.h", fs(Q::HeatTransferCoeff).nonneg()),
+    ("interface.vaporSide.h", fs(Q::HeatTransferCoeff).nonneg()),
+    ("acceleration", DIMLESS.raw("m/s²").nonneg()),
+    ("geometry.diameter", LEN.positive()),
+    ("geometry.headHeight", LEN.positive()),
+];
+
+/// The value at dotted `path` inside `el`.
+fn at_path<'a>(el: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('.').try_fold(el, |v, k| v.get(k))
+}
+
+/// The value slot at dotted `path` inside `el`.
+fn at_path_mut<'a>(el: &'a mut Value, path: &str) -> Option<&'a mut Value> {
+    path.split('.').try_fold(el, |v, k| v.get_mut(k))
+}
+
+fn tank_name(tank: &Value) -> String {
+    format!("Tank {}", element_name(tank))
+}
+
 /// Numeric sub-fields of a convection `correlation` block (target field path
 /// `correlation.<name>`).  `model` (enum) and `fluidFront` (boolean) are option
 /// axes.
@@ -1147,6 +1174,21 @@ fn list_sweep_targets_json(root: &Value) -> Vec<SweepTargetDescriptor> {
         }
     }
 
+    for tank in list(root, "tanks") {
+        let id = str_of(tank, "id").unwrap_or("");
+        let name = tank_name(tank);
+        for (field, spec) in TANK_FIELDS {
+            if let Some(v) = finite(at_path(tank, field)) {
+                out.push(num(descriptor(
+                    SweepTarget::tank(id, field),
+                    format!("{name} · {field}"),
+                    spec,
+                    v,
+                )));
+            }
+        }
+    }
+
     for shaft in list(root, "shafts") {
         let id = str_of(shaft, "id").unwrap_or("");
         let name = shaft_name(shaft);
@@ -1337,6 +1379,28 @@ fn resolve_json(root: &Value, target: &SweepTarget) -> Result<SweepTargetDescrip
                 v,
             ))
         }
+        SweepTarget::Tank { id, field } => {
+            let Some(tank) = find(root, "tanks", id) else {
+                return Err(format!("Unknown tank: {id}"));
+            };
+            let Some(spec) = lookup(TANK_FIELDS, field) else {
+                let valid: Vec<&str> = TANK_FIELDS.iter().map(|(k, _)| *k).collect();
+                return Err(format!(
+                    "Tank {id} has no sweepable field {} (sweepable: {})",
+                    js(field),
+                    valid.join(", ")
+                ));
+            };
+            let Some(v) = finite(at_path(tank, field)) else {
+                return Err(format!("Tank {id} field {field} is not set to a finite number"));
+            };
+            num(descriptor(
+                target.clone(),
+                format!("{} · {field}", tank_name(tank)),
+                &spec,
+                v,
+            ))
+        }
         SweepTarget::Shaft { id, field } => {
             let Some(shaft) = find(root, "shafts", id) else {
                 return Err(format!("Unknown shaft: {id}"));
@@ -1463,6 +1527,11 @@ pub fn apply_sweep_value(
             entity_mut(&mut next, "interfaces", id, None, field)
         }
         SweepTarget::Shaft { id, field } => entity_mut(&mut next, "shafts", id, None, field),
+        SweepTarget::Tank { id, field } => next
+            .get_mut("tanks")
+            .and_then(Value::as_array_mut)
+            .and_then(|l| l.iter_mut().find(|e| str_of(e, "id") == Some(id.as_str())))
+            .and_then(|el| at_path_mut(el, field)),
     };
     match slot {
         Some(s) => *s = json_number,

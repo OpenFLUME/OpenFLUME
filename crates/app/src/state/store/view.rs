@@ -57,6 +57,9 @@ pub struct ViewState {
     /// The tank wall-band field waiting for a click on its solid node or
     /// conductor.
     pub tank_pick: Option<crate::state::tank_ui::BandPick>,
+    /// A two-zone tank waiting for its fill limits and interfacial
+    /// coefficients (the New two-zone tank dialog).
+    pub new_tank: Option<NewTank>,
     /// First click of click-click branch / conductor creation.
     pub pending_source_node_id: Option<String>,
     pub pending_conductor_source_id: Option<String>,
@@ -87,6 +90,7 @@ impl Default for ViewState {
             shaft_tool: false,
             hx_pick: None,
             tank_pick: None,
+            new_tank: None,
             pending_source_node_id: None,
             pending_conductor_source_id: None,
             open_group_tabs: Vec::new(),
@@ -112,6 +116,7 @@ impl ViewState {
         self.shaft_tool = false;
         self.hx_pick = None;
         self.tank_pick = None;
+        self.new_tank = None;
         self.pending_source_node_id = None;
         self.pending_conductor_source_id = None;
         self.canvas_focus_request = None;
@@ -123,7 +128,44 @@ impl ViewState {
     }
 }
 
+/// A tank placed on the canvas whose required values are being entered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewTank {
+    pub at: super::Placement,
+    pub group: Option<String>,
+    pub draft: crate::state::tank_ui::TankDraft,
+    /// Why the last Create did not go through.
+    pub error: Option<String>,
+}
+
 impl Store {
+    /// Open the New two-zone tank dialog for a tank at `at`.
+    pub fn request_new_tank(&mut self, at: super::Placement, group: Option<&str>) {
+        self.view.new_tank = Some(NewTank {
+            at,
+            group: group.map(str::to_string),
+            draft: Default::default(),
+            error: None,
+        });
+    }
+
+    /// Create the tank the dialog is open for from its draft.  On a field
+    /// that is not a number the dialog stays open with the reason.
+    pub fn confirm_new_tank(&mut self) -> Option<openflume_core::schema::TankId> {
+        let pending = self.view.new_tank.as_mut()?;
+        match pending.draft.parse(&self.prefs.units) {
+            Ok(entry) => {
+                let (at, group) = (pending.at, pending.group.clone());
+                self.view.new_tank = None;
+                Some(self.place_tank(at, group.as_deref(), entry))
+            }
+            Err(e) => {
+                pending.error = Some(e);
+                None
+            }
+        }
+    }
+
     pub fn set_selection(&mut self, sel: Selection) {
         self.canvas_selection = match &sel {
             Selection::Multi(_) => std::mem::take(&mut self.canvas_selection),
