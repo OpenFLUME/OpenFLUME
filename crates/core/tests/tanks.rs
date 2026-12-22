@@ -230,7 +230,7 @@ fn lumped(dt: f64, end: f64, fill: f64, mdot: f64, heat: f64) -> TransientResult
     let (ml, mu) = (s.rhof * fill * V_TANK, s.rhog * (1.0 - fill) * V_TANK);
     let quality = mu / (ml + mu);
     transient_json(json!({
-            "settings": settings(dt, 1.0),
+            "settings": settings(dt, end),
             "fluid": heos_n2o(),
             "nodes": [
                 { "id": "tank", "type": "internal", "pressure": 4.8e6, "quality": quality,
@@ -493,4 +493,162 @@ fn the_liquid_surface_stops_at_the_upper_fill_limit() {
     assert!((r.nodes["liq"].pressure[n] / 6.0e6 - 1.0).abs() < 1e-6);
     let flow = &r.branches["in"].mdot;
     assert!(flow.last().unwrap().abs() < 1e-6 * flow[1], "{flow:?}");
+}
+
+fn issues(v: Value) -> Vec<String> {
+    validate_network(&cfg(v))
+}
+
+fn has(issues: &[String], text: &str) -> bool {
+    issues.iter().any(|m| m.contains(text))
+}
+
+#[test]
+fn tank_validation_names_each_problem() {
+    let base = || tank(0.1, 1.0, 0.8, 0.3, 0.0, 100.0);
+
+    let mut v = base();
+    v["settings"]["mode"] = json!("steady");
+    assert!(has(&issues(v), "Tank run needs a transient solve"));
+
+    let mut v = base();
+    v["tanks"][0]["ullage"] = json!("liq");
+    assert!(has(
+        &issues(v),
+        "Tank run: liquid and ullage must be two different nodes"
+    ));
+
+    let mut v = base();
+    v["tanks"][0]["ullage"] = json!("sink");
+    assert!(has(
+        &issues(v),
+        "Tank run: node sink must be an internal node"
+    ));
+
+    let mut v = base();
+    v["tanks"][0]["ullage"] = json!("nowhere");
+    assert!(has(&issues(v), "Tank run references missing node: nowhere"));
+
+    let mut v = base();
+    let again = v["tanks"][0].clone();
+    v["tanks"].as_array_mut().unwrap().push(again);
+    assert!(has(&issues(v.clone()), "Duplicate tank id: run"));
+    v["tanks"][1]["id"] = json!("other");
+    let found = issues(v);
+    assert!(
+        has(&found, "Tank other: node liq already belongs to tank run"),
+        "{found:?}"
+    );
+
+    let mut v = base();
+    v["fluids"] = json!({ "water": { "model": "incompressible", "preset": "water" } });
+    v["nodes"][1]["fluid"] = json!("water");
+    v["nodes"][1]["temperature"] = json!(300.0);
+    v["nodes"][1].as_object_mut().unwrap().remove("quality");
+    let found = issues(v);
+    assert!(
+        has(&found, "Tank run: node ull must hold a realFluid"),
+        "{found:?}"
+    );
+    assert!(
+        has(
+            &found,
+            "Tank run: liquid and ullage must hold the same fluid"
+        ),
+        "{found:?}"
+    );
+
+    let mut v = base();
+    v["interfaces"] = json!([{ "id": "d", "type": "diaphragm", "from": "ull", "to": "sink",
+        "area": 1e-3, "minPosition": -0.1, "maxPosition": 0.1 }]);
+    assert!(has(
+        &issues(v),
+        "Tank run: node ull is bounded by an interface; the tank sets its volume"
+    ));
+
+    let mut v = base();
+    v["nodes"][0]["compliance"] = json!(1e-12);
+    assert!(has(&issues(v), "Tank run: node liq has a wall compliance"));
+
+    let mut v = base();
+    v["tanks"][0]["interface"]["vaporSide"]["h"] = json!(-1.0);
+    assert!(has(
+        &issues(v),
+        "Tank run interface.vaporSide.h must be a non-negative finite number"
+    ));
+
+    let mut v = base();
+    v["tanks"][0]["geometry"] = json!({ "shape": "verticalCylinder", "diameter": 0.0 });
+    assert!(has(
+        &issues(v),
+        "Tank run geometry.diameter must be a positive finite number"
+    ));
+
+    let mut v = base();
+    v["tanks"][0]["geometry"] = json!({ "shape": "table", "points": [[0.0, 0.1], [0.5, 0.2]] });
+    assert!(has(
+        &issues(v),
+        "Tank run geometry points must be at least 2"
+    ));
+
+    let mut v = base();
+    v["tanks"][0]["fillLimits"] = json!([0.85, 0.95]);
+    assert!(has(
+        &issues(v),
+        "Tank run fillLimits must satisfy 0 < min < initial fill < max < 1 (initial fill 0.8)"
+    ));
+
+    let mut v = base();
+    v["nodes"][1]["pressure"] = json!(4.7e6);
+    assert!(has(
+        &issues(v),
+        "Tank run: liquid and ullage must start at the same pressure"
+    ));
+
+    let mut v = base();
+    v["species"] = json!({ "names": ["a", "b"], "molecularWeights": [28.0, 32.0] });
+    assert!(has(
+        &issues(v),
+        "Interfaces, tanks and wall compliance do not support species"
+    ));
+}
+
+/// A table geometry: the surface area is interpolated in the fill
+/// fraction, and the tank reports no level.
+#[test]
+fn a_table_geometry_interpolates_the_surface_area() {
+    let mut v = tank(0.1, 0.5, 0.8, 0.3, 0.0, 100.0);
+    v["tanks"][0]["geometry"] =
+        json!({ "shape": "table", "points": [[0.0, 0.0], [0.5, 0.04], [1.0, 0.0]] });
+    let r = transient_json(v);
+    assert!(r.converged);
+    let t = tank_of(&r, "run");
+    for k in 0..r.times.len() {
+        let f = t.fill_fraction[k];
+        let expected = 0.04 * (1.0 - f) / 0.5;
+        assert!(
+            (t.interface_area[k] / expected - 1.0).abs() < 1e-12,
+            "sample {k}"
+        );
+        assert!(t.level[k].is_nan());
+    }
+}
+
+/// Sphere: the reported level z solves V_L = π z² (3R − z)/3 and the area
+/// is π z (D − z) (the cap and its base circle), both to 1e-12 relative.
+#[test]
+fn a_sphere_reports_the_cap_level_and_area() {
+    let r = transient_json(tank(0.1, 0.5, 0.8, 0.3, 0.0, 100.0));
+    let t = tank_of(&r, "run");
+    let d = (6.0 * V_TANK / std::f64::consts::PI).cbrt();
+    for k in 0..r.times.len() {
+        let z = t.level[k];
+        let v = std::f64::consts::PI * z * z * (1.5 * d - z) / 3.0;
+        assert!(
+            (v / (t.fill_fraction[k] * V_TANK) - 1.0).abs() < 1e-12,
+            "sample {k}"
+        );
+        let a = std::f64::consts::PI * z * (d - z);
+        assert!((t.interface_area[k] / a - 1.0).abs() < 1e-12, "sample {k}");
+    }
 }
