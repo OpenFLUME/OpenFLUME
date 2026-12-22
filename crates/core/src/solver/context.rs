@@ -198,6 +198,8 @@ pub fn build_solver_context_resolved(
         &nodes,
         &node_index,
         &node_fluid,
+        &solid_node_index,
+        &conductors,
         user_interfaces.len(),
     )?;
     let (interfaces, volume_laws) = super::interfaces::build_interfaces(

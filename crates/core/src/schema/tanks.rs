@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::ids::{NodeId, TankId};
+use super::ids::{ConductorId, NodeId, TankId};
 
 /// The model of a tank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -206,6 +206,40 @@ impl TankSeparation {
     }
 }
 
+/// Film condensation on the dry part of a wall band.  While the band's
+/// wall is below the surface temperature T_s, ullage vapor condenses on
+/// the dry wall through a film of coefficient `h` \[W/(m²·K)\]: the film
+/// takes q_c = h·A_dry·(T_s − T_w) into the wall, the vapor gives the film
+/// its sensible heat q_s = h_v·A_dry·(T_U − T_s) through the band's ullage
+/// conductor coefficient h_v, and the condensate (q_c − q_s)/h_fg drains
+/// to the liquid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WallCondensation {
+    pub h: f64,
+}
+
+/// A band of tank wall between two heights.  Its two convection
+/// conductors tie the band's solid node to the liquid and to the ullage;
+/// the tank scales their areas by the band's wetted fraction
+/// (z_level − z0)/(z1 − z0), held to \[0, 1\], and its complement.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WallBand {
+    /// The wall's solid node.
+    pub solid: NodeId,
+    /// Heights of the band's bottom and top above the tank bottom \[m\].
+    pub z: [f64; 2],
+    /// Convection conductor between the solid and the liquid zone, at the
+    /// area of the whole band.
+    pub liquid_conductor: ConductorId,
+    /// Convection conductor between the solid and the ullage, at the area
+    /// of the whole band.
+    pub ullage_conductor: ConductorId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condensation: Option<WallCondensation>,
+}
+
 /// A two-zone tank over two internal nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -237,6 +271,9 @@ pub struct Tank {
     /// (flight acceleration).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acceleration_schedule: Option<Vec<super::param::Pair>>,
+    /// Wall bands whose conductors follow the liquid level.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wall_bands: Vec<WallBand>,
     /// Canvas position of the tank glyph in pixels; absent means around
     /// its two nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]

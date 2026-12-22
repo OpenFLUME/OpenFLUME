@@ -1031,6 +1031,10 @@ pub struct TankSteadyResult {
     /// Liquid head at the tank bottom, ρ_L·a·z \[Pa\]: the pressure of the
     /// liquid zone's branch ends over the surface pressure.
     pub liquid_head: f64,
+    /// Condensate from the wall films into the liquid \[kg/s\].
+    pub wall_condensation_rate: f64,
+    /// Heat from the wall films into the wall bands \[W\].
+    pub wall_film_heat: f64,
     /// The liquid surface rests on the lower fill limit.
     pub liquid_depleted: bool,
     /// The liquid surface rests on the upper fill limit.
@@ -1065,6 +1069,10 @@ pub struct TankTransientResult {
     pub acceleration: Vec<f64>,
     #[serde(deserialize_with = "nan::vec")]
     pub liquid_head: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub wall_condensation_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub wall_film_heat: Vec<f64>,
     pub liquid_depleted: Vec<bool>,
     pub liquid_full: Vec<bool>,
 }
@@ -1084,6 +1092,8 @@ impl TankTransientResult {
         self.q_vapor_side.push(r.q_vapor_side);
         self.acceleration.push(r.acceleration);
         self.liquid_head.push(r.liquid_head);
+        self.wall_condensation_rate.push(r.wall_condensation_rate);
+        self.wall_film_heat.push(r.wall_film_heat);
         self.liquid_depleted.push(r.liquid_depleted);
         self.liquid_full.push(r.liquid_full);
     }
@@ -1105,6 +1115,8 @@ impl TankTransientResult {
             q_vapor_side: cut(&self.q_vapor_side),
             acceleration: cut(&self.acceleration),
             liquid_head: cut(&self.liquid_head),
+            wall_condensation_rate: cut(&self.wall_condensation_rate),
+            wall_film_heat: cut(&self.wall_film_heat),
             liquid_depleted: cut_b(&self.liquid_depleted),
             liquid_full: cut_b(&self.liquid_full),
         }

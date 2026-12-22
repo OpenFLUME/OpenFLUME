@@ -1235,7 +1235,8 @@ impl NewtonKernel {
                 sum += S::constant(self.fuel_into_node[node]);
             }
             if let Some((k, sign)) = self.tank_zone[node] {
-                sum += tanks[k].mass * sign;
+                let (mass, _) = Self::zone_terms(&tanks[k], sign);
+                sum += mass;
             }
             if let Some(law) = &ctx.volume_laws[node] {
                 r[i] = self.variable_volume_mass_row(io, mode, node, law, sum, x)?;
@@ -1458,7 +1459,11 @@ impl NewtonKernel {
                         .enumerate()
                         .map(|(k, e)| {
                             let [cb, cr, cg] = self.dof.tank_flow_cols(k);
-                            e.evaporation.abs() + x[cb].abs() + x[cr].abs() + x[cg].abs()
+                            e.evaporation.abs()
+                                + x[cb].abs()
+                                + x[cr].abs()
+                                + x[cg].abs()
+                                + e.film_mass.abs()
                         })
                         .collect()
                 })
@@ -1593,6 +1598,16 @@ impl NewtonKernel {
         }
     }
 
+    /// The mass and energy a tank's exchange brings into its zone with
+    /// `sign` +1 (ullage) or −1 (liquid) \[kg/s, W\].
+    fn zone_terms<S: Scalar>(exchange: &TankExchange<S>, sign: f64) -> (S, S) {
+        if sign > 0.0 {
+            exchange.ullage_terms()
+        } else {
+            exchange.liquid_terms()
+        }
+    }
+
     /// The liquid head ρ_L·a·z at the bottom of every tank at the iterate
     /// \[Pa\], `tanks` order (empty without tanks).  A branch end at a
     /// tank's liquid zone is at the tank bottom, below the surface whose
@@ -1648,7 +1663,8 @@ impl NewtonKernel {
                 ingestion: x[cg],
             };
             let area = tank.interface_area(tank.fill(io.state));
-            out.push(tank.exchange(&*ctx.node_fluid[l], area, &zones)?);
+            let films = tank.films(ctx, io.state);
+            out.push(tank.exchange(&*ctx.node_fluid[l], area, &films, &zones)?);
         }
         Ok(out)
     }
@@ -3019,7 +3035,8 @@ impl NewtonKernel {
                 h_sum += S::constant(fuel.enthalpy_rate());
             }
             if let Some((k, sign)) = self.tank_zone[node] {
-                h_sum += tanks[k].energy * sign;
+                let (_, energy) = Self::zone_terms(&tanks[k], sign);
+                h_sum += energy;
                 has_energy_coupling = true;
             }
             h_sum = self.add_branch_heat(io, mode, i, energy_idx, h_sum, x, sc)?;

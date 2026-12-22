@@ -78,6 +78,25 @@
 //! h_l = h_v = 0 and no phase change in either zone the zones exchange only
 //! boundary work.
 //!
+//! # Wall bands
+//!
+//! A wall band is a solid node between two heights with one convection
+//! conductor to each zone.  The tank scales the liquid conductor's h by the
+//! band's wetted fraction w = (z − z0)/(z1 − z0), held to \[0, 1\], and the
+//! ullage conductor's by 1 − w, in the conductor h map, so every consumer
+//! of the map (fluid rows, the solid subsystem, the wall-tie gate, the
+//! results) sees the same scaled conductance.
+//!
+//! A band with `condensation` whose wall is below T_s carries a condensing
+//! film on its dry part A_dry = (1 − w)·A in place of its ullage
+//! conductor: the film takes q_c = h_c·A_dry·(T_s − T_w) into the wall, the
+//! vapor gives the film q_s = h_v·A_dry·(T_U − T_s) at the ullage
+//! conductor's coefficient h_v, and the condensate ṁ_c = (q_c − q_s)/h_fg
+//! drains to the liquid at h_f,s.  The ullage loses q_s + ṁ_c·h_g,s and
+//! the liquid gains ṁ_c·h_f,s, which with q_c into the wall closes the
+//! energy balance.  The wetted fraction and whether a band condenses are
+//! evaluated at the state the kernel is built on, like the areas.
+//!
 //! The liquid surface area A_i and the level follow the liquid volume
 //! through the tank geometry.  They are evaluated at the state the kernel is
 //! built on and frozen within the Newton solve, lagged per outer iteration
@@ -278,6 +297,31 @@ pub struct SolverTank {
     /// Acceleration along the axis \[m/s²\], and its schedule.
     pub acceleration: f64,
     pub acceleration_schedule: Option<Vec<[f64; 2]>>,
+    pub bands: Vec<SolverBand>,
+}
+
+/// A wall band with its resolved indices.
+#[derive(Debug, Clone)]
+pub struct SolverBand {
+    /// Index into `SolverContext::solid_nodes`.
+    pub solid: usize,
+    /// Bottom and top of the band above the tank bottom \[m\].
+    pub z: [f64; 2],
+    /// Indices into `SolverContext::conductors`.
+    pub liquid_conductor: usize,
+    pub ullage_conductor: usize,
+    /// Film condensation coefficient \[W/(m²·K)\].
+    pub condensation: Option<f64>,
+}
+
+/// The condensing film of one band at the state the kernel is built on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Film {
+    /// Film-to-wall and vapor-to-film conductances h·A_dry \[W/K\].
+    pub g_wall: f64,
+    pub g_vapor: f64,
+    /// Wall temperature \[K\].
+    pub t_wall: f64,
 }
 
 impl SolverTank {
@@ -332,6 +376,74 @@ impl SolverTank {
     pub fn height(&self) -> f64 {
         self.shape.height()
     }
+
+    /// The wetted fraction of `band` at liquid volume fraction `fill`.
+    pub fn wetted(&self, band: &SolverBand, fill: f64) -> f64 {
+        let [z0, z1] = band.z;
+        ((self.level(fill) - z0) / (z1 - z0)).clamp(0.0, 1.0)
+    }
+
+    /// The surface temperature at `state` \[K\]; NaN when it has none.
+    fn surface_temperature(&self, fluid: &dyn FluidModel, state: &StepState) -> f64 {
+        fluid
+            .saturation(state.node_p[self.ullage])
+            .map_or(f64::NAN, |s| s.tsat)
+    }
+
+    /// The condensing films of the bands at `state`: a band condenses while
+    /// it has a film law and its wall is below the surface temperature.
+    /// `None` for a band without a film.
+    pub(crate) fn films(
+        &self,
+        ctx: &super::types::SolverContext,
+        state: &StepState,
+    ) -> Vec<Option<Film>> {
+        let t_s = self.surface_temperature(&*ctx.node_fluid[self.ullage], state);
+        let fill = self.fill(state);
+        self.bands
+            .iter()
+            .map(|band| {
+                let h_c = band.condensation?;
+                let t_wall = state.solid_t[band.solid];
+                if !(t_wall < t_s) {
+                    return None;
+                }
+                let cond = &ctx.conductors[band.ullage_conductor];
+                let dry = (1.0 - self.wetted(band, fill)) * cond.area();
+                Some(Film {
+                    g_wall: h_c * dry,
+                    g_vapor: cond.literal_h().unwrap_or(0.0) * dry,
+                    t_wall,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Scale the h of every wall-band conductor in `map` by its band's wetted
+/// (liquid) or dry (ullage) fraction at `state`; an ullage conductor whose
+/// band carries a condensing film gets 0, the film taking its place.
+pub(crate) fn scale_band_conductors(
+    ctx: &super::types::SolverContext,
+    state: &StepState,
+    map: &mut [Option<f64>],
+) {
+    for tank in &ctx.tanks {
+        if tank.bands.is_empty() {
+            continue;
+        }
+        let fill = tank.fill(state);
+        let films = tank.films(ctx, state);
+        for (band, film) in tank.bands.iter().zip(films) {
+            let w = tank.wetted(band, fill);
+            if let Some(h) = map[band.liquid_conductor].as_mut() {
+                *h *= w;
+            }
+            if let Some(h) = map[band.ullage_conductor].as_mut() {
+                *h *= if film.is_some() { 0.0 } else { 1.0 - w };
+            }
+        }
+    }
 }
 
 /// Linear interpolation of column `col` of a `[fill, …]` table in its fill
@@ -359,6 +471,8 @@ pub fn build_tanks(
     nodes: &[SolverNode],
     node_index: &std::collections::HashMap<NodeId, usize>,
     node_fluid: &[crate::components::SharedFluid],
+    solid_index: &std::collections::HashMap<NodeId, usize>,
+    conductors: &[super::types::ConductorEntry],
     first_iface: usize,
 ) -> SolverResult<(Vec<SolverTank>, Vec<SolverInterface>)> {
     let mut out = Vec::with_capacity(tanks.len());
@@ -422,6 +536,28 @@ pub fn build_tanks(
                 .acceleration
                 .unwrap_or(super::pressure_drop::STANDARD_GRAVITY),
             acceleration_schedule: tank.acceleration_schedule.clone(),
+            bands: tank
+                .wall_bands
+                .iter()
+                .map(|b| {
+                    let conductor =
+                        |id: &crate::schema::ConductorId| {
+                            conductors.iter().position(|c| &c.id == id).ok_or(
+                                SolverError::Invariant("wall band conductor is not a conductor"),
+                            )
+                        };
+                    Ok(SolverBand {
+                        solid: solid_index
+                            .get(&b.solid)
+                            .copied()
+                            .ok_or(SolverError::Invariant("wall band solid is not a solid"))?,
+                        z: b.z,
+                        liquid_conductor: conductor(&b.liquid_conductor)?,
+                        ullage_conductor: conductor(&b.ullage_conductor)?,
+                        condensation: b.condensation.as_ref().map(|c| c.h),
+                    })
+                })
+                .collect::<SolverResult<_>>()?,
         });
     }
     Ok((out, ifaces))
@@ -521,14 +657,41 @@ pub(crate) struct TankExchange<S> {
     /// Extended qualities of the two zones \[-\].
     pub x_liquid: S,
     pub x_ullage: S,
+    /// Wall-film condensate into the liquid \[kg/s\], the energy the
+    /// ullage gives the films (q_s + ṁ_c·h_g,s) and the liquid takes from
+    /// them (ṁ_c·h_f,s) \[W\], and the film heat into the walls \[W\].
+    pub film_mass: S,
+    pub film_energy_ullage: S,
+    pub film_energy_liquid: S,
+    pub film_heat: S,
+}
+
+impl<S: Scalar> TankExchange<S> {
+    /// Mass and energy into the ullage \[kg/s, W\].
+    pub(crate) fn ullage_terms(&self) -> (S, S) {
+        (
+            self.mass - self.film_mass,
+            self.energy - self.film_energy_ullage,
+        )
+    }
+
+    /// Mass and energy into the liquid zone \[kg/s, W\].
+    pub(crate) fn liquid_terms(&self) -> (S, S) {
+        (
+            self.film_mass - self.mass,
+            self.film_energy_liquid - self.energy,
+        )
+    }
 }
 
 impl SolverTank {
-    /// The exchange at zone states `z` with surface area `area` \[m²\].
+    /// The exchange at zone states `z` with surface area `area` \[m²\] and
+    /// the condensing films `films`.
     pub(crate) fn exchange<S: Scalar>(
         &self,
         fluid: &dyn FluidModel,
         area: f64,
+        films: &[Option<Film>],
         z: &ZoneStates<S>,
     ) -> SolverResult<TankExchange<S>> {
         let sat_u = saturation_at(fluid, &self.id, z.p_ullage)?;
@@ -541,7 +704,18 @@ impl SolverTank {
         let energy = evaporation * sat_u.hg - q_vapor + z.separation * sat_l.hg
             - z.rain_out * sat_u.hf
             - z.ingestion * z.h_ullage;
+        let mut film_heat = S::constant(0.0);
+        let mut film_sensible = S::constant(0.0);
+        for film in films.iter().flatten() {
+            film_heat += (t_s - film.t_wall) * film.g_wall;
+            film_sensible += (z.t_ullage - t_s) * film.g_vapor;
+        }
+        let film_mass = (film_heat - film_sensible) / (sat_u.hg - sat_u.hf);
         Ok(TankExchange {
+            film_mass,
+            film_energy_ullage: film_sensible + film_mass * sat_u.hg,
+            film_energy_liquid: film_mass * sat_u.hf,
+            film_heat,
             t_surface: t_s,
             q_liquid,
             q_vapor,
@@ -606,7 +780,8 @@ pub fn tank_reports(
                 ingestion,
             };
             let area = tank.interface_area(tank.fill(state));
-            let exchange = tank.exchange(&*ctx.node_fluid[l], area, &zones)?;
+            let films = tank.films(ctx, state);
+            let exchange = tank.exchange(&*ctx.node_fluid[l], area, &films, &zones)?;
             let itf = &ctx.interfaces[tank.iface];
             let contact = tank.contact(itf, state.iface_x[tank.iface]);
             Ok((
@@ -643,6 +818,8 @@ fn tank_report(
         q_vapor_side: exchange.q_vapor,
         acceleration,
         liquid_head: tank.head(state.node_rho[tank.liquid], v_l, acceleration),
+        wall_condensation_rate: exchange.film_mass,
+        wall_film_heat: exchange.film_heat,
         liquid_depleted: contact == StopContact::Min,
         liquid_full: contact == StopContact::Max,
     }

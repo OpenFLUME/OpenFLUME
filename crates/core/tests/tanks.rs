@@ -837,3 +837,98 @@ fn the_outlet_sees_the_liquid_head_at_the_scheduled_acceleration() {
     }
     assert!(t.liquid_head[r.times.len() - 1] > 2.0 * t.liquid_head[0]);
 }
+
+/// A closed tank (5 L sphere of N₂O at 48 bar, half full; its outlet a
+/// zero flow source) with one wall
+/// band over its upper half, z ∈ [D/2, D], a 0.5 kg wall at cp 500
+/// J/(kg·K) and 10 K below the surface, and no surface heat transfer.
+/// The band is dry (w = 0), so its liquid conductor carries nothing and
+/// its ullage conductor gives way to the condensing film (h_c = 200
+/// W/(m²·K)) while the wall is below T_s.
+fn banded(dt: f64, end: f64, condensation: Option<f64>) -> Value {
+    let pi = std::f64::consts::PI;
+    let d = openflume_core::math::cbrt(6.0 * V_TANK / pi);
+    let area = pi * d * (d / 2.0);
+    let f = n2o();
+    let t_s = f.saturation(4.8e6).unwrap().tsat;
+    let mut band = json!({ "solid": "wall", "z": [d / 2.0, d], "liquidConductor": "wl",
+        "ullageConductor": "wv" });
+    if let Some(h) = condensation {
+        band["condensation"] = json!({ "h": h });
+    }
+    let mut doc = tank(dt, end, 0.5, 0.0, 0.0, 0.0);
+    doc["tanks"][0]["wallBands"] = json!([band]);
+    doc["solidNodes"] = json!([{ "id": "wall", "type": "solid", "x": 0, "y": 0,
+        "temperature": t_s - 10.0, "mass": 0.5, "cp": 500.0 }]);
+    doc["conductors"] = json!([
+        { "id": "wl", "from": "wall", "to": "liq", "type": { "kind": "convection", "h": 50.0, "area": area } },
+        { "id": "wv", "from": "wall", "to": "ull", "type": { "kind": "convection", "h": 20.0, "area": area } }
+    ]);
+    doc
+}
+
+/// Wall condensation: on the dry, cold band of [`banded`] the film takes
+/// q_c = h_c·A_dry·(T_s − T_w) into the wall and the vapor gives it
+/// q_s = h_v·A_dry·(T_U − T_s); ṁ_c = (q_c − q_s)/h_fg condenses into the
+/// liquid.  Per step the tank's mass is constant to 1e-12, the reported
+/// film heat is h_c·A·(T_s − T_w) at the published state (1e-9), the
+/// condensate falls with the wall's approach to T_s, the dry band's liquid
+/// conductor carries no heat and its ullage conductor none while the film
+/// is on, and fluid plus wall energy close to 1e-8 of the film heat
+/// (measured 1.1e-9; the wall is solved in its own subsystem against the
+/// published fluid state, so the pair closes to the outer-iteration
+/// tolerance, not to the Newton tolerance).
+#[test]
+fn a_cold_dry_wall_band_condenses_ullage_vapor() {
+    let dt = 0.05;
+    let r = transient_json(banded(dt, 1.0, Some(200.0)));
+    assert!(r.converged);
+    let t = tank_of(&r, "run");
+    let wall = &r.solid_nodes.as_ref().unwrap()["wall"].temperature;
+    let conductors = r.conductors.as_ref().unwrap();
+    let pi = std::f64::consts::PI;
+    let d = openflume_core::math::cbrt(6.0 * V_TANK / pi);
+    let area = pi * d * (d / 2.0);
+    let (m0, _) = inventory(&r, 0);
+    for k in 1..r.times.len() {
+        let (m1, u1) = inventory(&r, k);
+        let (_, u0) = inventory(&r, k - 1);
+        assert!((m1 / m0 - 1.0).abs() < 1e-12, "sample {k}");
+        let q = 200.0 * area * (t.surface_temperature[k] - wall[k]);
+        assert!((t.wall_film_heat[k] / q - 1.0).abs() < 1e-9, "sample {k}");
+        assert!(t.wall_condensation_rate[k] > 0.0, "sample {k}");
+        assert_eq!(conductors["wl"].heat_rate[k], 0.0);
+        assert_eq!(conductors["wv"].heat_rate[k], 0.0);
+        let du = (u1 - u0) / dt + 0.5 * 500.0 * (wall[k] - wall[k - 1]) / dt;
+        assert!(
+            du.abs() < 1e-8 * q,
+            "energy, sample {k}: {du:e} W of {q:e} W"
+        );
+    }
+    let c = &t.wall_condensation_rate;
+    assert!(c.windows(2).skip(1).all(|w| w[1] < w[0]), "{c:?}");
+}
+
+/// Without a film law the dry band exchanges heat with the ullage through
+/// its ullage conductor at the dry fraction, h·(1 − w)·A·(T_w − T_U), and
+/// nothing condenses on the wall.
+#[test]
+fn a_dry_band_without_a_film_law_convects_to_the_ullage() {
+    let r = transient_json(banded(0.05, 0.5, None));
+    assert!(r.converged);
+    let t = tank_of(&r, "run");
+    let wall = &r.solid_nodes.as_ref().unwrap()["wall"].temperature;
+    let wv = &r.conductors.as_ref().unwrap()["wv"].heat_rate;
+    let pi = std::f64::consts::PI;
+    let d = openflume_core::math::cbrt(6.0 * V_TANK / pi);
+    let area = pi * d * (d / 2.0);
+    for k in 1..r.times.len() {
+        assert_eq!(t.wall_condensation_rate[k], 0.0);
+        let q = 20.0 * area * (wall[k] - r.nodes["ull"].temperature[k]);
+        assert!(
+            (wv[k] / q - 1.0).abs() < 1e-9,
+            "sample {k}: {} vs {q}",
+            wv[k]
+        );
+    }
+}

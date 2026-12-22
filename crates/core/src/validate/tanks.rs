@@ -7,9 +7,86 @@ use super::issue::{ParamRule, ValidationIssue};
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{
-    CylinderHeads, FluidModelKind, NetworkConfig, NodeId, NodeKind, OptParamExt, SolveMode,
-    SurfaceHeatTransfer, Tank, TankGeometry, TankId,
+    ConductorId, ConductorType, CylinderHeads, FluidModelKind, NetworkConfig, NodeId, NodeKind,
+    OptParamExt, SolidKind, SolveMode, SurfaceHeatTransfer, Tank, TankGeometry, TankId,
 };
+
+/// The problems of `tank`'s wall bands.  `seen` maps every band conductor
+/// met so far to its tank.
+fn band_issues<'a>(
+    config: &'a NetworkConfig,
+    tank: &'a Tank,
+    seen: &mut HashMap<&'a ConductorId, &'a TankId>,
+) -> Vec<ValidationIssue> {
+    let mut errors = Vec::new();
+    for (band, b) in tank.wall_bands.iter().enumerate() {
+        let mut issue = |what: String| {
+            errors.push(ValidationIssue::TankBand {
+                id: tank.id.clone(),
+                band,
+                what,
+            });
+        };
+        let solid = config
+            .solid_nodes
+            .iter()
+            .flatten()
+            .find(|s| s.id == b.solid);
+        match solid {
+            None => issue(format!("references missing solid node: {}", b.solid)),
+            Some(s) if s.solid_type != SolidKind::Solid => {
+                issue(format!("{} must be a solid node, not an ambient", b.solid));
+            }
+            Some(_) => {}
+        }
+        let [z0, z1] = b.z;
+        if !(z0.is_finite() && z1.is_finite() && 0.0 <= z0 && z0 < z1) {
+            issue("z must be [bottom, top] with 0 <= bottom < top".into());
+        }
+        if let Some(c) = &b.condensation
+            && !(c.h >= 0.0 && c.h.is_finite())
+        {
+            issue("condensation.h must be a non-negative finite number".into());
+        }
+        for (field, conductor, zone) in [
+            ("liquidConductor", &b.liquid_conductor, &tank.liquid),
+            ("ullageConductor", &b.ullage_conductor, &tank.ullage),
+        ] {
+            if let Some(other) = seen.insert(conductor, &tank.id) {
+                issue(format!(
+                    "{field} {conductor} already belongs to a wall band of tank {other}"
+                ));
+            }
+            let Some(c) = config
+                .conductors
+                .iter()
+                .flatten()
+                .find(|c| &c.id == conductor)
+            else {
+                issue(format!("{field} references missing conductor: {conductor}"));
+                continue;
+            };
+            let ties = (c.from == b.solid && &c.to == zone) || (&c.from == zone && c.to == b.solid);
+            if !ties {
+                issue(format!(
+                    "{field} {conductor} must connect {} and {zone}",
+                    b.solid
+                ));
+            }
+            match &c.spec {
+                ConductorType::Convection {
+                    h: Some(h),
+                    correlation: None,
+                    ..
+                } if h.resolved().is_finite() => {}
+                _ => issue(format!(
+                    "{field} {conductor} must be a convection conductor with a constant h"
+                )),
+            }
+        }
+    }
+    errors
+}
 
 /// The volume of `tank`, the sum of its two node volumes, when both are
 /// positive literals.
@@ -41,6 +118,7 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
         .flat_map(|i| [&i.from, &i.to])
         .collect();
 
+    let mut band_conductors: HashMap<&ConductorId, &TankId> = HashMap::new();
     for tank in tanks {
         let id = &tank.id;
         let param = |field, rule| ValidationIssue::TankParam {
@@ -135,6 +213,7 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
                 errors.push(ValidationIssue::TankSchedule { id: id.clone() });
             }
         }
+        errors.extend(band_issues(config, tank, &mut band_conductors));
         for (field, side) in [
             ("interface.liquidSide.h", &tank.interface.liquid_side),
             ("interface.vaporSide.h", &tank.interface.vapor_side),

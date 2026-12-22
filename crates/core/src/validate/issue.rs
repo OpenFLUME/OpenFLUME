@@ -563,6 +563,12 @@ pub enum ValidationIssue {
         "Tank {id} geometry: ellipsoidal heads need a positive headHeight, and two heads must fit in the tank volume (straight length {length} m)"
     )]
     TankHeads { id: TankId, length: String },
+    #[error("Tank {id} wall band {band}: {what}")]
+    TankBand {
+        id: TankId,
+        band: usize,
+        what: String,
+    },
     #[error("Tank {id} geometry: headHeight applies to ellipsoidal heads only")]
     TankHeadHeightUnused { id: TankId },
     #[error(
@@ -789,6 +795,7 @@ impl ValidationIssue {
             | ValidationIssue::TankTable { id }
             | ValidationIssue::TankHeads { id, .. }
             | ValidationIssue::TankHeadHeightUnused { id }
+            | ValidationIssue::TankBand { id, .. }
             | ValidationIssue::TankSchedule { id }
             | ValidationIssue::TankPressureMismatch { id } => Some((EntityKind::Tank, id.as_str())),
             ValidationIssue::NodesIsolatedByClosedValves { nodes, .. } => {
