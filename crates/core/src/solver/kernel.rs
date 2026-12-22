@@ -848,8 +848,8 @@ impl NewtonKernel {
 
     /// `drawn`, the stream branch `j` takes out of `node`, with the gas the
     /// outlet ingests when `node` is the liquid zone of a tank whose
-    /// gas-ingestion flow is positive: the fraction φ = ṁ_g/ṁ_out (at most
-    /// 1) of the stream is the ullage state, the rest `drawn` (or the node
+    /// gas-ingestion flow is positive: the fraction φ = ṁ_g/ṁ_out, at most
+    /// 1, of the stream is the ullage state, the rest `drawn` (or the node
     /// state), with ṁ_out the zone's total outflow.
     #[allow(clippy::too_many_arguments)]
     fn with_ingestion<S: DropScalar, M: Mode<S>>(
