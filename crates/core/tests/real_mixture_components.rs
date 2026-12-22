@@ -6,7 +6,8 @@ mod support;
 
 use std::sync::Arc;
 
-use openflume_core::components::{DropContext, Nozzle};
+use openflume_core::components::heated_pipe::miropolskii_pipe_h_stub;
+use openflume_core::components::{BranchComponent, DropContext, HeatedPipe, Nozzle, SharedFluid};
 use openflume_core::fluids::{DaltonMixture, FluidModel, FluidModelExt, RealFluid};
 use openflume_core::math::DetMath;
 use openflume_core::schema::{NetworkConfig, SteadyResult};
@@ -372,7 +373,8 @@ fn advance(config: &NetworkConfig, steps: usize) -> (SolverContext, StepState) {
 /// (μ.d ≡ 0), dropping (∂ΔP/∂μ)(∂μ/∂x_k) for the P, h and Y columns of the
 /// branch's internal upstream node.  ∂ΔP/∂μ from the component at the
 /// upstream ρ and μ (central, ±1e-4 μ); ∂μ/∂x_k by central differences of
-/// Wilke's μ of the Dalton state (±1e-4 P, ±1e-4 h, ±1e-6 Y), or of pure
+/// Wilke's μ of the Dalton state (±1e-4 P, ±1e-4 h, ±1e-6 Y, forward at
+/// Y < 1e-6), or of pure
 /// HEOS nitrogen.
 fn mu_bounds(ctx: &SolverContext, x: &[f64]) -> Vec<Vec<f64>> {
     let n = x.len();
@@ -427,9 +429,11 @@ fn mu_bounds(ctx: &SolverContext, x: &[f64]) -> Vec<Vec<f64>> {
         out[n_int + j][ui] = (dd_dmu * dmu_dp).abs();
         out[n_int + j][h0 + ui] = (dd_dmu * dmu_dh).abs();
         if let (Some(c), Some(y)) = (y_col[ui], y) {
+            // One-sided at a node that holds (nearly) no helium.
             let dy = 1e-6;
+            let lo = if y >= dy { y - dy } else { y };
             let dmu_dy =
-                (state(ui, p, h, Some(y + dy)).1 - state(ui, p, h, Some(y - dy)).1) / (2.0 * dy);
+                (state(ui, p, h, Some(y + dy)).1 - state(ui, p, h, Some(lo)).1) / (y + dy - lo);
             out[n_int + j][c] = (dd_dmu * dmu_dy).abs();
         }
     }
@@ -443,21 +447,48 @@ fn mu_bounds(ctx: &SolverContext, x: &[f64]) -> Vec<Vec<f64>> {
 /// with ≈1 % truncation: 5e-2 there, the class of `analytic_jacobian.rs`,
 /// whose margin of 1.5 on the frozen-μ bound ([`mu_bounds`]) is used too.
 fn assert_jacobians_agree(config: &NetworkConfig, steps: usize) {
+    assert_jacobians_agree_at(config, steps, |_, _| Vec::new());
+}
+
+/// [`assert_jacobians_agree`] at the advanced state's vector as `edit`
+/// changes it.  The columns `edit` returns are mixture h columns inside a
+/// dome, where ρ = 1/(v_f + (h − h_f) v_fg/h_fg) curves enough that the
+/// kernel's one-sided 100 J/kg step misses the slope by Δv/v ≈ 1e-3: their
+/// reference is the central difference of the residual at ±100 J/kg, whose
+/// truncation (Δv/v)² ≈ 1e-6 is inside REL.
+fn assert_jacobians_agree_at(
+    config: &NetworkConfig,
+    steps: usize,
+    edit: impl Fn(&SolverContext, &mut Vec<f64>) -> Vec<usize>,
+) {
     let (ctx, state) = advance(config, steps);
     let prev = state.clone();
     let dt = config.settings.dt.unwrap();
-    let p = probe_jacobians(
-        &ctx,
-        &state,
-        ProbeOptions {
-            dt: Some(dt),
-            t: Some(dt),
-            prev_state: Some(&prev),
-        },
-        None,
-    )
-    .unwrap();
+    let options = ProbeOptions {
+        dt: Some(dt),
+        t: Some(dt),
+        prev_state: Some(&prev),
+    };
+    let mut x = probe_jacobians(&ctx, &state, options, None).unwrap().x;
+    let central = edit(&ctx, &mut x);
+    let mut p = probe_jacobians(&ctx, &state, options, Some(&x)).unwrap();
     let n = p.x.len();
+    let residual = |xk: &[f64]| {
+        probe_jacobians(&ctx, &state, options, Some(xk))
+            .unwrap()
+            .r0
+            .unwrap()
+    };
+    for &k in &central {
+        let dh = 100.0;
+        let (mut xp, mut xm) = (x.clone(), x.clone());
+        xp[k] += dh;
+        xm[k] -= dh;
+        let (rp, rm) = (residual(&xp), residual(&xm));
+        for i in 0..n {
+            p.fd[i][k] = (rp[i] - rm[i]) / (2.0 * dh);
+        }
+    }
     // Layout: P per internal node, ṁ per branch, h per internal node (in
     // internal-node order), then one mass fraction per mixture node.
     let n_mix = ctx
@@ -516,4 +547,148 @@ fn a_boiling_model_on_a_heated_pipe_at_a_mixture_node_is_refused() {
     for m in [heated_pipe(0.2), exchanger(0.2, 8), nozzle_tank()] {
         assert!(validate_network_issues(&cfg(m)).is_empty());
     }
+}
+
+/// Steady: saturated nitrogen (2.2 bar, quality 0.5, a pure `n2` boundary)
+/// fed through a pipe into a mixture node that holds no helium, so its
+/// stream lies inside nitrogen's dome; a heated pipe (UA = 2 W/K, wall at
+/// 120 K) takes it to a second mixture node, drawn off at 1.2 g/s by a flow
+/// source (a restriction would read the two-phase pure node by the
+/// homogeneous-equilibrium law and the mixture node by its frozen sound
+/// speed, so the pure limit would differ there).
+fn dome_heated_pipe() -> Value {
+    let mut inlet = node("inlet", "boundary", 2.2e5, 0.0, json!({ "fluid": "n2" }));
+    inlet.as_object_mut().unwrap().remove("temperature");
+    inlet["quality"] = json!(0.5);
+    model(
+        "steady",
+        vec![
+            inlet,
+            node("sat", "internal", 2.1e5, 90.0, gas(0.0)),
+            node("mid", "internal", 2.0e5, 90.0, gas(0.0)),
+            node("out", "boundary", 1e5, 300.0, gas(0.0)),
+        ],
+        json!([
+            { "id": "feed", "from": "inlet", "to": "sat", "component": { "type": "pipe",
+              "length": 1.0, "diameter": 0.01, "roughness": 1e-6 } },
+            { "id": "hp", "from": "sat", "to": "mid", "component": { "type": "heatedPipe",
+              "length": 1.0, "diameter": 0.01, "roughness": 1e-6, "ua": 2.0, "wallTemperature": 120.0 } },
+            { "id": "vent", "from": "mid", "to": "out", "component": { "type": "flowSource", "massFlow": 1.2e-3 } }
+        ]),
+    )
+}
+
+#[test]
+fn a_heated_pipe_fed_inside_the_dome_of_a_mixture_component_transfers_ua_times_the_wall_difference()
+{
+    let r = steady(&cfg(dome_heated_pipe()));
+    assert!(r.converged);
+    let (sat, mid) = (&r.nodes["sat"], &r.nodes["mid"]);
+    assert_eq!(sat.mass_fractions.as_ref().unwrap()["he"], 0.0);
+    // Reference: nitrogen's saturation temperature at the node pressure
+    // (pure HEOS); 1e-12 relative, the Dalton state at Y = (0, 1) being
+    // nitrogen's own two-phase HEOS state.
+    let n2 = RealFluid::new("Nitrogen").unwrap();
+    let t_sat = n2.saturation_temperature(sat.pressure).unwrap();
+    assert!(
+        rel(sat.temperature, t_sat) < 1e-12,
+        "{} vs {t_sat}",
+        sat.temperature
+    );
+    // Reference: the c_p → ∞ limit of the ε-NTU law, Q = UA (T_w − T_sat),
+    // against the steady energy balance ṁ (h_mid − h_sat).  Tolerance 1e-9
+    // relative of Q (the solve's tolerance is 1e-10).
+    let q = 2.0 * (120.0 - t_sat);
+    let mdot = r.branches["hp"].mdot;
+    let dh = mid.properties.enthalpy.unwrap() - sat.properties.enthalpy.unwrap();
+    assert!(rel(mdot * dh, q) < 1e-9, "ṁΔh {} vs UA·ΔT {q}", mdot * dh);
+    // The heat changes the quality: the outlet stays at saturation, 1e-12.
+    let t_sat_mid = n2.saturation_temperature(mid.pressure).unwrap();
+    assert!(rel(mid.temperature, t_sat_mid) < 1e-12);
+    let c = r.energy_closure.as_ref().unwrap();
+    assert!(c.worst_node_relative < 1e-9, "{c:?}");
+}
+
+#[test]
+fn a_heated_pipe_fed_inside_the_dome_of_a_pure_nitrogen_mixture_matches_the_pure_fluid() {
+    // Reference: the same network on pure HEOS nitrogen, whose heated pipe
+    // takes UA (T_w − T_sat) in its dome.  Tolerances of
+    // `assert_same_steady`, as the single-phase pure limit.
+    let m = dome_heated_pipe();
+    let rm = steady(&cfg(m.clone()));
+    let rp = steady(&cfg(pure_nitrogen(m)));
+    assert!(rm.converged && rp.converged);
+    assert_same_steady(&rm, &rp, 1e-9);
+    let h = |r: &SteadyResult| r.nodes["mid"].properties.enthalpy.unwrap();
+    assert!(rel(h(&rm), h(&rp)) < 1e-9, "{} vs {}", h(&rm), h(&rp));
+}
+
+#[test]
+fn the_heat_into_nitrogen_fog_tends_to_ua_times_the_wall_difference_as_helium_vanishes() {
+    // A heated pipe (UA = 2 W/K, wall at 120 K) fed 10 g/s of He–N₂ at
+    // 2 bar and the enthalpy of saturated nitrogen at quality 0.5.  With
+    // helium present the nitrogen is fog and c_p is finite but grows as
+    // 1/Y_He; at Y_He = 0 the state is inside nitrogen's dome.
+    let n2 = RealFluid::new("Nitrogen").unwrap();
+    let (p, mdot, ua, t_w) = (2e5, 0.01, 2.0, 120.0);
+    let h = n2.enthalpy_pq(p, 0.5).unwrap();
+    let hp = HeatedPipe::new(
+        1.0,
+        0.01,
+        1e-6,
+        0.0,
+        ua,
+        t_w,
+        None,
+        None,
+        miropolskii_pipe_h_stub,
+    );
+    let mix = he_n2();
+    let heat = |y_he: f64| {
+        let f: SharedFluid = Arc::new(mix.at_composition(&[y_he, 1.0 - y_he]).unwrap());
+        let ph = f.state_ph(p, h).unwrap();
+        let q = hp
+            .branch_heat(mdot, ph.t, ph.cp.unwrap_or(0.0), Some(&f), Some(p), Some(h))
+            .unwrap();
+        (q, ph.cp)
+    };
+    // Reference: Q = UA (T_w − T_sat) with T_sat of pure HEOS nitrogen,
+    // 1e-12 relative.
+    let (q0, cp0) = heat(0.0);
+    assert!(cp0.is_none());
+    let q_limit = ua * (t_w - n2.saturation_temperature(p).unwrap());
+    assert!(rel(q0, q_limit) < 1e-12, "{q0} vs {q_limit}");
+    // Continuity in composition.  To first order in Y_He, helium's partial
+    // pressure p_He = Y_He ρ R_He T ≈ 2.9e6 Pa · Y_He (ρ ≈ 16.6 kg/m³ at
+    // quality 0.5) lowers nitrogen's saturation temperature by
+    // (dT_sat/dP) p_He, with dT_sat/dP ≈ T v_fg/h_fg ≈ 5.0e-5 K/Pa
+    // (Clausius–Clapeyron): T_w − T rises by 145 K·Y_He, Q by 4.0 Y_He
+    // relative.  The finite c_p ≈ 650 J/(kg·K)/Y_He takes back
+    // N/2 = UA/(2 ṁ c_p) ≈ 0.15 Y_He.  Bound: 0 < Q/Q₀ − 1 < 5 Y_He.
+    for y_he in [1e-3, 1e-4, 1e-5, 1e-6] {
+        let (q, cp) = heat(y_he);
+        assert!(cp.is_some_and(f64::is_finite));
+        assert!(
+            q > q0 && rel(q, q0) < 5.0 * y_he,
+            "Y_He {y_he}: {q} vs {q0}"
+        );
+    }
+}
+
+#[test]
+fn the_hybrid_jacobian_matches_finite_differences_with_a_heated_pipe_fed_inside_a_dome() {
+    // Both mixture nodes moved into nitrogen's dome at their pressures
+    // (quality 0.5 and 0.8 of pure HEOS nitrogen).
+    let n2 = RealFluid::new("Nitrogen").unwrap();
+    assert_jacobians_agree_at(&transient_of(dome_heated_pipe()), 2, |ctx, x| {
+        let h0 = ctx.n_int + ctx.n_branch;
+        [("sat", 0.5), ("mid", 0.8)]
+            .into_iter()
+            .map(|(id, q)| {
+                let i = ctx.internal_index(id).unwrap();
+                x[h0 + i] = n2.enthalpy_pq(x[i], q).unwrap();
+                h0 + i
+            })
+            .collect()
+    });
 }

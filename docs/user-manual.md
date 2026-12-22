@@ -1143,9 +1143,10 @@ A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
 the upstream node's current composition. A heated pipe and a heat exchanger
 heat the stream by its own $c_p$ and outlet temperature at that composition.
 A heated pipe at a mixture node takes no `boilingModel`: a mixture state is
-never a two-phase state of one substance. A heated pipe whose upstream
-mixture has a single component present, inside its dome, has no finite $c_p$
-and transfers no heat. A nozzle expands the chamber mixture on its isentrope
+never a two-phase state of one substance. An upstream mixture whose present
+components all lie inside their domes has no finite $c_p$, and its heated pipe
+transfers $UA\,(T_\text{wall} - T_\text{in})$, as for a real fluid in its dome
+(section 4.3.15). A nozzle expands the chamber mixture on its isentrope
 at frozen composition, with each condensable component in phase equilibrium
 at its partial density, as a pure real fluid expands inside its dome; fog
 that forms in the expansion is not reported. The other components,
@@ -2329,6 +2330,21 @@ Identical hydraulics to `pipe`, plus convective heat transfer in
 effectiveness-NTU form against a specified wall temperature:
 
 $$\dot Q = \dot m c_p\varepsilon\left(T_\text{wall} - T_\text{in}\right), \qquad \varepsilon = 1 - \exp\left(-\frac{UA}{\dot m c_p}\right)$$
+
+The law integrates $\dot m\,\mathrm{d}h/\mathrm{d}x = (UA/L)(T_\text{wall} - T)$
+along the pipe with $T$ linear in $h$ at the inlet slope
+$(\partial T/\partial h)_P = 1/c_p$ (Incropera and DeWitt, _Fundamentals of Heat
+and Mass Transfer_, section 8.3.3). An inlet inside the saturation dome has
+$(\partial T/\partial h)_P = 0$: the stream stays at $T_\text{sat}$ while the heat
+changes its quality, $c_p$ has no finite value, and the law takes its
+$c_p \to \infty$ limit
+
+$$\dot Q = UA\left(T_\text{wall} - T_\text{sat}\right)$$
+
+With `boilingModel: "miropolskii"` a real fluid in its dome takes
+$\dot Q = h_c \pi D L\,(T_\text{wall} - T_\text{sat})$ with the Miropolskii
+coefficient $h_c$ of section 4.4 instead. A `realMixture` stream whose present components all lie inside their domes
+takes the same limit.
 
 The heat is delivered to the downstream node's energy balance. This is the
 lightweight alternative to building an explicit solid node and conductor when the
