@@ -227,9 +227,9 @@ fn condensate_fraction(c: &Option<crate::fluids::ComponentState>) -> f64 {
 }
 
 /// The composition results of mixture node `node` at its published state
-/// (ρ, T, Y); `None` for a node of a pure fluid, or when the state cannot
-/// be evaluated (the fractions are then NaN, as other failed reporting
-/// properties are).
+/// (ρ, T, Y); `None` for a node of a pure fluid.  When the state cannot be
+/// evaluated the mole fractions, partial pressures and condensate fractions
+/// are NaN, as other failed reporting properties are.
 pub fn composition_report(
     ctx: &SolverContext,
     state: &StepState,
@@ -257,4 +257,64 @@ pub fn composition_report(
             s.components.iter().map(condensate_fraction).collect()
         })),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sum(y: &[f64]) -> f64 {
+        y.iter().sum()
+    }
+
+    #[test]
+    fn the_simplex_projection_is_the_nearest_admissible_composition() {
+        // Reference: the projection of (0.6, 0.6, −0.4) onto the simplex is
+        // (0.5, 0.5, 0) (θ = 0.1 from Held, Wolfe & Crowder's rule), exact in
+        // binary to 1 ulp.
+        let mut y = [0.6, 0.6, -0.4];
+        project_to_simplex(&mut y);
+        assert!(
+            (y[0] - 0.5).abs() <= 1e-16 && (y[1] - 0.5).abs() <= 1e-16,
+            "{y:?}"
+        );
+        assert_eq!(y[2], 0.0);
+        // An admissible point is its own projection (to rounding of θ = 0).
+        let mut z = [0.2, 0.3, 0.5];
+        project_to_simplex(&mut z);
+        assert_eq!(z, [0.2, 0.3, 0.5]);
+        // N = 2 is the clamp of Y_1 to [0, 1].
+        let mut w = [1.2, -0.2];
+        project_to_simplex(&mut w);
+        assert_eq!(w, [1.0, 0.0]);
+    }
+
+    #[test]
+    fn projected_free_fractions_leave_the_implied_last_fraction_admissible() {
+        // A trial just below 0 (the case the property layer refuses).
+        let mut free = [-1e-18];
+        project_free_fractions(&mut free);
+        assert_eq!(free, [0.0]);
+        assert_eq!(implied_last(&free), 1.0);
+        // The implied Y_N below 0: Σ free > 1.
+        let mut free = [0.7, 0.4];
+        project_free_fractions(&mut free);
+        assert!(free.iter().all(|&v| v >= 0.0), "{free:?}");
+        assert!(implied_last(&free) >= 0.0, "{free:?}");
+        assert!((sum(&free) - 1.0).abs() <= 2.0 * f64::EPSILON, "{free:?}");
+        // Reference: the projection of (0.7, 0.4, −0.1) is (0.65, 0.35, 0).
+        assert!((free[0] - 0.65).abs() <= 1e-15 && (free[1] - 0.35).abs() <= 1e-15);
+        // Many fractions whose rounded sum overshoots 1.
+        let mut free = [0.1; 10];
+        free[3] = 0.1 + 1e-12;
+        project_free_fractions(&mut free);
+        assert!(
+            free.iter().all(|&v| v >= 0.0) && implied_last(&free) >= 0.0,
+            "{free:?}"
+        );
+        // An admissible trial is untouched, bit for bit.
+        let mut free = [0.25, 0.5];
+        project_free_fractions(&mut free);
+        assert_eq!(free, [0.25, 0.5]);
+    }
 }

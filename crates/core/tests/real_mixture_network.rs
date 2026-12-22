@@ -1,26 +1,36 @@
 //! realMixture nodes in the network solvers: species transport with the
 //! mass fractions as Newton unknowns, on the Dalton model of
-//! `fluids::real_mixture`.
+//! `fluids::real_mixture`.  Every fluid is on HEOS.
 
 mod support;
 
-use openflume_core::schema::NetworkConfig;
+use openflume_core::fluids::{FluidModelExt, RealFluid};
+use openflume_core::schema::{NetworkConfig, TransientResult};
 use openflume_core::solver::{
-    ProbeOptions, SolveStepOptions, SolverContext, StepState, build_solver_context,
+    ProbeOptions, SolveStepOptions, SolverContext, SolverError, StepState, build_solver_context,
     create_initial_state, probe_jacobians, solve_state_step,
 };
+use openflume_core::validate::{ValidationIssue, validate_network_issues};
 use serde_json::{Value, json};
-use support::solve::cfg;
+use support::solve::{cfg, steady, transient, try_transient};
+
+const R_UNIVERSAL: f64 = 8.314_462_618; // J/(mol·K), CODATA 2018 (exact)
+const M_HE: f64 = 4.002_602e-3; // kg/mol, the HEOS molar mass of Helium
+const M_AR: f64 = 39.948e-3; // kg/mol, the HEOS molar mass of Argon
+
+fn heos(name: &str) -> Value {
+    json!({ "model": "realFluid", "params": { "fluidName": name, "backend": "heos" } })
+}
 
 /// Helium from a 3 bar bottle through an orifice into a 10 L tank of
-/// nitrogen at 1 bar, 300 K; every fluid on HEOS.
+/// nitrogen at 1 bar, 300 K.
 fn he_into_n2(dt: f64, end: f64) -> Value {
     json!({
         "settings": { "mode": "transient", "dt": dt, "endTime": end, "tolerance": 1e-10, "maxIterations": 200 },
-        "fluid": { "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": "heos" } },
+        "fluid": heos("Nitrogen"),
         "fluids": {
-            "he": { "model": "realFluid", "params": { "fluidName": "Helium", "backend": "heos" } },
-            "n2": { "model": "realFluid", "params": { "fluidName": "Nitrogen", "backend": "heos" } },
+            "he": heos("Helium"),
+            "n2": heos("Nitrogen"),
             "gas": { "model": "realMixture", "params": { "components": ["he", "n2"] } }
         },
         "nodes": [
@@ -34,64 +44,23 @@ fn he_into_n2(dt: f64, end: f64) -> Value {
     })
 }
 
-/// Advance `steps` fixed steps of `dt` from the initial state.
-fn advance(config: &NetworkConfig, dt: f64, steps: usize) -> (SolverContext, StepState) {
-    let mut ctx = build_solver_context(config).unwrap();
-    let mut state = create_initial_state(&ctx, config).unwrap();
-    for k in 1..=steps {
-        let prev = state.clone();
-        let mut o = SolveStepOptions::new(1e-10, 200, 1.0);
-        o.dt = Some(dt);
-        o.t = Some(dt * k as f64);
-        o.prev_state = Some(&prev);
-        let res = solve_state_step(&mut ctx, &mut state, &mut o).unwrap();
-        assert!(res.converged(), "step {k} did not converge");
-    }
-    (ctx, state)
-}
-
-#[test]
-fn probe_explore() {
-    let config = cfg(he_into_n2(0.01, 0.05));
-    let (ctx, state) = advance(&config, 0.01, 3);
-    let prev = state.clone();
-    let p = probe_jacobians(
-        &ctx,
-        &state,
-        ProbeOptions {
-            dt: Some(0.01),
-            t: Some(0.04),
-            prev_state: Some(&prev),
-        },
-        None,
-    )
-    .unwrap();
-    let n = p.x.len();
-    println!("x = {:?}", p.x);
-    for i in 0..n {
-        for k in 0..n {
-            println!(
-                "J[{i}][{k}] hybrid {:e} fd {:e}",
-                p.hybrid[i][k], p.fd[i][k]
-            );
-        }
-    }
-}
-
-fn he_into_n2o() -> Value {
+/// Helium at 70 bar into a 10 L tank of nitrous oxide at 60 bar, 293 K
+/// (the N₂O almost all liquid, on its dome), drained through a second
+/// orifice to 20 bar.
+fn he_into_n2o(p_tank: f64, y_he: f64) -> Value {
     json!({
-        "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.1, "tolerance": 1e-8, "maxIterations": 200 },
-        "fluid": { "model": "realFluid", "params": { "fluidName": "NitrousOxide", "backend": "heos" } },
+        "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.5, "tolerance": 1e-9, "maxIterations": 200 },
+        "fluid": heos("NitrousOxide"),
         "fluids": {
-            "he": { "model": "realFluid", "params": { "fluidName": "Helium", "backend": "heos" } },
-            "n2o": { "model": "realFluid", "params": { "fluidName": "NitrousOxide", "backend": "heos" } },
+            "he": heos("Helium"),
+            "n2o": heos("NitrousOxide"),
             "tankMix": { "model": "realMixture", "params": { "components": ["he", "n2o"] } }
         },
         "nodes": [
             { "id": "bottle", "type": "boundary", "pressure": 7e6, "temperature": 293, "fluid": "he" },
-            { "id": "tank", "type": "internal", "pressure": 6e6, "temperature": 293, "volume": 0.01,
-              "fluid": "tankMix", "massFractions": { "he": 0.002, "n2o": 0.998 } },
-            { "id": "dump", "type": "boundary", "pressure": 2e6, "temperature": 293, "fluid": "n2o" }
+            { "id": "tank", "type": "internal", "pressure": p_tank, "temperature": 293, "volume": 0.01,
+              "fluid": "tankMix", "massFractions": { "he": y_he, "n2o": 1.0 - y_he } },
+            { "id": "dump", "type": "boundary", "pressure": 2e5, "temperature": 293, "fluid": "n2o" }
         ],
         "branches": [
             { "id": "pressurant", "from": "bottle", "to": "tank", "component": { "type": "orifice", "area": 2e-6, "cd": 0.6 } },
@@ -100,67 +69,15 @@ fn he_into_n2o() -> Value {
     })
 }
 
-#[test]
-fn probe_explore_n2o() {
-    let config = cfg(he_into_n2o());
-    let (ctx, state) = advance(&config, 0.01, 3);
-    let prev = state.clone();
-    let p = probe_jacobians(
-        &ctx,
-        &state,
-        ProbeOptions {
-            dt: Some(0.01),
-            t: Some(0.04),
-            prev_state: Some(&prev),
-        },
-        None,
-    )
-    .unwrap();
-    let n = p.x.len();
-    println!("x = {:?}", p.x);
-    for i in 0..n {
-        for k in 0..n {
-            println!(
-                "J[{i}][{k}] hybrid {:e} fd {:e}",
-                p.hybrid[i][k], p.fd[i][k]
-            );
-        }
-    }
-}
-
-#[test]
-fn kappa_explore() {
-    use openflume_core::fluids::{DaltonMixture, FluidModelExt};
-    use std::sync::Arc;
-    let mix = Arc::new(DaltonMixture::new(&["Helium", "NitrousOxide"]).unwrap());
-    let y = [0.00202, 1.0 - 0.00202];
-    let h = 216642.22160528178;
-    for p in [6008446.0 - 600.0, 6008446.0, 6008446.0 + 600.0] {
-        let st = mix.state_ph(p, h, &y, None, false).unwrap();
-        let a = mix.at_composition(&y).unwrap();
-        let ss = a.speed_of_sound(p, st.t);
-        println!(
-            "p {p} rho {} t {} a_ph {:?} a_pt {:?} kappa {:?} comps {:?}",
-            st.rho,
-            st.t,
-            st.sound_speed,
-            ss,
-            st.sound_speed.map(|a| a * a * st.rho / p),
-            st.components
-                .iter()
-                .map(|c| c.map(|c| (c.phase, c.quality)))
-                .collect::<Vec<_>>()
-        );
-    }
-}
-
-fn junction_json(m_he: f64, m_ar: f64) -> Value {
+/// A He stream at 300 K and an Ar stream at 400 K, both from 2 bar, mixed
+/// at a node that vents through an orifice to 1 bar.
+fn junction(m_he: f64, m_ar: f64) -> Value {
     json!({
         "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 200 },
-        "fluid": { "model": "realFluid", "params": { "fluidName": "Argon", "backend": "heos" } },
+        "fluid": heos("Argon"),
         "fluids": {
-            "he": { "model": "realFluid", "params": { "fluidName": "Helium", "backend": "heos" } },
-            "ar": { "model": "realFluid", "params": { "fluidName": "Argon", "backend": "heos" } },
+            "he": heos("Helium"),
+            "ar": heos("Argon"),
             "mix": { "model": "realMixture", "params": { "components": ["he", "ar"] } }
         },
         "nodes": [
@@ -179,29 +96,418 @@ fn junction_json(m_he: f64, m_ar: f64) -> Value {
     })
 }
 
+/// Advance `steps` fixed steps of `dt` from the initial state.
+fn advance(config: &NetworkConfig, dt: f64, steps: usize) -> (SolverContext, StepState) {
+    let mut ctx = build_solver_context(config).unwrap();
+    let mut state = create_initial_state(&ctx, config).unwrap();
+    for k in 1..=steps {
+        let prev = state.clone();
+        let mut o = SolveStepOptions::new(config.settings.tolerance, 200, 1.0);
+        o.dt = Some(dt);
+        o.t = Some(dt * k as f64);
+        o.prev_state = Some(&prev);
+        let res = solve_state_step(&mut ctx, &mut state, &mut o).unwrap();
+        assert!(res.converged(), "step {k} did not converge");
+    }
+    (ctx, state)
+}
+
+fn series<'a>(r: &'a TransientResult, node: &str, species: &str) -> &'a [f64] {
+    &r.nodes[node]
+        .mass_fractions
+        .as_ref()
+        .expect("mass fractions")[species]
+}
+
+/// Per step k of backward Euler, the inventory change of each species of
+/// `node` (volume `v`) against the step's net species inflow:
+/// ρᵏVYᵏ − ρᵏ⁻¹VYᵏ⁻¹ = dt·(Σ ṁ_in·Y_in − ṁ_out·Yᵏ), the inflow of `inflow`
+/// (branch, species) pure and `outflow` carrying the node's composition.
+/// Returns the largest imbalance relative to the step's throughput
+/// dt·Σ|ṁ| per species.
+fn worst_species_imbalance(
+    r: &TransientResult,
+    node: &str,
+    v: f64,
+    inflow: &[(&str, &str)],
+    outflow: &[&str],
+) -> f64 {
+    let n = &r.nodes[node];
+    let mut worst: f64 = 0.0;
+    for species in n.mass_fractions.as_ref().unwrap().keys() {
+        let y = series(r, node, species);
+        for k in 1..r.times.len() {
+            let dt = r.times[k] - r.times[k - 1];
+            let mut net = 0.0;
+            let mut throughput = 0.0;
+            for (b, s) in inflow {
+                let m = r.branches[*b].mdot[k];
+                throughput += m.abs() * dt;
+                if s == species {
+                    net += m * dt;
+                }
+            }
+            for b in outflow {
+                let m = r.branches[*b].mdot[k];
+                throughput += m.abs() * dt;
+                net -= m * y[k] * dt;
+            }
+            let dm = n.density[k] * v * y[k] - n.density[k - 1] * v * y[k - 1];
+            worst = worst.max((dm - net).abs() / throughput);
+        }
+    }
+    worst
+}
+
 #[test]
-fn steady_explore() {
-    let config = cfg(junction_json(1e-3, 3e-3));
-    let mut ctx = build_solver_context(&config).unwrap();
-    let mut state = create_initial_state(&ctx, &config).unwrap();
-    let p = probe_jacobians(&ctx, &state, ProbeOptions::default(), None).unwrap();
-    println!("x = {:?}\nr0 = {:?}", p.x, p.r0);
-    let n = p.x.len();
-    for i in 0..n {
-        println!("hy {:?}", p.hybrid[i].iter().collect::<Vec<_>>());
-        println!("fd {:?}", p.fd[i].iter().collect::<Vec<_>>());
+fn a_closed_tank_filled_with_helium_conserves_each_species_every_step() {
+    // Reference: the discrete species balance of backward Euler, exact for
+    // the published ρ, Y and ṁ.  Tolerance 1e-10 of the step's throughput
+    // per species: the model's tolerance is 1e-10 on the scaled mass rows,
+    // and the species rows are gated at the mass rows' scale.
+    let r = transient(&cfg(he_into_n2(0.01, 0.5)));
+    assert!(r.converged);
+    let worst = worst_species_imbalance(&r, "tank", 0.01, &[("orifice", "he")], &[]);
+    assert!(worst < 1e-10, "worst per-step species imbalance {worst:e}");
+    // Helium arrives and the fractions stay on the simplex.
+    let he = series(&r, "tank", "he");
+    let n2 = series(&r, "tank", "n2");
+    assert_eq!(he[0], 0.0);
+    assert!(*he.last().unwrap() > 1e-3);
+    for k in 0..he.len() {
+        assert!(he[k] >= 0.0 && n2[k] >= 0.0);
+        assert_eq!(n2[k], 1.0 - he[k], "Y_N is the implied 1 − Y_1");
     }
-    let mut o = SolveStepOptions::new(1e-9, 200, 1.0);
-    let res = solve_state_step(&mut ctx, &mut state, &mut o);
-    println!("{res:?}");
-    println!(
-        "{:?} {:?} {:?} {:?}",
-        state.node_p, state.node_t, state.mdots, state.node_y
+}
+
+#[test]
+fn the_composition_results_follow_the_mass_fractions() {
+    // Reference: x_k = (Y_k/M_k)/Σ(Y_j/M_j) with the HEOS molar masses,
+    // 1e-12 relative; Σ p_k = P to the flash tolerance of the published
+    // state (1e-9 relative) for this ideal-like gas.
+    let r = transient(&cfg(he_into_n2(0.01, 0.2)));
+    let n = &r.nodes["tank"];
+    let y = n.mass_fractions.as_ref().unwrap();
+    let x = n.mole_fractions.as_ref().unwrap();
+    let pp = n.partial_pressures.as_ref().unwrap();
+    let cond = n.condensate_fractions.as_ref().unwrap();
+    let m_n2 = 28.01348e-3;
+    for k in 0..r.times.len() {
+        let (yh, yn) = (y["he"][k], y["n2"][k]);
+        let xh = (yh / M_HE) / (yh / M_HE + yn / m_n2);
+        assert!(
+            (x["he"][k] - xh).abs() <= 1e-12 * xh.max(1e-300) || xh == 0.0 && x["he"][k] == 0.0
+        );
+        let p = n.pressure[k];
+        let sum = pp["he"][k] + pp["n2"][k];
+        assert!((sum - p).abs() <= 1e-9 * p, "Σp_k {sum} vs P {p}");
+        assert_eq!(cond["he"][k], 0.0);
+        assert_eq!(cond["n2"][k], 0.0);
+    }
+}
+
+#[test]
+fn helium_pressurization_of_nitrous_oxide_conserves_each_species() {
+    // The driving case: He into a tank of N₂O on its dome, liquid drained.
+    // Reference and tolerance as for the closed tank (the model tolerance
+    // is 1e-9, the gate 1e-9 of throughput; the run is held to it).
+    let r = transient(&cfg(he_into_n2o(6e6, 0.002)));
+    assert!(r.converged);
+    let worst = worst_species_imbalance(&r, "tank", 0.01, &[("pressurant", "he")], &["outlet"]);
+    assert!(worst < 1e-9, "worst per-step species imbalance {worst:e}");
+    let n = &r.nodes["tank"];
+    let p = &n.pressure;
+    assert!(p.last().unwrap() > &p[0], "helium raises the tank pressure");
+    let he = series(&r, "tank", "he");
+    assert!(he.last().unwrap() > &he[0]);
+    // N₂O has no HEOS viscosity model: the mixture reports none, as a pure
+    // N₂O node does (the rows use μ = 0).
+    assert!(n.properties.viscosity.is_none());
+    // Nearly all of the N₂O is condensed at 60 bar, 293 K.
+    let cond = n.condensate_fractions.as_ref().unwrap();
+    assert!(cond["n2o"][0] > 0.99, "{}", cond["n2o"][0]);
+    assert_eq!(cond["he"][0], 0.0);
+}
+
+#[test]
+fn a_mixture_of_one_component_reproduces_the_pure_fluid() {
+    // Reference: the same blowdown with a pure HEOS nitrogen tank.
+    // Tolerance 1e-9 relative in P, T and ρ: the Dalton state at Y = (0, 1)
+    // is nitrogen's own HEOS state, reached through the mixture's (P, h)
+    // flash (converged to 1e-9 relative) instead of the pure one.
+    let mixture = json!({
+        "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.3, "tolerance": 1e-10, "maxIterations": 200 },
+        "fluid": heos("Nitrogen"),
+        "fluids": {
+            "he": heos("Helium"),
+            "n2": heos("Nitrogen"),
+            "gas": { "model": "realMixture", "params": { "components": ["he", "n2"] } }
+        },
+        "nodes": [
+            { "id": "tank", "type": "internal", "pressure": 5e5, "temperature": 300, "volume": 0.01,
+              "fluid": "gas", "massFractions": { "n2": 1 } },
+            { "id": "ambient", "type": "boundary", "pressure": 1e5, "temperature": 300, "fluid": "n2" }
+        ],
+        "branches": [
+            { "id": "orifice", "from": "tank", "to": "ambient", "component": { "type": "orifice", "area": 1e-5, "cd": 0.6 } }
+        ]
+    });
+    let mut pure = mixture.clone();
+    pure.as_object_mut().unwrap().remove("fluids");
+    for n in pure["nodes"].as_array_mut().unwrap() {
+        let o = n.as_object_mut().unwrap();
+        o.remove("fluid");
+        o.remove("massFractions");
+    }
+    let rm = transient(&cfg(mixture));
+    let rp = transient(&cfg(pure));
+    assert_eq!(rm.times, rp.times);
+    let (m, p) = (&rm.nodes["tank"], &rp.nodes["tank"]);
+    let rel = |a: f64, b: f64| (a - b).abs() / b.abs();
+    for k in 0..rm.times.len() {
+        assert!(rel(m.pressure[k], p.pressure[k]) < 1e-9, "P at {k}");
+        assert!(rel(m.temperature[k], p.temperature[k]) < 1e-9, "T at {k}");
+        assert!(rel(m.density[k], p.density[k]) < 1e-9, "ρ at {k}");
+        assert!(
+            rel(
+                rm.branches["orifice"].mdot[k],
+                rp.branches["orifice"].mdot[k]
+            ) < 1e-9
+                || k == 0,
+            "ṁ at {k}"
+        );
+        assert_eq!(series(&rm, "tank", "he")[k], 0.0);
+    }
+}
+
+#[test]
+fn a_steady_mixing_junction_takes_the_flow_weighted_composition_and_closes_energy() {
+    let (m_he, m_ar) = (1e-3, 3e-3);
+    let r = steady(&cfg(junction(m_he, m_ar)));
+    assert!(r.converged);
+    let n = &r.nodes["mix"];
+    let y = n.mass_fractions.as_ref().unwrap();
+    // Reference: Y_He = ṁ_He/(ṁ_He + ṁ_Ar) = 0.25; tolerance 1e-9 absolute
+    // (§1.8 of the design).
+    assert!((y["he"] - 0.25).abs() < 1e-9, "{y:?}");
+    assert!((y["ar"] - 0.75).abs() < 1e-9, "{y:?}");
+    // Reference: Σṁh closure with the inlet enthalpies of the pure HEOS
+    // fluids at their boundary states; tolerance 1e-9 relative.
+    let h_he = RealFluid::new("Helium")
+        .unwrap()
+        .enthalpy(2e5, 300.0)
+        .unwrap();
+    let h_ar = RealFluid::new("Argon")
+        .unwrap()
+        .enthalpy(2e5, 400.0)
+        .unwrap();
+    let h_expected = (m_he * h_he + m_ar * h_ar) / (m_he + m_ar);
+    let h = n.properties.enthalpy.unwrap();
+    assert!(
+        (h - h_expected).abs() < 1e-9 * h_expected.abs(),
+        "h {h} vs Σṁh/ṁ {h_expected}"
     );
-    let p = probe_jacobians(&ctx, &state, ProbeOptions::default(), None).unwrap();
-    println!("STUCK x = {:?}\nr0 = {:?}", p.x, p.r0);
-    for i in 0..p.x.len() {
-        println!("hy {:?}", &p.hybrid[i]);
-        println!("fd {:?}", &p.fd[i]);
+    // Reference: adiabatic mixing of two monatomic ideal gases,
+    // c_p = 5R/(2M), T = Σṁc_pT_in / Σṁc_p.  The streams are real gases
+    // at 1–2 bar: the tolerance is their enthalpy departure from the ideal
+    // gas, bounded from HEOS by the second-virial (linear in P) form
+    // h − h_ig ≈ (h(T, P) − h(T, P₀))·P/(P − P₀) with P₀ = 70 kPa (above
+    // argon's triple point, where HEOS stops evaluating).
+    let cp_he = 2.5 * R_UNIVERSAL / M_HE;
+    let cp_ar = 2.5 * R_UNIVERSAL / M_AR;
+    let t_ideal = (m_he * cp_he * 300.0 + m_ar * cp_ar * 400.0) / (m_he * cp_he + m_ar * cp_ar);
+    let departure = |name: &str, p: f64, t: f64| {
+        let f = RealFluid::new(name).unwrap();
+        let p0 = 7e4;
+        ((f.enthalpy(p, t).unwrap() - f.enthalpy(p0, t).unwrap()) * p / (p - p0)).abs()
+    };
+    let bound = (m_he
+        * (departure("Helium", 2e5, 300.0) + departure("Helium", n.pressure, n.temperature))
+        + m_ar * (departure("Argon", 2e5, 400.0) + departure("Argon", n.pressure, n.temperature)))
+        / (m_he * cp_he + m_ar * cp_ar);
+    assert!(
+        (n.temperature - t_ideal).abs() < bound,
+        "T {} vs ideal-gas {t_ideal} (departure bound {bound} K)",
+        n.temperature
+    );
+}
+
+/// Entry-by-entry comparison of the hybrid (analytic + FD-patched) Jacobian
+/// with the pure finite-difference one at the same state, as
+/// `analytic_jacobian.rs` does: per entry
+/// tol = max(ABS_FLOOR·rowScale, REL·max(|hybrid|, |fd|)) with REL = 1e-4
+/// for the P, ṁ and Y columns (the forward-difference truncation of a
+/// smooth state is ≈1e-6 relative) and 5e-2 for the h columns (the
+/// production FD step on h is coarse, the reason that file gives).
+fn assert_jacobians_agree(ctx: &SolverContext, state: &StepState, dt: f64) {
+    let prev = state.clone();
+    let p = probe_jacobians(
+        ctx,
+        state,
+        ProbeOptions {
+            dt: Some(dt),
+            t: Some(dt),
+            prev_state: Some(&prev),
+        },
+        None,
+    )
+    .unwrap();
+    let n = p.x.len();
+    let dof_h: Vec<bool> = (0..n).map(|k| is_h_col(ctx, k)).collect();
+    for i in 0..n {
+        let row_scale = (0..n)
+            .map(|k| p.hybrid[i][k].abs().max(p.fd[i][k].abs()))
+            .fold(0.0, f64::max);
+        for k in 0..n {
+            let (a, b) = (p.hybrid[i][k], p.fd[i][k]);
+            let rel = if dof_h[k] { 5e-2 } else { 1e-4 };
+            let tol = (1e-9 * row_scale).max(rel * a.abs().max(b.abs()));
+            assert!(
+                (a - b).abs() <= tol,
+                "J[{i}][{k}]: hybrid {a:e} vs fd {b:e} (tol {tol:e})"
+            );
+        }
     }
+}
+
+/// Whether column `k` is an enthalpy column: the energy block follows the
+/// internal-node P and branch ṁ columns, one column per internal node here.
+fn is_h_col(ctx: &SolverContext, k: usize) -> bool {
+    let start = ctx.n_int + ctx.n_branch;
+    k >= start && k < start + ctx.n_int
+}
+
+#[test]
+fn the_hybrid_jacobian_matches_finite_differences_in_a_gas_mixture() {
+    let config = cfg(he_into_n2(0.01, 0.05));
+    let (ctx, state) = advance(&config, 0.01, 3);
+    assert_jacobians_agree(&ctx, &state, 0.01);
+}
+
+#[test]
+fn the_hybrid_jacobian_matches_finite_differences_with_a_dense_vapor() {
+    // N₂O vapor at 20 bar with 5 % helium by mass: off the dome, where the
+    // state is smooth.
+    let config = cfg(he_into_n2o(2e6, 0.05));
+    let (ctx, state) = advance(&config, 0.01, 2);
+    assert_jacobians_agree(&ctx, &state, 0.01);
+}
+
+#[test]
+fn a_mixture_flowing_into_a_pure_internal_node_stops_the_solve() {
+    let model = json!({
+        "settings": { "mode": "transient", "dt": 0.01, "endTime": 0.05, "tolerance": 1e-9, "maxIterations": 200 },
+        "fluid": heos("Nitrogen"),
+        "fluids": {
+            "he": heos("Helium"),
+            "n2": heos("Nitrogen"),
+            "gas": { "model": "realMixture", "params": { "components": ["he", "n2"] } }
+        },
+        "nodes": [
+            { "id": "tank", "type": "internal", "pressure": 5e5, "temperature": 300, "volume": 0.01,
+              "fluid": "gas", "massFractions": { "he": 0.1, "n2": 0.9 } },
+            { "id": "plenum", "type": "internal", "pressure": 1e5, "temperature": 300, "volume": 0.01, "fluid": "n2" },
+            { "id": "ambient", "type": "boundary", "pressure": 1e5, "temperature": 300, "fluid": "n2" }
+        ],
+        "branches": [
+            { "id": "a", "from": "tank", "to": "plenum", "component": { "type": "orifice", "area": 1e-6, "cd": 0.6 } },
+            { "id": "b", "from": "plenum", "to": "ambient", "component": { "type": "orifice", "area": 1e-6, "cd": 0.6 } }
+        ]
+    });
+    match try_transient(&cfg(model)) {
+        Err(SolverError::MixtureIntoPureNode { branch, node, .. }) => {
+            assert_eq!(branch.as_str(), "a");
+            assert_eq!(node.as_str(), "plenum");
+        }
+        other => panic!("expected MixtureIntoPureNode, got {other:?}"),
+    }
+}
+
+#[test]
+fn partial_pressures_set_the_initial_pressure_and_composition() {
+    // Reference: P = Σp_k, and Y_k = ρ_k/Σρ_j with ρ_k the HEOS density of
+    // component k at (p_k, T); tolerance 1e-12 relative (the same calls).
+    let mut model = he_into_n2(0.01, 0.01);
+    let tank = &mut model["nodes"][1];
+    let o = tank.as_object_mut().unwrap();
+    o.remove("pressure");
+    o.remove("massFractions");
+    o.insert("partialPressures".into(), json!({ "he": 2e4, "n2": 8e4 }));
+    let r = transient(&cfg(model));
+    let n = &r.nodes["tank"];
+    assert!(
+        (n.pressure[0] - 1e5).abs() <= 1e-12 * 1e5,
+        "{}",
+        n.pressure[0]
+    );
+    let rho_he = RealFluid::new("Helium")
+        .unwrap()
+        .density(2e4, 300.0)
+        .unwrap();
+    let rho_n2 = RealFluid::new("Nitrogen")
+        .unwrap()
+        .density(8e4, 300.0)
+        .unwrap();
+    let y_he = rho_he / (rho_he + rho_n2);
+    let got = series(&r, "tank", "he")[0];
+    assert!((got - y_he).abs() <= 1e-12 * y_he, "{got} vs {y_he}");
+}
+
+fn issues_of(model: Value) -> Vec<ValidationIssue> {
+    validate_network_issues(&cfg(model))
+}
+
+#[test]
+fn validation_refuses_what_a_mixture_node_cannot_carry() {
+    let has = |model: Value, f: &dyn Fn(&ValidationIssue) -> bool| {
+        let issues = issues_of(model);
+        assert!(issues.iter().any(f), "{issues:?}");
+    };
+    // A mixture is only a named fluid.
+    let mut m = he_into_n2(0.01, 0.1);
+    m["fluid"] = json!({ "model": "realMixture", "params": { "components": ["he", "n2"] } });
+    has(m, &|i| matches!(i, ValidationIssue::MixtureAsDefaultFluid));
+    // kineticEnergy with a mixture.
+    let mut m = he_into_n2(0.01, 0.1);
+    m["settings"]["kineticEnergy"] = json!(true);
+    has(m, &|i| matches!(i, ValidationIssue::MixtureSetting { .. }));
+    // A branch between a mixture and a fluid it does not list.
+    let mut m = he_into_n2(0.01, 0.1);
+    m["fluids"]["ar"] = heos("Argon");
+    m["nodes"][0]["fluid"] = json!("ar");
+    has(m, &|i| {
+        matches!(i, ValidationIssue::MixtureBranchFluids { .. })
+    });
+    // A pump at a mixture node.
+    let mut m = he_into_n2(0.01, 0.1);
+    m["branches"][0]["component"] = json!({ "type": "pump", "curve": [[0, 2e5], [0.01, 1e5]] });
+    has(m, &|i| {
+        matches!(i, ValidationIssue::MixtureComponentUnsupported { .. })
+    });
+    // partialPressures on a pure node.
+    let mut m = he_into_n2(0.01, 0.1);
+    m["nodes"][0]["partialPressures"] = json!({ "he": 3e5 });
+    has(m, &|i| {
+        matches!(i, ValidationIssue::PartialPressuresWithoutMixture { .. })
+    });
+    // A phase draw from a mixture node.
+    let mut m = he_into_n2o(6e6, 0.002);
+    m["branches"][1]["draw"] = json!({ "from": "liquid" });
+    has(m, &|i| {
+        matches!(i, ValidationIssue::DrawNeedsRealFluid { .. })
+    });
+    // The base models are clean.
+    assert!(issues_of(he_into_n2(0.01, 0.1)).is_empty());
+    assert!(issues_of(he_into_n2o(6e6, 0.002)).is_empty());
+}
+
+#[test]
+fn a_mixture_model_round_trips_through_the_fn_text() {
+    use openflume_core::text::{parse_text, serialize_text};
+    let config = cfg(he_into_n2(0.01, 0.1));
+    let parsed = parse_text(&serialize_text(&config));
+    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    let doc = parsed.document.unwrap();
+    assert_eq!(doc.fluids, config.fluids);
+    assert_eq!(doc.nodes[1].mass_fractions, config.nodes[1].mass_fractions);
 }
