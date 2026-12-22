@@ -847,10 +847,10 @@ impl NewtonKernel {
     }
 
     /// `drawn`, the stream branch `j` takes out of `node`, with the gas the
-    /// outlet ingests when `node` is the liquid zone of a tank whose
-    /// gas-ingestion flow is positive: the fraction φ = ṁ_g/ṁ_out (at most
-    /// 1) of the stream is the ullage state, the rest `drawn` (or the node
-    /// state), with ṁ_out the zone's total outflow.
+    /// outlet ingests when `node` is the liquid zone of a tank with an
+    /// outflow: the fraction φ = ṁ_g/ṁ_out (at most 1) of the stream is the
+    /// ullage state, the rest `drawn` (or the node state), with ṁ_out the
+    /// zone's total outflow.
     #[allow(clippy::too_many_arguments)]
     fn with_ingestion<S: DropScalar, M: Mode<S>>(
         &self,
@@ -870,11 +870,16 @@ impl NewtonKernel {
         if sign > 0.0 || (if forward { b.from_idx } else { b.to_idx }) != node {
             return Ok(drawn);
         }
+        // The blend is formed at ṁ_g = 0 too, where it is the outlet's own
+        // stream: its derivative in ṁ_g is what lets Newton open the
+        // ingestion flow.  Without it the ingestion and separation columns
+        // are equal and opposite in every row once the gap row is active,
+        // and the Jacobian is singular.
         let gas = x[self.dof.tank_flow_cols(k)[2]];
-        if !(gas.value() > 0.0) {
+        let outflow = Self::outflow(io, node, x);
+        if !(gas.value() >= 0.0 && outflow.value() > 0.0) {
             return Ok(drawn);
         }
-        let outflow = Self::outflow(io, node, x);
         let phi = if outflow.value() > gas.value() {
             gas / outflow
         } else {

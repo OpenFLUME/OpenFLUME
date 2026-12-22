@@ -1021,3 +1021,32 @@ fn a_steady_solve_of_a_tank_model_is_refused() {
         other => panic!("{:?}", other.map(|r| r.converged)),
     }
 }
+
+/// The two-zone feed example converges at every step on both backends and
+/// at dt = 0.1 and 0.2 s, through the step on which the liquid reaches its
+/// lower limit and the ingestion flow opens (10.4 s).  That step needs the
+/// outlet blend's derivative in ṁ_g at ṁ_g = 0: without it the ingestion
+/// and separation columns are opposite in every row and the step does not
+/// converge.
+#[test]
+fn the_two_zone_feed_example_converges_through_depletion_on_both_backends() {
+    let base = serde_json::to_value(support::models::example(
+        "n2o-self-pressurizing-feed-two-zone-tank",
+    ))
+    .unwrap();
+    for backend in ["tabular", "heos"] {
+        for dt in [0.1, 0.2] {
+            let mut doc = base.clone();
+            doc["fluid"]["params"]["backend"] = json!(backend);
+            doc["settings"]["dt"] = json!(dt);
+            let r = transient_json(doc);
+            let steps = r.step_converged.as_ref().unwrap();
+            let bad: Vec<usize> = (0..steps.len()).filter(|&k| !steps[k]).collect();
+            assert!(
+                r.converged && bad.is_empty(),
+                "{backend}, dt {dt}: steps {bad:?}"
+            );
+            assert!(tank_of(&r, "runTank").liquid_depleted.last() == Some(&true));
+        }
+    }
+}
