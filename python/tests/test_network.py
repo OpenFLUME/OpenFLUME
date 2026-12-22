@@ -378,3 +378,18 @@ def test_two_zone_tank_histories():
     assert all(b < a for a, b in itertools.pairwise(fill)), "the drained liquid level must fall"
     assert result.tanks["run"]["liquidDepleted"][-1] is False
     assert min(result.series("run", "separationRate")) >= 0.0
+
+
+def test_two_zone_tank_example_ingests_gas_at_the_fill_limit():
+    result = of.example("n2o-self-pressurizing-feed-two-zone-tank").solve()
+    assert result.converged
+    tank = result.tanks["runTank"]
+    assert tank["liquidDepleted"][-1] is True
+    assert max(result.series("runTank", "gasIngestionRate")) > 0.0
+    # The ingestion row holds the liquid mass at the limit volume with the
+    # previous step's density, so the fill drifts below 0.02 as the liquid
+    # flashes on the limit (measured 0.019978).
+    assert min(result.series("runTank", "fillFraction")) == pytest.approx(0.02, abs=1e-4)
+    assert all(level >= 0.0 for level in result.series("runTank", "level"))
+    assert all(head >= 0.0 for head in result.series("runTank", "liquidHead"))
+    assert set(result.series("runTank", "acceleration")) == {9.80665}
