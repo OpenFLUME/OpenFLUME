@@ -4,7 +4,7 @@ use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2
 
 use super::glyphs::{
     EdgePath, SHAFT_BADGE_RADIUS, draw_branch, draw_conductor, draw_hx_link, draw_interface,
-    draw_node, draw_shaft,
+    draw_node, draw_shaft, draw_tank,
 };
 use super::scene::{EdgeKind, Scene, SceneEdge};
 use super::view::View;
@@ -29,6 +29,7 @@ pub enum Hit {
     Conductor(String),
     Interface(String),
     Shaft(String),
+    Tank(String),
 }
 
 impl Hit {
@@ -41,7 +42,8 @@ impl Hit {
             | Hit::Branch(i)
             | Hit::Conductor(i)
             | Hit::Interface(i)
-            | Hit::Shaft(i) => i,
+            | Hit::Shaft(i)
+            | Hit::Tank(i) => i,
         }
     }
 }
@@ -658,6 +660,48 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
                 font::LABEL.font_id(),
                 color::TEXT_HELPER,
             );
+        }
+    }
+
+    // Tanks round their two zones, over the containers, under the edges.
+    for t in &scene.tanks {
+        let Some(r) = scene.tank_rect(t) else {
+            continue;
+        };
+        let r = Rect::from_min_max(c.s(r.min), c.s(r.max));
+        let selected = c.selected(EntityKind::Tank, &t.id);
+        let hovered = c.hover == Some(&Hit::Tank(t.id.clone()));
+        let readout = c.readouts.and_then(|ro| ro.tank(&t.id));
+        draw_tank(
+            painter,
+            r,
+            zoom,
+            readout.map(|(_, fill)| fill),
+            selected,
+            hovered,
+        );
+        if c.show_labels && (tier >= ZoomTier::Names || selected || hovered) {
+            let color = if selected {
+                theme::SELECT
+            } else {
+                theme::TEXT_3
+            };
+            painter.text(
+                r.center_top() - vec2(0.0, 3.0),
+                Align2::CENTER_BOTTOM,
+                &t.label,
+                font::LABEL.font_id(),
+                color,
+            );
+            if let Some((text, _)) = readout {
+                painter.text(
+                    r.center_bottom() + vec2(0.0, 3.0),
+                    Align2::CENTER_TOP,
+                    text,
+                    font::LABEL.font_id(),
+                    theme::TEXT_3,
+                );
+            }
         }
     }
 

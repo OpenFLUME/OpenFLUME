@@ -694,6 +694,8 @@ pub struct Snapshot {
     /// Heat-exchanger duty \[W\], keyed by the exchanger branch (steady
     /// results only).
     pub heat_exchangers: HashMap<String, f64>,
+    /// Tank liquid fill fraction and level \[m\] (transient results only).
+    pub tanks: HashMap<String, (f64, f64)>,
 }
 
 pub fn resolve_snapshot(
@@ -801,6 +803,12 @@ pub fn resolve_snapshot(
             }
             for (id, sh) in t.shafts.iter().flatten() {
                 s.shafts.insert(id.clone(), at(&sh.speed));
+            }
+            for (id, tk) in t.tanks.iter().flatten() {
+                if let Some(fill) = at(&tk.fill_fraction).filter(|f| f.is_finite()) {
+                    let level = at(&tk.level).unwrap_or(f64::NAN);
+                    s.tanks.insert(id.to_string(), (fill, level));
+                }
             }
         }
         _ => {}

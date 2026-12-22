@@ -1,7 +1,7 @@
 //! Copy / paste of canvas selections.
 //!
 //! Copy serialises the selected nodes, the branches / conductors / interfaces
-//! fully inside the selection and the selected notes to a JSON text (`openflume.clip/1`) that
+//! / tanks fully inside the selection and the selected notes to a JSON text (`openflume.clip/1`) that
 //! travels through the system clipboard, so a paste works across documents and
 //! app windows.  Paste mints fresh ids (the editor's first-free naming),
 //! offsets the copies, retargets `{ expr }` references among the pasted
@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use openflume_core::schema::{
     Branch, BranchId, Conductor, ConductorId, FluidNode, Interface, InterfaceId, NetworkConfig,
-    NodeId, Note, ParamSlot, ShaftConfig, SolidNode,
+    NodeId, Note, ParamSlot, ShaftConfig, SolidNode, Tank, TankId,
 };
 use openflume_core::usercode::formula_tokens::{
     FormulaAccessor, FormulaSegment, quote_formula_id, segment_formula,
@@ -25,6 +25,7 @@ use super::Store;
 use crate::state::ids::create_id;
 use crate::state::repeat_selection::RepeatCounts;
 use crate::state::selection::{MultiItem, Selection};
+use crate::state::tank_ui::{CopyLabel, copy_tanks};
 
 pub const CLIP_FORMAT: &str = "openflume.clip/1";
 
@@ -47,6 +48,9 @@ pub struct ClipPayload {
     /// Shafts whose every member branch is in the clip.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shafts: Vec<ShaftConfig>,
+    /// Tanks whose two zones are in the clip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tanks: Vec<Tank>,
     #[serde(default)]
     pub notes: Vec<Note>,
 }
@@ -132,6 +136,16 @@ impl Store {
                 node_ids.push(id.clone())
             }
             Selection::Note(id) => note_ids.push(id.clone()),
+            // A tank copies as its two zones, which carry the tank along.
+            Selection::Tank(id) => {
+                if let Some(t) = self.config.tanks.iter().flatten().find(|t| &t.id == id) {
+                    for zone in [&t.liquid, &t.ullage] {
+                        if !node_ids.contains(zone) {
+                            node_ids.push(zone.clone());
+                        }
+                    }
+                }
+            }
             Selection::Multi(items) => {
                 for item in items {
                     if let MultiItem::Node(id) | MultiItem::SolidNode(id) = item
@@ -190,6 +204,13 @@ impl Store {
             .filter(|i| set.contains(i.from.as_str()) && set.contains(i.to.as_str()))
             .cloned()
             .collect();
+        let tanks = c
+            .tanks
+            .iter()
+            .flatten()
+            .filter(|t| set.contains(t.liquid.as_str()) && set.contains(t.ullage.as_str()))
+            .cloned()
+            .collect();
         let notes = c
             .notes
             .iter()
@@ -205,6 +226,7 @@ impl Store {
             conductors,
             interfaces,
             shafts,
+            tanks,
             notes,
         };
         (!payload.is_empty()).then_some(payload)
@@ -417,6 +439,34 @@ impl Store {
             interface_count += 1;
             cfg.interfaces.get_or_insert_with(Vec::new).push(i);
         }
+        // Tanks join two pasted fluid nodes; a wall band comes along with
+        // its pasted solid and conductors.
+        let tank_nodes: HashMap<&str, &str> = node_map
+            .iter()
+            .filter(|(k, _)| {
+                pasted_fluid.contains(k.as_str())
+                    || clip.solid_nodes.iter().any(|n| &n.id == *k)
+            })
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let tank_conductors: HashMap<&str, &str> = conductor_map
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let mut taken_tanks: HashSet<TankId> =
+            cfg.tanks.iter().flatten().map(|t| t.id.clone()).collect();
+        let tanks = copy_tanks(
+            &clip.tanks,
+            &tank_nodes,
+            &tank_conductors,
+            &mut taken_tanks,
+            CopyLabel::Keep,
+            PASTE_OFFSET,
+        );
+        let tank_count = tanks.len();
+        if !tanks.is_empty() {
+            cfg.tanks.get_or_insert_with(Vec::new).extend(tanks);
+        }
         let notes_only = created_nodes.is_empty();
         for mut n in clip.notes.iter().cloned() {
             let new_id = create_id("NOTE", &taken_notes);
@@ -450,6 +500,12 @@ impl Store {
             pasted.push_str(&format!(
                 ", {shaft_count} shaft{}",
                 if shaft_count == 1 { "" } else { "s" }
+            ));
+        }
+        if tank_count > 0 {
+            pasted.push_str(&format!(
+                ", {tank_count} tank{}",
+                if tank_count == 1 { "" } else { "s" }
             ));
         }
         self.notice = format!("Pasted {pasted}");

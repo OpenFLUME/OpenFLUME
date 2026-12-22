@@ -173,7 +173,7 @@ pub fn display_text(si: f64, quantity: QuantityKind, unit_id: &str) -> String {
     format_number(convert_from_si(quantity, si, unit_id))
 }
 
-fn parse_literal(text: &str, quantity: QuantityKind, unit_id: &str) -> Option<f64> {
+pub(crate) fn parse_literal(text: &str, quantity: QuantityKind, unit_id: &str) -> Option<f64> {
     let v: f64 = text.trim().parse().ok()?;
     v.is_finite().then(|| convert_to_si(quantity, v, unit_id))
 }
@@ -875,7 +875,7 @@ const FX_BUTTON_WIDTH: f32 = 2.0 * space::S03 + space::S06;
 /// Width of the formula suggestion list.
 const SUGGESTION_WIDTH: f32 = 300.0;
 /// Width of a schedule grid cell.
-const GRID_CELL_WIDTH: f32 = 84.0;
+pub(crate) const GRID_CELL_WIDTH: f32 = 84.0;
 
 const ACCESSORS_BY_NAME: [FormulaAccessor; 8] = crate::state::formula_completion::ACCESSOR_ORDER;
 

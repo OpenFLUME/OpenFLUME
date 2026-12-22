@@ -6,7 +6,7 @@
 //! triangle + bar, pump = circle with a delta, orifice = two plates, and so on.
 //! Unknown / advanced components fall back to a compact labelled box.
 
-use egui::{Color32, Painter, Pos2, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use super::scene::NodeShape;
 use crate::ui::theme;
@@ -275,6 +275,51 @@ pub fn draw_shaft(
         }
     }
     shaft_mark(painter, badge, r, color, theme::BG_0);
+}
+
+/// A two-zone tank on the canvas: a vessel round its two zones (`r`, in
+/// screen px).  After a run the liquid fills it to `fill`, its liquid
+/// volume fraction, with the surface drawn as a line.  The glyph is a
+/// schematic, not to scale: the surface sits at the volume fraction of the
+/// glyph's height, whatever the tank's shape.
+pub fn draw_tank(
+    painter: &Painter,
+    r: Rect,
+    zoom: f32,
+    fill: Option<f64>,
+    selected: bool,
+    hovered: bool,
+) {
+    let color = if selected {
+        theme::SELECT
+    } else if hovered {
+        theme::LINE_FOCUS
+    } else {
+        theme::NODE_FLUID
+    };
+    let rounding = (r.width().min(r.height()) / 2.0).min(18.0 * zoom.max(0.3));
+    painter.rect_filled(r, rounding, theme::with_alpha(theme::NODE_FLUID, 14));
+    if let Some(f) = fill.filter(|f| f.is_finite()) {
+        let f = f.clamp(0.0, 1.0) as f32;
+        let inner = r.shrink(2.0);
+        let y = inner.bottom() - f * inner.height();
+        let liquid = Rect::from_min_max(egui::pos2(inner.left(), y), inner.max);
+        painter.with_clip_rect(liquid).rect_filled(
+            inner,
+            (rounding - 2.0).max(0.0),
+            theme::with_alpha(theme::NODE_FLUID, 46),
+        );
+        painter.line_segment(
+            [egui::pos2(inner.left(), y), egui::pos2(inner.right(), y)],
+            theme::stroke(1.2, theme::NODE_FLUID),
+        );
+    }
+    painter.rect_stroke(
+        r,
+        rounding,
+        theme::stroke(if selected { 2.2 } else { 1.4 }, color),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Radius of a shaft's badge (world px).

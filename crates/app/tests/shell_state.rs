@@ -392,6 +392,7 @@ fn clip_text_round_trips_and_rejects_foreign_text() {
         conductors: vec![],
         interfaces: vec![],
         shafts: vec![],
+        tanks: vec![],
         notes: vec![],
     };
     assert!(
