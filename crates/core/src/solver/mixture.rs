@@ -147,9 +147,31 @@ pub fn project_free_fractions(free: &mut [f64]) {
 /// has no composition unknowns, so the species the mixture carries in would
 /// leave every balance.  Any flow in that direction counts.  A boundary of
 /// the component absorbs the flow as a sink and is allowed.
+///
+/// A tank with a gas in its ullage whose liquid rests on its lower fill
+/// limit and ingests ullage gas fails the same way
+/// ([`SolverError::TankIngestsMixture`]).
 pub fn check_mixture_outflows(ctx: &SolverContext, state: &StepState) -> SolverResult<()> {
     if ctx.mixtures.is_empty() {
         return Ok(());
+    }
+    for (k, tank) in ctx.tanks.iter().enumerate() {
+        // Off the limit the ingestion row holds the flow at zero to within
+        // the step's tolerance, which leaves rounding-level flows of either
+        // sign.
+        let ingested = state.tank_flows[k][2];
+        let on_limit = tank.contact(&ctx.interfaces[tank.iface], state.iface_x[tank.iface])
+            == super::interfaces::StopContact::Min;
+        if let Some(gas) = &tank.gas
+            && on_limit
+            && ingested > 0.0
+        {
+            return Err(SolverError::TankIngestsMixture {
+                tank: tank.id.clone(),
+                gas: ctx.mixtures[gas.mixture].components[gas.gas].clone(),
+                mdot: ingested,
+            });
+        }
     }
     for (j, b) in ctx.branches.iter().enumerate() {
         let mdot = state.mdots[j];

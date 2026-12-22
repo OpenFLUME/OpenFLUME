@@ -124,6 +124,7 @@ pub fn new_tank(id: &str, liquid: &str, ullage: &str, entry: TankEntry) -> Tank 
         interface: TankInterfaceTransfer {
             liquid_side: SurfaceHeatTransfer::Constant { h: entry.liquid_h },
             vapor_side: SurfaceHeatTransfer::Constant { h: entry.vapor_h },
+            mass_transfer: None,
         },
         separation: TankSeparation::Instant,
         acceleration: Some(entry.acceleration),

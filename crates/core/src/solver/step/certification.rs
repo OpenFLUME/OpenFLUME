@@ -37,7 +37,10 @@ pub(super) fn certifying_scaled_norm(dof: &DofMap, r: &[f64], mass_row_weight: f
         let kind = dof.kind_of(i);
         let floor = if matches!(
             kind,
-            DofKind::P | DofKind::MassFraction | DofKind::ExchangeFlow
+            DofKind::P
+                | DofKind::MassFraction
+                | DofKind::ExchangeFlow
+                | DofKind::SurfaceGasPressure
         ) {
             CERTIFY_FLOOR_MASS / mass_row_weight
         } else {

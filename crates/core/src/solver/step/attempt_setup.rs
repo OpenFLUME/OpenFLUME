@@ -162,7 +162,7 @@ pub(super) fn seed_node_enthalpies(ctx: &SolverContext, state: &mut StepState) -
     Ok(())
 }
 
-/// Warm start: the pressure, mass-flow, interface and mass-fraction entries
+/// Warm start: the pressure, mass-flow, interface, tank and mass-fraction entries
 /// of the unknown vector from the current state.  The energy entries (if any) are zero until
 /// [`seed_coupled_enthalpies`] / [`seed_extended_enthalpies`] set them.
 pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &DofMap) -> Vec<f64> {
@@ -179,6 +179,9 @@ pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &Dof
     for (k, flows) in state.tank_flows.iter().enumerate() {
         for (c, v) in dof.tank_flow_cols(k).into_iter().zip(flows) {
             x[c] = *v;
+        }
+        if let Some(c) = dof.surface_col(k) {
+            x[c] = state.tank_surface_gas_p[k];
         }
     }
     crate::solver::mixture::fill_mass_fractions(ctx, state, dof, &mut x);
@@ -224,7 +227,7 @@ impl MassRowWeights {
             )
         };
         // Rows whose residual is a mass flow: every nodal mass and species mass
-        // balance, the tank complementarity rows, plus the branch rows that impose ṁ directly (flow sources,
+        // balance, the tank complementarity and diffusion rows, plus the branch rows that impose ṁ directly (flow sources,
         // cavitating venturis).
         let per_row: Option<Vec<f64>> = if weight == 1.0 {
             None
@@ -233,7 +236,10 @@ impl MassRowWeights {
                 .map(|i| {
                     if matches!(
                         dof.kind_of(i),
-                        DofKind::P | DofKind::MassFraction | DofKind::ExchangeFlow
+                        DofKind::P
+                            | DofKind::MassFraction
+                            | DofKind::ExchangeFlow
+                            | DofKind::SurfaceGasPressure
                     ) {
                         weight
                     } else {

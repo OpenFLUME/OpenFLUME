@@ -57,7 +57,7 @@ use super::matrix::Matrix;
 use super::mixture::MixturePh;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
-use super::tanks::{TankExchange, ZoneStates, box_ncp_row, ncp_row};
+use super::tanks::{GasZone, TankExchange, ZoneStates, box_ncp_row, ncp_row};
 use super::thermal::{ThermalOptions, WallResponse};
 use super::turbomachinery::{
     MachineIn, ideal_gas, pump_power_into_fluid, thermally_perfect, work_into_fluid,
@@ -1190,7 +1190,7 @@ impl NewtonKernel {
         };
         self.mass_rows(io, x, mode, r, &tanks)?;
         if !self.dof.mixture_nodes.is_empty() {
-            self.species_rows(io, x, mode, r)?;
+            self.species_rows(io, x, mode, r, &tanks)?;
         }
         self.upwind_face_pass(io, x, mode, sc)?;
         self.momentum_rows(io, x, mode, r, sc)?;
@@ -1344,6 +1344,7 @@ impl NewtonKernel {
         x: &[S],
         mode: &mut M,
         r: &mut [S],
+        tanks: &[TankExchange<S>],
     ) -> SolverResult<()> {
         let ctx = io.ctx;
         let n_int = ctx.n_int;
@@ -1383,6 +1384,9 @@ impl NewtonKernel {
                         flux[k] += q * Self::upwind_fraction(ctx, |n| mode.mixture_y(n), m, up, k)?;
                     }
                 }
+            }
+            if let Some((t, _)) = self.tank_zone[node] {
+                self.tank_species(io, x, t, &tanks[t], &y_own, &mut flux);
             }
             let law = ctx.volume_laws[node].as_ref();
             if let (true, Some(dt), Some(prev)) = (transient, self.dt, io.prev_state) {
@@ -1435,6 +1439,31 @@ impl NewtonKernel {
         Ok(())
     }
 
+    /// Add the species flows of tank `t`'s exchange `ex` into its ullage of
+    /// composition `y` to `flux` (the first N − 1 species): the vapor that
+    /// crosses the surface on the vapor's balance, and the ingested gas at
+    /// the ullage composition out of every species.
+    fn tank_species<S: Scalar>(
+        &self,
+        io: &KernelIo<'_>,
+        x: &[S],
+        t: usize,
+        ex: &TankExchange<S>,
+        y: &[S],
+        flux: &mut [S],
+    ) {
+        let Some(gas) = &io.ctx.tanks[t].gas else {
+            return;
+        };
+        let ingestion = x[self.dof.tank_flow_cols(t)[2]];
+        for (k, f) in flux.iter_mut().enumerate() {
+            if k == gas.vapor {
+                *f += ex.vapor_mass;
+            }
+            *f -= ingestion * y[k];
+        }
+    }
+
     /// The mass balance of every internal node of a transient step at `x`,
     /// whose residual is `r`, followed by the species balances of the mixture
     /// nodes; empty in a steady solve.
@@ -1458,7 +1487,11 @@ impl NewtonKernel {
         let exchange_flow: Vec<f64> = if ctx.tanks.is_empty() {
             Vec::new()
         } else {
-            self.tank_exchanges(io, &mut ScalarMode::default(), x)
+            let mut mode = ScalarMode::default();
+            if !ctx.mixtures.is_empty() {
+                mode.set_mixture_y(self.mixture_compositions(io, x));
+            }
+            self.tank_exchanges(io, &mut mode, x)
                 .map(|ex| {
                     ex.iter()
                         .enumerate()
@@ -1474,6 +1507,18 @@ impl NewtonKernel {
                 })
                 .unwrap_or_else(|_| vec![0.0; ctx.tanks.len()])
         };
+        // The same flows by species: the vapor's crossings and the ingested
+        // gas, for the species gates of a tank with a gas.
+        let species_flow: Vec<Option<(usize, f64, f64)>> = ctx
+            .tanks
+            .iter()
+            .enumerate()
+            .map(|(k, tank)| {
+                let gas = tank.gas.as_ref()?;
+                let ingestion = x[self.dof.tank_flow_cols(k)[2]].abs();
+                Some((gas.vapor, exchange_flow[k] - ingestion, ingestion))
+            })
+            .collect();
         let mut out: Vec<NodeMassBalance> = (0..ctx.n_int)
             .map(|i| {
                 let node = ctx.internal_nodes[i];
@@ -1492,7 +1537,7 @@ impl NewtonKernel {
             })
             .collect();
         if !self.dof.mixture_nodes.is_empty() {
-            self.species_mass_balances(io, x, r, dt, prev, volume_of, &mut out);
+            self.species_mass_balances(io, x, r, dt, prev, volume_of, &species_flow, &mut out);
         }
         out
     }
@@ -1502,7 +1547,10 @@ impl NewtonKernel {
     /// minus the species rows (the rows sum to the mass row); throughput
     /// Σ |ṁ|·Y_k,up and content ρⁿ Y_kⁿ Vⁿ/Δt of that species.  A
     /// composition that cannot be read leaves the node's species out (its
-    /// rows then failed to evaluate, which the residual reports).
+    /// rows then failed to evaluate, which the residual reports).  The
+    /// ullage of a tank with a gas adds its exchange: `tank_flow` gives per
+    /// tank the vapor's component, the vapor's crossings and the ingested
+    /// gas \[kg/s\].
     #[allow(clippy::too_many_arguments)]
     fn species_mass_balances(
         &self,
@@ -1512,6 +1560,7 @@ impl NewtonKernel {
         dt: f64,
         prev: &StepState,
         volume_of: impl Fn(usize) -> f64,
+        tank_flow: &[Option<(usize, f64, f64)>],
         out: &mut Vec<NodeMassBalance>,
     ) {
         let ctx = io.ctx;
@@ -1543,6 +1592,15 @@ impl NewtonKernel {
                         continue;
                     };
                     throughput += mj.abs() * yk;
+                }
+                if let Some((t, _)) = self.tank_zone[node]
+                    && let (Some((vapor, crossing, ingested)), Some(y)) =
+                        (tank_flow[t], ys[node].as_deref())
+                {
+                    throughput += ingested * y[k];
+                    if k == vapor {
+                        throughput += crossing;
+                    }
                 }
                 out.push(NodeMassBalance {
                     imbalance,
@@ -1654,8 +1712,23 @@ impl NewtonKernel {
             let p_ullage = self.pressure_at(io, u, x);
             let h_ullage = self.node_h_from_x(io, u, x)?;
             let t_liquid = mode.ph(io, l, p_liquid, h_liquid)?.t;
-            let t_ullage = mode.ph(io, u, p_ullage, h_ullage)?.t;
+            let ullage = mode.ph(io, u, p_ullage, h_ullage)?;
+            let t_ullage = ullage.t;
             let [cb, cr, cg] = self.dof.tank_flow_cols(k);
+            let gas = match (&tank.gas, self.dof.surface_col(k)) {
+                (Some(g), Some(cs)) => {
+                    let y = mode
+                        .mixture_y(u)
+                        .ok_or(SolverError::Invariant("tank ullage without a composition"))?;
+                    Some(GasZone {
+                        p_gas: x[cs],
+                        y_vapor: y[g.vapor],
+                        y_gas: y[g.gas],
+                        rho_ullage: ullage.rho,
+                    })
+                }
+                _ => None,
+            };
             let zones = ZoneStates {
                 p_liquid,
                 h_liquid,
@@ -1666,6 +1739,7 @@ impl NewtonKernel {
                 separation: x[cb],
                 rain_out: x[cr],
                 ingestion: x[cg],
+                gas,
             };
             let area = tank.interface_area(tank.fill(io.state));
             let films = tank.films(ctx, io.state);
@@ -1675,7 +1749,8 @@ impl NewtonKernel {
     }
 
     /// Tank rows (three per tank, opposite its separation, rain-out and
-    /// gas-ingestion columns): min(ṁ_b, −x_L·m_L/Δt),
+    /// gas-ingestion columns, and the diffusion row of a tank with a gas
+    /// opposite its surface pressure): min(ṁ_b, −x_L·m_L/Δt),
     /// min(ṁ_r, (x_U − 1)·m_U/Δt) and
     /// min(ṁ_g, max(ṁ_g − ṁ_out, (V_L − V_min)·ρ_L/Δt)) \[kg/s\], with ṁ_out
     /// the liquid zone's outflow and m/Δt the zone's step-start mass over the step (over
@@ -1705,7 +1780,14 @@ impl NewtonKernel {
             let ex = &tanks[k];
             let (liquid, liquid_density) = rate(tank.liquid);
             r[cb] = ncp_row(x[cb], -ex.x_liquid, liquid);
-            r[cr] = ncp_row(x[cr], ex.x_ullage - 1.0, rate(tank.ullage).0);
+            r[cr] = match ex.x_ullage {
+                Some(x_u) => ncp_row(x[cr], x_u - 1.0, rate(tank.ullage).0),
+                // No condensate above the critical temperature.
+                None => x[cr],
+            };
+            if let (Some(cs), Some(d)) = (self.dof.surface_col(k), ex.diffusion) {
+                r[cs] = d;
+            }
             let gap = x[self.dof.position_col(tank.iface)] - tank.x_lower;
             let outflow = Self::outflow(io, tank.liquid, x);
             r[cg] = box_ncp_row(x[cg], outflow, gap, liquid_density);
@@ -4172,6 +4254,9 @@ pub fn probe_jacobians(
             for (k, flows) in state.tank_flows.iter().enumerate() {
                 for (c, v) in dof.tank_flow_cols(k).into_iter().zip(flows) {
                     xv[c] = *v;
+                }
+                if let Some(c) = dof.surface_col(k) {
+                    xv[c] = state.tank_surface_gas_p[k];
                 }
             }
             super::mixture::fill_mass_fractions(ctx, state, dof, &mut xv);

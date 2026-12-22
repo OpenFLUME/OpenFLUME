@@ -4,12 +4,91 @@
 use std::collections::HashMap;
 
 use super::issue::{ParamRule, ValidationIssue};
-use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
+use crate::fluid_assignment::{mixture_components, resolve_fluid_spec, resolved_fluid_name};
+use crate::fluids::{RealFluidParams, canonicalize_fluid_name};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{
-    ConductorId, ConductorType, CylinderHeads, FluidModelKind, NetworkConfig, NodeId, NodeKind,
-    OptParamExt, SolidKind, SolveMode, SurfaceHeatTransfer, Tank, TankGeometry, TankId,
+    ConductorId, ConductorType, CylinderHeads, FluidModelKind, FluidNode, NetworkConfig, NodeId,
+    NodeKind, OptParamExt, SolidKind, SolveMode, SurfaceHeatTransfer, Tank, TankGeometry, TankId,
 };
+
+/// The catalogue name of the named `realFluid` `key`.
+fn catalogue_name<'a>(config: &'a NetworkConfig, key: &str) -> Option<&'static str> {
+    let spec = config.fluids.as_ref()?.get(key)?;
+    if spec.model != FluidModelKind::RealFluid {
+        return None;
+    }
+    RealFluidParams::read(spec.params.as_ref())
+        .name_text()
+        .and_then(canonicalize_fluid_name)
+}
+
+/// The problems of a tank whose ullage holds the `realMixture` `mixture`
+/// over a liquid of the named fluid `liquid` (`None` for the default
+/// fluid).  The mixture must be the liquid's fluid and one gas that cannot
+/// condense at any temperature the liquid has: a critical temperature
+/// below the liquid's triple point is sufficient, since the surface is
+/// never colder than the triple point.
+fn mixture_issues(
+    config: &NetworkConfig,
+    tank: &Tank,
+    mixture: &str,
+    liquid: Option<&str>,
+) -> Vec<ValidationIssue> {
+    let mut errors = Vec::new();
+    let issue = |what: String| ValidationIssue::TankUllageMixture {
+        id: tank.id.clone(),
+        mixture: mixture.to_string(),
+        what,
+    };
+    let components = mixture_components(config, mixture).unwrap_or(&[]);
+    let liquid = liquid.filter(|l| !l.is_empty());
+    let Some(liquid) = liquid.filter(|l| components.iter().any(|c| c == l)) else {
+        errors.push(issue(format!(
+            "must list the liquid's fluid{} as a component",
+            liquid.map_or(String::new(), |l| format!(" \"{l}\""))
+        )));
+        return errors;
+    };
+    if components.len() != 2 {
+        errors.push(issue(format!(
+            "must have two components, the liquid's fluid and one non-condensable gas (it has {})",
+            components.len()
+        )));
+        return errors;
+    }
+    let gas = components.iter().find(|c| *c != liquid).map(String::as_str);
+    let heos = |key: Option<&str>| {
+        key.and_then(|k| catalogue_name(config, k))
+            .and_then(|n| openflume_heos::Fluid::by_name(n).ok())
+    };
+    if let (Some(g), Some(l), Some(gas)) = (heos(gas), heos(Some(liquid)), gas)
+        && !(g.t_critical() < l.t_triple())
+    {
+        errors.push(issue(format!(
+            "component \"{gas}\" condenses above the liquid's triple point (critical temperature {} K, triple point {} K); the non-condensable needs a critical temperature below it",
+            js_number_to_string(g.t_critical()),
+            js_number_to_string(l.t_triple())
+        )));
+    }
+    errors
+}
+
+/// The initial pressure of a zone node \[Pa\]: its `pressure`, or the sum
+/// of its `partialPressures` in the order of its mixture's components, as
+/// the solver forms it.
+fn initial_pressure(config: &NetworkConfig, node: &FluidNode) -> Option<f64> {
+    if let Some(pk) = &node.partial_pressures {
+        let components = mixture_components(config, resolved_fluid_name(node)?)?;
+        return Some(
+            components
+                .iter()
+                .map(|c| pk.get(c).copied().unwrap_or(0.0))
+                .sum(),
+        );
+    }
+    node.pressure.resolved()
+}
 
 /// The problems of `tank`'s wall bands.  `seen` maps every band conductor
 /// met so far to its tank.
@@ -229,12 +308,27 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
                 }
             }
         }
+        if let Some(mt) = &tank.interface.mass_transfer {
+            for (field, v) in [
+                (
+                    "interface.massTransfer.diffusionCoefficient",
+                    mt.diffusion_coefficient,
+                ),
+                ("interface.massTransfer.filmThickness", mt.film_thickness),
+            ] {
+                if !positive(v) {
+                    errors.push(param(field, ParamRule::PositiveFinite));
+                }
+            }
+        }
 
         let liquid = config.nodes.iter().find(|n| n.id == tank.liquid);
         let ullage = config.nodes.iter().find(|n| n.id == tank.ullage);
         let (Some(liquid), Some(ullage)) = (liquid, ullage) else {
             continue; // reported by `references`
         };
+        let ullage_mixture =
+            resolve_fluid_spec(config, ullage).model == FluidModelKind::RealMixture;
         for node in [liquid, ullage] {
             if node.node_type != NodeKind::Internal {
                 errors.push(ValidationIssue::TankNodeNotInternal {
@@ -243,7 +337,9 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
                 });
             }
             let model = resolve_fluid_spec(config, node).model;
-            if model != FluidModelKind::RealFluid {
+            let allowed = model == FluidModelKind::RealFluid
+                || (model == FluidModelKind::RealMixture && node.id == ullage.id);
+            if !allowed {
                 errors.push(ValidationIssue::TankNeedsRealFluid {
                     id: id.clone(),
                     node: node.id.clone(),
@@ -267,11 +363,32 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
                 });
             }
         }
-        if resolved_fluid_name(liquid) != resolved_fluid_name(ullage) {
-            errors.push(ValidationIssue::TankFluidMismatch { id: id.clone() });
+        if ullage_mixture {
+            let mixture = resolved_fluid_name(ullage).unwrap_or_default();
+            errors.extend(mixture_issues(
+                config,
+                tank,
+                mixture,
+                resolved_fluid_name(liquid),
+            ));
+            if tank.interface.mass_transfer.is_none() {
+                errors.push(ValidationIssue::TankMassTransferMissing { id: id.clone() });
+            }
+            if tank.wall_bands.iter().any(|b| b.condensation.is_some()) {
+                errors.push(ValidationIssue::TankWallFilmWithGas { id: id.clone() });
+            }
+        } else {
+            if resolved_fluid_name(liquid) != resolved_fluid_name(ullage) {
+                errors.push(ValidationIssue::TankFluidMismatch { id: id.clone() });
+            }
+            if tank.interface.mass_transfer.is_some() {
+                errors.push(ValidationIssue::TankMassTransferUnused { id: id.clone() });
+            }
         }
-        if let (Some(pl), Some(pu)) = (liquid.pressure.resolved(), ullage.pressure.resolved())
-            && pl != pu
+        if let (Some(pl), Some(pu)) = (
+            initial_pressure(config, liquid),
+            initial_pressure(config, ullage),
+        ) && pl != pu
         {
             errors.push(ValidationIssue::TankPressureMismatch { id: id.clone() });
         }

@@ -581,6 +581,24 @@ pub enum ValidationIssue {
         "Tank {id} needs an acceleration [m/s²] along its axis or an accelerationSchedule; it has no default (standard gravity is 9.80665)"
     )]
     TankAccelerationMissing { id: TankId },
+    #[error("Tank {id}: the ullage's realMixture \"{mixture}\" {what}")]
+    TankUllageMixture {
+        id: TankId,
+        mixture: String,
+        what: String,
+    },
+    #[error(
+        "Tank {id} has a realMixture ullage and needs interface.massTransfer: the diffusionCoefficient [m²/s] of the vapor in the gas and the filmThickness [m]; they have no default"
+    )]
+    TankMassTransferMissing { id: TankId },
+    #[error(
+        "Tank {id} interface.massTransfer applies to a realMixture ullage only; this ullage holds one fluid"
+    )]
+    TankMassTransferUnused { id: TankId },
+    #[error(
+        "Tank {id}: wall-band condensation needs an ullage of one fluid; with a non-condensable gas the film is diffusion-limited, which the film law does not model"
+    )]
+    TankWallFilmWithGas { id: TankId },
 
     // ---- real-fluid mixtures ----
     #[error(
@@ -802,9 +820,11 @@ impl ValidationIssue {
             | ValidationIssue::TankBand { id, .. }
             | ValidationIssue::TankSchedule { id }
             | ValidationIssue::TankPressureMismatch { id }
-            | ValidationIssue::TankAccelerationMissing { id } => {
-                Some((EntityKind::Tank, id.as_str()))
-            }
+            | ValidationIssue::TankAccelerationMissing { id }
+            | ValidationIssue::TankUllageMixture { id, .. }
+            | ValidationIssue::TankMassTransferMissing { id }
+            | ValidationIssue::TankMassTransferUnused { id }
+            | ValidationIssue::TankWallFilmWithGas { id } => Some((EntityKind::Tank, id.as_str())),
             ValidationIssue::NodesIsolatedByClosedValves { nodes, .. } => {
                 nodes.first().map(|n| (EntityKind::Node, n.as_str()))
             }

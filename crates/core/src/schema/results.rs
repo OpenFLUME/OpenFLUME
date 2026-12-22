@@ -1035,6 +1035,12 @@ pub struct TankSteadyResult {
     pub wall_condensation_rate: f64,
     /// Heat from the wall films into the wall bands \[W\].
     pub wall_film_heat: f64,
+    /// Partial pressure of the vapor at the liquid surface \[Pa\], with a
+    /// non-condensable gas in the ullage; the surface is at its saturation
+    /// temperature.  Absent for a tank of one fluid, whose surface is at the
+    /// ullage pressure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_vapor_pressure: Option<f64>,
     /// The liquid surface rests on the lower fill limit.
     pub liquid_depleted: bool,
     /// The liquid surface rests on the upper fill limit.
@@ -1073,6 +1079,12 @@ pub struct TankTransientResult {
     pub wall_condensation_rate: Vec<f64>,
     #[serde(deserialize_with = "nan::vec")]
     pub wall_film_heat: Vec<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub surface_vapor_pressure: Option<Vec<f64>>,
     pub liquid_depleted: Vec<bool>,
     pub liquid_full: Vec<bool>,
 }
@@ -1094,6 +1106,11 @@ impl TankTransientResult {
         self.liquid_head.push(r.liquid_head);
         self.wall_condensation_rate.push(r.wall_condensation_rate);
         self.wall_film_heat.push(r.wall_film_heat);
+        if let Some(p) = r.surface_vapor_pressure {
+            self.surface_vapor_pressure
+                .get_or_insert_with(Vec::new)
+                .push(p);
+        }
         self.liquid_depleted.push(r.liquid_depleted);
         self.liquid_full.push(r.liquid_full);
     }
@@ -1117,6 +1134,7 @@ impl TankTransientResult {
             liquid_head: cut(&self.liquid_head),
             wall_condensation_rate: cut(&self.wall_condensation_rate),
             wall_film_heat: cut(&self.wall_film_heat),
+            surface_vapor_pressure: self.surface_vapor_pressure.as_ref().map(cut),
             liquid_depleted: cut_b(&self.liquid_depleted),
             liquid_full: cut_b(&self.liquid_full),
         }

@@ -107,6 +107,9 @@ impl OuterLoop<'_> {
         }
         for k in 0..ctx.tanks.len() {
             state.tank_flows[k] = self.kernel.dof.tank_flow_cols(k).map(|c| self.x[c]);
+            if let Some(c) = self.kernel.dof.surface_col(k) {
+                state.tank_surface_gas_p[k] = self.x[c];
+            }
         }
         Ok(deltas)
     }

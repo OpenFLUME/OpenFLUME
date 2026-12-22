@@ -132,7 +132,9 @@ impl Newton<'_> {
         self.row_scale = vec![1.0; n_var];
         for k in 0..n_var {
             self.col_scale[k] = match dof.kind_of(k) {
-                DofKind::P => js_max(js_max(1.0, self.x[k].abs()), COLUMN_SCALE_FLOOR_P),
+                DofKind::P | DofKind::SurfaceGasPressure => {
+                    js_max(js_max(1.0, self.x[k].abs()), COLUMN_SCALE_FLOOR_P)
+                }
                 DofKind::H => js_max(js_max(1e3, self.x[k].abs()), COLUMN_SCALE_FLOOR_H),
                 // Absolute temperature is its own characteristic scale.
                 DofKind::T => js_max(1.0, self.x[k].abs()),
@@ -148,8 +150,11 @@ impl Newton<'_> {
         for i in 0..n_var {
             self.row_scale[i] = match dof.kind_of(i) {
                 // Mass and species mass rows and the tank complementarity
-                // rows [kg/s].
-                DofKind::P | DofKind::MassFraction | DofKind::ExchangeFlow => {
+                // rows [kg/s], and the tank diffusion rows [kg/(m²·s)].
+                DofKind::P
+                | DofKind::MassFraction
+                | DofKind::ExchangeFlow
+                | DofKind::SurfaceGasPressure => {
                     js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS)
                 }
                 // Coupled-compressible energy rows are already divided by the
