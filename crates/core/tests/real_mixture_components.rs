@@ -798,8 +798,9 @@ fn the_homogeneous_equilibrium_flux_of_nitrogen_fog_tends_to_the_pure_fluids_as_
     // nitrogen's dome.  Reference: the pure HEOS nitrogen flux G₀.  To
     // first order in Y_He the flux moves in proportion to Y_He (the Dalton
     // state is smooth in Y at fixed (P, h) while a component stays inside
-    // its dome); the bound is |G/G₀ − 1| < 10 Y_He, and the four decades of
-    // Y_He must shrink the gap by more than 100.
+    // its dome); the bound is |G/G₀ − 1| < 10 Y_He (measured slopes 4.4 at
+    // 1 bar and 4.9 at 2 bar), and the three decades of Y_He must shrink
+    // the gap by more than 100.
     let n2 = RealFluid::new("Nitrogen").unwrap();
     let mix = he_n2();
     let p = 2.2e5;
