@@ -548,6 +548,11 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
             touched.insert(&i.from);
             touched.insert(&i.to);
         }
+        // A tank joins its two zones through the liquid surface.
+        for t in config.tanks.iter().flatten() {
+            touched.insert(&t.liquid);
+            touched.insert(&t.ullage);
+        }
         let orphan_nodes: Vec<_> = nodes.iter().filter(|n| !touched.contains(&n.id)).collect();
         let orphan_solids: Vec<_> = solids.iter().filter(|n| !touched.contains(&n.id)).collect();
         let orphans = orphan_nodes.len() + orphan_solids.len();
