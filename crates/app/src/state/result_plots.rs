@@ -212,8 +212,11 @@ pub fn derive_plot_name(x_axis: PlotXAxis, channels: &[&ChannelDescriptor]) -> S
     if channels.is_empty() {
         return "New plot".into();
     }
-    let first = channels[0].channel.field;
-    if channels.iter().all(|c| c.channel.field == first) {
+    let first = &channels[0].channel;
+    if channels
+        .iter()
+        .all(|c| c.channel.field == first.field && c.channel.component == first.component)
+    {
         let label = channels[0].label.rsplit(" · ").next().unwrap_or("");
         if !label.is_empty() {
             return format!("{label} vs {axis}");

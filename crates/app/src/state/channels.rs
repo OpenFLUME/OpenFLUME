@@ -3,14 +3,17 @@
 //! run, the scalar `mdot` of branch `b1` in a steady one.  This is the single
 //! source of truth for plotting, canvas colouring, tables and CSV export.
 //!
-//! * [`ChannelId`] is `(entity, id, field)`.  Non-numeric fields (phase,
-//!   regime, mass fractions, step residuals, stats) are deliberately not
-//!   channels.
+//! * [`ChannelId`] is `(entity, id, field)`, plus the mixture component of
+//!   a composition field (mass and mole fraction, partial pressure,
+//!   condensate fraction), one channel per component a node's result
+//!   carries.  Non-numeric fields (phase, regime, step residuals, stats) are
+//!   deliberately not channels.
 //! * [`channel_key`] / [`parse_channel_key`] are a reversible, collision-free
 //!   string encoding (`ch1.` + base64url of the JSON `[entity, id, field]`):
 //!   element ids are arbitrary user text, so the payload is never split on
 //!   separators.  The keys are the ones OpenFLUME 0.4 writes, so its saved
-//!   plots open.
+//!   plots open; a composition channel appends its component
+//!   (`[entity, id, field, component]`).
 //! * [`list_channels`] inventories the channels actually present in a result
 //!   (absent optional fields are skipped); [`resolve_channel`] /
 //!   [`resolve_channel_at`] never panic and apply one non-finite policy:
@@ -25,7 +28,10 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
-use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
+use indexmap::IndexMap;
+use openflume_core::schema::{
+    NetworkConfig, SteadyNodeResult, SteadyResult, TransientNodeResult, TransientResult,
+};
 use serde_json::json;
 
 use super::selection::Selection;
@@ -168,6 +174,11 @@ pub enum ChannelField {
     HxEffectiveness,
     HxNtu,
     HxApproach,
+    // mixture composition, one channel per component
+    MassFraction,
+    MoleFraction,
+    PartialPressure,
+    CondensateFraction,
 }
 
 impl ChannelField {
@@ -229,7 +240,20 @@ impl ChannelField {
             HxEffectiveness => "effectiveness",
             HxNtu => "ntu",
             HxApproach => "approachTemperature",
+            MassFraction => "massFraction",
+            MoleFraction => "moleFraction",
+            PartialPressure => "partialPressure",
+            CondensateFraction => "condensateFraction",
         }
+    }
+
+    /// A per-component quantity of a mixture node: its channels carry the
+    /// component.
+    pub fn is_composition(self) -> bool {
+        matches!(
+            self,
+            F::MassFraction | F::MoleFraction | F::PartialPressure | F::CondensateFraction
+        )
     }
 
     pub fn parse(s: &str) -> Option<ChannelField> {
@@ -239,7 +263,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 54] = [
+const ALL_FIELDS: [ChannelField; 58] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -294,6 +318,10 @@ const ALL_FIELDS: [ChannelField; 54] = [
     F::HxEffectiveness,
     F::HxNtu,
     F::HxApproach,
+    F::MassFraction,
+    F::MoleFraction,
+    F::PartialPressure,
+    F::CondensateFraction,
 ];
 
 /// Which result mode(s) can carry the channel.
@@ -515,6 +543,30 @@ const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
     ),
 ];
 
+/// The composition of a node, one channel per component its result carries
+/// (a realMixture node, or a node of a multi-species network for the mass
+/// fraction).  These are not in [`NODE_FIELDS`]: a field without its
+/// component names no value, so the per-field lists (color, tables) leave
+/// them out.
+const COMPOSITION_FIELDS: [(ChannelField, FieldMeta); 4] = [
+    (
+        F::MassFraction,
+        meta("Mass fraction", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::MoleFraction,
+        meta("Mole fraction", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::PartialPressure,
+        meta("Partial pressure", Q::Pressure, Both, false),
+    ),
+    (
+        F::CondensateFraction,
+        meta("Condensate fraction", Q::Dimensionless, Both, false),
+    ),
+];
+
 /// The declared fields of an entity, in canonical order.
 pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMeta)] {
     match entity {
@@ -527,9 +579,15 @@ pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMet
     }
 }
 
+/// The metadata of `field` on `entity`, composition fields included.
 pub fn field_meta(entity: ChannelEntity, field: ChannelField) -> Option<FieldMeta> {
+    let composition: &[(ChannelField, FieldMeta)] = match entity {
+        ChannelEntity::Node => &COMPOSITION_FIELDS,
+        _ => &[],
+    };
     entity_fields(entity)
         .iter()
+        .chain(composition)
         .find(|(f, _)| *f == field)
         .map(|(_, m)| *m)
 }
@@ -579,17 +637,32 @@ pub struct ChannelId {
     pub entity: ChannelEntity,
     pub id: String,
     pub field: ChannelField,
+    /// The mixture component of a composition field, `None` for every other
+    /// field.
+    pub component: Option<String>,
 }
 
-/// Validated factory: `None` when the field is not valid for the entity.
+/// Validated factory: `None` when the field is not valid for the entity or
+/// is a composition field (which needs its component).
 pub fn make_channel_id(entity: ChannelEntity, id: &str, field: &str) -> Option<ChannelId> {
     let field = ChannelField::parse(field)?;
     field_meta(entity, field)?;
-    Some(ChannelId {
-        entity,
-        id: id.to_string(),
-        field,
-    })
+    (!field.is_composition()).then(|| ChannelId::new(entity, id, field))
+}
+
+/// Validated factory of a composition channel: `None` when the field is not
+/// a composition field of the entity.
+pub fn make_component_channel_id(
+    entity: ChannelEntity,
+    id: &str,
+    field: &str,
+    component: &str,
+) -> Option<ChannelId> {
+    let field = ChannelField::parse(field)?;
+    field_meta(entity, field)?;
+    field
+        .is_composition()
+        .then(|| ChannelId::of_component(entity, id, field, component))
 }
 
 impl ChannelId {
@@ -598,11 +671,47 @@ impl ChannelId {
             entity,
             id: id.to_string(),
             field,
+            component: None,
+        }
+    }
+
+    /// The channel of one component of a composition field.
+    pub fn of_component(
+        entity: ChannelEntity,
+        id: &str,
+        field: ChannelField,
+        component: &str,
+    ) -> ChannelId {
+        ChannelId {
+            entity,
+            id: id.to_string(),
+            field,
+            component: Some(component.to_string()),
         }
     }
 
     pub fn meta(&self) -> FieldMeta {
         field_meta(self.entity, self.field).expect("a ChannelId is always valid for its entity")
+    }
+
+    /// The quantity's name, with the component of a composition channel:
+    /// "Partial pressure (he)".
+    pub fn label(&self) -> Cow<'static, str> {
+        let base = self.meta().label;
+        match &self.component {
+            Some(c) => Cow::Owned(format!("{base} ({c})")),
+            None => Cow::Borrowed(base),
+        }
+    }
+
+    /// The field's name, with the component of a composition channel:
+    /// `partialPressure[he]`.
+    pub fn field_name(&self) -> Cow<'static, str> {
+        let base = self.field.as_str();
+        match &self.component {
+            Some(c) => Cow::Owned(format!("{base}[{c}]")),
+            None => Cow::Borrowed(base),
+        }
     }
 
     pub fn key(&self) -> String {
@@ -661,7 +770,12 @@ fn b64url_decode(text: &str) -> Option<Vec<u8>> {
 /// Encode a [`ChannelId`] as a reversible, URL-safe key; supports arbitrary
 /// element ids (punctuation, whitespace, unicode, empty strings).
 pub fn channel_key(channel: &ChannelId) -> String {
-    let payload = json!([channel.entity.as_str(), channel.id, channel.field.as_str()]).to_string();
+    let (entity, field) = (channel.entity.as_str(), channel.field.as_str());
+    let payload = match &channel.component {
+        Some(c) => json!([entity, channel.id, field, c]),
+        None => json!([entity, channel.id, field]),
+    }
+    .to_string();
     format!("{KEY_PREFIX}{}", b64url_encode(payload.as_bytes()))
 }
 
@@ -671,9 +785,14 @@ pub fn parse_channel_key(key: &str) -> Option<ChannelId> {
     let bytes = b64url_decode(body)?;
     let text = String::from_utf8(bytes).ok()?;
     let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let arr = parsed.as_array().filter(|a| a.len() == 3)?;
-    let entity = ChannelEntity::parse(arr[0].as_str()?)?;
-    make_channel_id(entity, arr[1].as_str()?, arr[2].as_str()?)
+    let arr = parsed.as_array()?;
+    let entity = ChannelEntity::parse(arr.first()?.as_str()?)?;
+    let (id, field) = (arr.get(1)?.as_str()?, arr.get(2)?.as_str()?);
+    match arr.len() {
+        3 => make_channel_id(entity, id, field),
+        4 => make_component_channel_id(entity, id, field, arr.get(3)?.as_str()?),
+        _ => None,
+    }
 }
 
 /* ---------------- descriptors and listing ---------------- */
@@ -1025,15 +1144,84 @@ fn transient_source<'a>(
     }
 }
 
-fn source_value<'a>(
+/// The component maps a node's steady result carries for `field`.
+fn steady_composition(n: &SteadyNodeResult, field: ChannelField) -> Option<&IndexMap<String, f64>> {
+    match field {
+        F::MassFraction => n.mass_fractions.as_ref(),
+        F::MoleFraction => n.mole_fractions.as_ref(),
+        F::PartialPressure => n.partial_pressures.as_ref(),
+        F::CondensateFraction => n.condensate_fractions.as_ref(),
+        _ => None,
+    }
+}
+
+fn transient_composition(
+    n: &TransientNodeResult,
+    field: ChannelField,
+) -> Option<&IndexMap<String, Vec<f64>>> {
+    match field {
+        F::MassFraction => n.mass_fractions.as_ref(),
+        F::MoleFraction => n.mole_fractions.as_ref(),
+        F::PartialPressure => n.partial_pressures.as_ref(),
+        F::CondensateFraction => n.condensate_fractions.as_ref(),
+        _ => None,
+    }
+}
+
+/// The components of node `id` that carry `field`, in the result's order.
+fn composition_components<'a>(
     result: &'a SolveOutput,
-    entity: ChannelEntity,
     id: &str,
     field: ChannelField,
-) -> Source<'a> {
+) -> Vec<&'a str> {
     match result {
-        SolveOutput::Steady(r) => Source::Scalar(steady_source(r, entity, id, field)),
-        SolveOutput::Transient(r) => Source::Series(transient_source(r, entity, id, field)),
+        SolveOutput::Steady(r) => r
+            .nodes
+            .get(id)
+            .and_then(|n| steady_composition(n, field))
+            .map_or_else(Vec::new, |m| m.keys().map(String::as_str).collect()),
+        SolveOutput::Transient(r) => r
+            .nodes
+            .get(id)
+            .and_then(|n| transient_composition(n, field))
+            .map_or_else(Vec::new, |m| m.keys().map(String::as_str).collect()),
+    }
+}
+
+/// A composition channel's values.  The component comes from a saved key,
+/// so it is looked up, never indexed.
+fn composition_source<'a>(result: &'a SolveOutput, channel: &ChannelId) -> Source<'a> {
+    let node = (channel.entity == ChannelEntity::Node).then_some(channel.id.as_str());
+    let component = channel.component.as_deref();
+    match result {
+        SolveOutput::Steady(r) => Source::Scalar(node.zip(component).and_then(|(id, c)| {
+            steady_composition(r.nodes.get(id)?, channel.field)?
+                .get(c)
+                .copied()
+        })),
+        SolveOutput::Transient(r) => Source::Series(node.zip(component).and_then(|(id, c)| {
+            transient_composition(r.nodes.get(id)?, channel.field)?
+                .get(c)
+                .map(|v| Cow::Borrowed(v.as_slice()))
+        })),
+    }
+}
+
+fn source_value<'a>(result: &'a SolveOutput, channel: &ChannelId) -> Source<'a> {
+    let (entity, id, field) = (channel.entity, channel.id.as_str(), channel.field);
+    if field.is_composition() {
+        return composition_source(result, channel);
+    }
+    let valid = channel.component.is_none();
+    match result {
+        SolveOutput::Steady(r) => {
+            Source::Scalar(valid.then(|| steady_source(r, entity, id, field)).flatten())
+        }
+        SolveOutput::Transient(r) => Source::Series(
+            valid
+                .then(|| transient_source(r, entity, id, field))
+                .flatten(),
+        ),
     }
 }
 
@@ -1208,7 +1396,7 @@ fn descriptor(
         .unwrap_or_else(|| channel.id.clone());
     ChannelDescriptor {
         key: channel_key(&channel),
-        label: format!("{element_label} · {}", m.label),
+        label: format!("{element_label} · {}", channel.label()),
         element_label,
         quantity: m.quantity,
         availability: m.availability,
@@ -1220,8 +1408,9 @@ fn descriptor(
 /// Deterministic inventory of the numeric channels actually present in
 /// `result`: config order (nodes, branches, solid nodes, conductors), then
 /// unknown result elements sorted by entity and id, canonical field order per
-/// element.  Absent optional fields, fields that do not apply to the mode, and
-/// empty transient series are skipped.
+/// element, then the composition fields of a node, each component in the
+/// result's order.  Absent optional fields, fields that do not apply to the
+/// mode, and empty transient series are skipped.
 pub fn list_channels(
     config: &NetworkConfig,
     result: Option<&SolveOutput>,
@@ -1241,9 +1430,20 @@ pub fn list_channels(
         if emitted.contains(&(entity, id.to_string())) {
             return;
         }
-        let fields: Vec<(ChannelField, FieldMeta)> = entity_fields(entity)
+        let composition: &[(ChannelField, FieldMeta)] = match entity {
+            ChannelEntity::Node => &COMPOSITION_FIELDS,
+            _ => &[],
+        };
+        let candidates = entity_fields(entity)
             .iter()
-            .filter(|(field, m)| {
+            .map(|(field, m)| (ChannelId::new(entity, id, *field), *m))
+            .chain(composition.iter().flat_map(|(field, m)| {
+                composition_components(result, id, *field)
+                    .into_iter()
+                    .map(|c| (ChannelId::of_component(entity, id, *field, c), *m))
+            }));
+        let channels: Vec<(ChannelId, FieldMeta)> = candidates
+            .filter(|(channel, m)| {
                 let ok_mode = matches!(
                     (m.availability, mode),
                     (ChannelAvailability::Both, _)
@@ -1251,21 +1451,20 @@ pub fn list_channels(
                         | (ChannelAvailability::Transient, ResultMode::Transient)
                 );
                 ok_mode
-                    && match source_value(result, entity, id, *field) {
+                    && match source_value(result, channel) {
                         Source::Scalar(v) => v.is_some(),
                         // An empty array is not a channel (the solver may pack
                         // `quality: []` for non-real-fluid runs).
                         Source::Series(v) => v.is_some_and(|s| !s.is_empty()),
                     }
             })
-            .copied()
             .collect();
-        if fields.is_empty() {
+        if channels.is_empty() {
             return;
         }
         emitted.insert((entity, id.to_string()));
-        for (field, m) in fields {
-            out.push(descriptor(&labels, ChannelId::new(entity, id, field), m));
+        for (channel, m) in channels {
+            out.push(descriptor(&labels, channel, m));
         }
     };
 
@@ -1328,7 +1527,7 @@ pub enum ChannelData {
 /// pair containing a non-finite member dropped.
 pub fn resolve_channel(result: Option<&SolveOutput>, channel: &ChannelId) -> Option<ChannelData> {
     let result = result?;
-    match source_value(result, channel.entity, &channel.id, channel.field) {
+    match source_value(result, channel) {
         Source::Scalar(v) => v.filter(|x| x.is_finite()).map(ChannelData::Scalar),
         Source::Series(v) => {
             let SolveOutput::Transient(t) = result else {
@@ -1359,7 +1558,7 @@ pub fn resolve_channel_at(
     time_index: Option<usize>,
 ) -> Option<f64> {
     let result = result?;
-    match source_value(result, channel.entity, &channel.id, channel.field) {
+    match source_value(result, channel) {
         Source::Scalar(v) => v.filter(|x| x.is_finite()),
         Source::Series(v) => {
             let SolveOutput::Transient(t) = result else {
