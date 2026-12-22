@@ -23,16 +23,18 @@ pub struct MixturePh {
 }
 
 impl MixturePh {
-    /// The state as a [`PHState`]: no quality of its own (a fogged
-    /// component's condensate is in the composition results).
+    /// The state as a [`PHState`], reported as the composition adapter
+    /// reports it: a two-phase state has its gas-phase mass fraction as its
+    /// quality and no c_p ([`MixtureState::quality`],
+    /// [`MixtureState::published_cp`]).
     pub fn ph_state(&self) -> PHState {
         PHState {
             t: self.st.t,
             rho: self.st.rho,
-            quality: None,
+            quality: self.st.quality(),
             mu: self.mu,
             k: None,
-            cp: self.st.cp,
+            cp: self.st.published_cp(),
             phase: self.st.phase(),
         }
     }
@@ -70,18 +72,17 @@ pub fn mixture_state_ph(
     Ok(MixturePh { st, mu })
 }
 
-/// Whether mixture node `node` at its published `(ρ, T, Y)` in `state` has a
-/// component inside its dome ([`MixtureState::has_two_phase_component`]):
-/// the mixture counterpart of a pure node's quality in (0, 1), read from
-/// the same published state.  False for a pure node and for a state that
-/// cannot be evaluated.
+/// Whether mixture node `node` at its published `(ρ, T, Y)` in `state` is
+/// two-phase ([`MixtureState::is_two_phase`]): the mixture counterpart of a
+/// pure node's quality in (0, 1), read from the same published state.
+/// False for a pure node and for a state that cannot be evaluated.
 pub fn mixture_in_dome(ctx: &SolverContext, state: &StepState, node: usize) -> bool {
     let (Some(mix), Some(y)) = (ctx.mixture_of(node), ctx.mixture_y(state, node)) else {
         return false;
     };
     mix.mixture
         .state_rho_t(state.node_rho[node], state.node_t[node], &y, false)
-        .is_ok_and(|st| st.has_two_phase_component())
+        .is_ok_and(|st| st.is_two_phase())
 }
 
 /// The implied last fraction Y_N = 1 − Σ Y_k of the free fractions,

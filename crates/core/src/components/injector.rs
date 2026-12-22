@@ -28,7 +28,7 @@ use std::any::Any;
 
 use super::isentrope::{Isentrope, golden_max, hem_mass_flux, search_floor};
 use super::{BranchComponent, ComponentResult, DropContext};
-use crate::fluids::{FluidModel, FluidModelExt, FluidResult};
+use crate::fluids::{FluidModel, FluidResult};
 use crate::schema::InjectorModel;
 
 /// Upstream (inlet) state of an injector.
@@ -104,12 +104,14 @@ impl Injector {
         Ok(self.cd * self.area * self.mass_flux(inlet, p2, fluid)?)
     }
 
-    /// P_v = P_sat(T₁), or `None` above the critical temperature.
+    /// P_v = P_sat(T₁) of the fluid's condensable
+    /// ([`FluidModel::vapor_pressure`]), or `None` above its critical
+    /// temperature.
     fn vapor_pressure(inlet: &InjectorInlet, fluid: &dyn FluidModel) -> Option<f64> {
-        if !(inlet.t < fluid.critical_temperature()) {
+        if !(inlet.t < fluid.condensable_critical_temperature()) {
             return None;
         }
-        fluid.saturation_pressure(inlet.t).ok()
+        fluid.vapor_pressure(inlet.t).ok()
     }
 }
 

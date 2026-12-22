@@ -73,12 +73,14 @@ impl PathRegion {
 }
 
 /// The saturation states that bound the dome at the pipe's pressure:
-/// `T_sat` \[K\], the saturated-liquid and saturated-vapor enthalpies `h_f`,
-/// `h_g` \[J/kg\] and isobaric specific heats `c_p,f`, `c_p,g`
-/// [J/(kg·K)].
+/// the temperatures `T_sat` of the saturated-liquid (bubble) edge and
+/// `T_dew` of the saturated-vapor (dew) edge \[K\], equal for a pure fluid,
+/// the saturated-liquid and saturated-vapor enthalpies `h_f`, `h_g`
+/// \[J/kg\] and isobaric specific heats `c_p,f`, `c_p,g` [J/(kg·K)].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DomeEdges<S> {
     pub t_sat: S,
+    pub t_dew: S,
     pub h_f: S,
     pub h_g: S,
     pub cp_f: S,
@@ -89,6 +91,7 @@ impl DomeEdges<f64> {
     fn from_saturation(sat: &SatProps) -> Self {
         DomeEdges {
             t_sat: sat.tsat,
+            t_dew: sat.tsat,
             h_f: sat.hf,
             h_g: sat.hg,
             cp_f: sat.cpf,
@@ -191,6 +194,55 @@ pub fn path_heat<S: Scalar>(
                 }
                 return q + linear_piece(mdot, ua, t_wall, t0, cp0, r);
             }
+            PathRegion::Dome if e.t_dew.value() != e.t_sat.value() => {
+                // A mixture's dome: T rises from the bubble to the dew
+                // temperature as the condensable boils, linear in h along
+                // the chord of the two edges, c_p,d = (h_g − h_f)/(T_dew −
+                // T_sat): the single-phase law of the pieces above, at the
+                // slope that joins the edges.  It is the pure fluid's
+                // isothermal piece in the limit T_dew → T_sat.
+                let ua_d = if from.is_none() { ua_dome } else { ua };
+                let cp_d = (e.h_g - e.h_f) / (e.t_dew - e.t_sat);
+                let t_d = match from {
+                    None => t0,
+                    Some(PathRegion::Liquid) => e.t_sat,
+                    Some(_) => e.t_dew,
+                };
+                let dt0 = t_wall - t_d;
+                if dt0.value() == 0.0 {
+                    return q;
+                }
+                let (h_edge, next, t_next, cp_next) = if dt0.value() > 0.0 {
+                    (e.h_g, PathRegion::Vapor, e.t_dew, e.cp_g)
+                } else {
+                    (e.h_f, PathRegion::Liquid, e.t_sat, e.cp_f)
+                };
+                let dh = h_edge - h0;
+                if dh.value() * dt0.value() > 0.0 {
+                    let ratio = (dt0 - dh / cp_d) / dt0;
+                    if ratio.value() > 0.0 {
+                        let ntu = ua_d / (mdot * cp_d);
+                        let r_edge = -ratio.ln() / ntu;
+                        if r_edge.value() < r.value() {
+                            q += mdot * dh;
+                            r -= r_edge;
+                            from = Some(PathRegion::Dome);
+                            region = next;
+                            h0 = h_edge;
+                            t0 = t_next;
+                            cp0 = cp_next;
+                            continue;
+                        }
+                    }
+                    return q + linear_piece(mdot, ua_d, t_wall, t_d, cp_d, r);
+                }
+                // On the edge it heads for already (or past it by rounding).
+                from = Some(PathRegion::Dome);
+                region = next;
+                h0 = h_edge;
+                t0 = t_next;
+                cp0 = cp_next;
+            }
             PathRegion::Dome => {
                 let ua_d = if from.is_none() { ua_dome } else { ua };
                 let dts = t_wall - e.t_sat;
@@ -288,7 +340,13 @@ pub struct HeatedPipe {
     /// The HEOS fluid of a `realMixture` stream's single present component,
     /// built on first use: its saturation curve bounds the stream's dome.
     component: Arc<Mutex<Option<(&'static str, SharedFluid)>>>,
+    /// The last mixture dome edges, by the exact pressure and composition.
+    mixture_edges: Arc<Mutex<Option<MixtureEdgesMemo>>>,
 }
+
+/// [`HeatedPipe::mixture_edges`]: the key (pressure and mass fractions,
+/// as bits) and the edges.
+type MixtureEdgesMemo = (Vec<u64>, Option<DomeEdges<f64>>);
 
 impl HeatedPipe {
     #[allow(clippy::too_many_arguments)]
@@ -316,6 +374,7 @@ impl HeatedPipe {
             closure_params: closure_params.copied().unwrap_or(DEFAULT_CLOSURE_PARAMS),
             miropolskii_pipe_h,
             component: Arc::new(Mutex::new(None)),
+            mixture_edges: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -352,9 +411,9 @@ impl HeatedPipe {
         Ok(Some(f))
     }
 
-    /// The dome's bounds at `p`, `None` at or above the critical pressure,
-    /// for a fluid without a saturation curve, or where the fluid gives no
-    /// saturation state at `p`.
+    /// The dome's bounds at `p`: `None` at or above the critical pressure,
+    /// where no dome exists, and for a fluid without a saturation curve.
+    /// Below the critical pressure a failed saturation state is an error.
     fn dome_edges(&self, fluid: &SharedFluid, p: f64) -> FluidResult<Option<DomeEdges<f64>>> {
         let Some(sat_fluid) = self.saturation_fluid(fluid)? else {
             return Ok(None);
@@ -362,10 +421,94 @@ impl HeatedPipe {
         if !(p < sat_fluid.critical_pressure()) {
             return Ok(None);
         }
-        Ok(sat_fluid
-            .saturation(p)
-            .ok()
-            .map(|sat| DomeEdges::from_saturation(&sat)))
+        Ok(Some(DomeEdges::from_saturation(&sat_fluid.saturation(p)?)))
+    }
+
+    /// The composition adapter of a `realMixture` stream with more than one
+    /// present component, whose dome edges move with its composition.
+    fn several_present(fluid: &SharedFluid) -> Option<&MixtureAtComposition> {
+        let mix = fluid.as_any().downcast_ref::<MixtureAtComposition>()?;
+        (mix.mass_fractions().iter().filter(|y| **y > 0.0).count() > 1).then_some(mix)
+    }
+
+    /// The bubble and dew edges of mixture stream `mix` at `p`
+    /// (`DaltonMixture::saturation_edges`), memoized by the exact inputs.
+    fn mixture_edges(
+        &self,
+        mix: &MixtureAtComposition,
+        p: f64,
+    ) -> FluidResult<Option<DomeEdges<f64>>> {
+        let mut key = vec![p.to_bits()];
+        key.extend(mix.mass_fractions().iter().map(|v| v.to_bits()));
+        let mut slot = self
+            .mixture_edges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((k, e)) = slot.as_ref()
+            && *k == key
+        {
+            return Ok(*e);
+        }
+        let edges = mix
+            .mixture()
+            .saturation_edges(p, mix.mass_fractions())?
+            .map(|e| DomeEdges {
+                t_sat: e.bubble.t,
+                t_dew: e.dew.t,
+                h_f: e.bubble.h,
+                h_g: e.dew.h,
+                cp_f: e.bubble.cp,
+                cp_g: e.dew.cp,
+            });
+        *slot = Some((key, edges));
+        Ok(edges)
+    }
+
+    /// Branch heat of a mixture stream with several present components.
+    /// Its region is the side of its enthalpy relative to the edges at `p`:
+    /// a liquid carrying a gas lies below the bubble edge, where heat raises
+    /// T at the components' sensible c_p.  Without edges (no single
+    /// condensable, or none that can be saturated at `p`) the stream keeps
+    /// one region at its own c_p; a stream with no c_p there (components
+    /// inside their domes with no single saturation curve) takes
+    /// `UA·(T_wall − T_in)`.
+    #[allow(clippy::too_many_arguments)]
+    fn mixture_heat(
+        &self,
+        mix: &MixtureAtComposition,
+        mdot: f64,
+        t_up: f64,
+        cp: Option<f64>,
+        p: f64,
+        h: f64,
+    ) -> FluidResult<f64> {
+        let t_wall = self.wall_temperature;
+        let Some(e) = self.mixture_edges(mix, p)? else {
+            return Ok(match cp {
+                Some(cp) if cp > 0.0 => linear_piece(mdot, self.ua, t_wall, t_up, cp, 1.0),
+                _ => self.ua * (t_wall - t_up),
+            });
+        };
+        let region = if h < e.h_f {
+            PathRegion::Liquid
+        } else if h > e.h_g {
+            PathRegion::Vapor
+        } else {
+            PathRegion::Dome
+        };
+        let cp = match (region, cp) {
+            (PathRegion::Dome, _) => 0.0,
+            (_, Some(cp)) if cp > 0.0 => cp,
+            (PathRegion::Liquid, _) => e.cp_f,
+            _ => e.cp_g,
+        };
+        let inlet = PathInlet {
+            region,
+            h,
+            t: t_up,
+            cp,
+        };
+        Ok(path_heat(mdot, self.ua, self.ua, t_wall, inlet, Some(&e)))
     }
 }
 
@@ -449,6 +592,9 @@ impl BranchComponent for HeatedPipe {
                 Ok(ph) => ph,
                 Err(_) => return Ok(0.0),
             };
+            if let Some(mix) = Self::several_present(fluid) {
+                return Ok(self.mixture_heat(mix, mdot_abs, t_up, ph.cp, p, h)?);
+            }
             let region = if ph.phase == FluidPhase::TwoPhase || ph.cp.is_none() {
                 PathRegion::Dome
             } else if ph.phase == FluidPhase::Liquid {

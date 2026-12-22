@@ -244,6 +244,7 @@ fn a_liquid_whose_line_reaches_the_edge_below_a_wall_colder_than_saturation_stay
     };
     let e = DomeEdges {
         t_sat: 90.0,
+        t_dew: 90.0,
         h_f: 1e4,
         h_g: 2e5,
         cp_f: 2100.0,
@@ -445,6 +446,7 @@ fn heat_of<S: Scalar>(x: &[S], region: PathRegion) -> S {
     };
     let e = DomeEdges {
         t_sat: x[7],
+        t_dew: x[7],
         h_f: x[8],
         h_g: x[9],
         cp_f: x[10],

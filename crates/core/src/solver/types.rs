@@ -103,6 +103,14 @@ pub enum SolverError {
         #[source]
         source: ComponentError,
     },
+    /// The performance of a nozzle could not be evaluated at a solved
+    /// state; names the branch.
+    #[error("nozzle {branch}: no performance at the solved state: {source}")]
+    NozzlePerformance {
+        branch: BranchId,
+        #[source]
+        source: Box<SolverError>,
+    },
     /// The real-fluid state of a boundary node could not be evaluated at the
     /// boundary's (P, T) or (P, quality).
     #[error(

@@ -1463,8 +1463,26 @@ fn every_component_kind_and_regime_is_a_case() {
 fn pure_limit_matrix() {
     let mut rows = String::new();
     let mut detail = String::new();
-    for &(kind, sub, regime) in CASES {
-        let r = run_case(kind, sub, regime);
+    // The cases are independent: solve them on every core, report in order.
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let reports: Vec<std::sync::Mutex<Option<CaseReport>>> =
+        CASES.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&(kind, sub, regime)) = CASES.get(i) else {
+                        break;
+                    };
+                    *reports[i].lock().unwrap() = Some(run_case(kind, sub, regime));
+                }
+            });
+        }
+    });
+    for (i, &(kind, sub, regime)) in CASES.iter().enumerate() {
+        let r = reports[i].lock().unwrap().take().unwrap();
         let cells: Vec<String> = r
             .modes
             .iter()

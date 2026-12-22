@@ -343,9 +343,15 @@ impl Mode<f64> for ScalarMode {
     }
 }
 
-/// Isobaric specific heat of a mixture state; undefined where (∂p/∂ρ)_T = 0
-/// (a single present component inside its dome), which no row can use.
+/// Isobaric specific heat of a mixture state: `+∞` in a two-phase state, as
+/// [`state_cp`] gives a pure fluid in its dome; undefined where
+/// (∂p/∂ρ)_T = 0 outside one, which no row can use.
 fn mixture_cp(st: &MixtureState) -> SolverResult<f64> {
+    // A component inside its dome takes the pure fluid's dome value
+    // (`state_cp`, `MixtureState::published_cp`).
+    if st.has_two_phase_component() {
+        return Ok(f64::INFINITY);
+    }
     st.cp.ok_or(SolverError::Fluid(crate::fluids::FluidError::Property(
         "realMixture: isobaric specific heat undefined (a single present component inside its dome)"
             .into(),
@@ -425,7 +431,11 @@ impl Mode<Dual> for DualMode<'_> {
             .ok_or(SolverError::Invariant("dual property cache miss"))?;
         if e.mix.is_some() {
             // The mixture's c_p carries no derivative (the adapter's
-            // convention, `MixtureAtComposition`).
+            // convention, `MixtureAtComposition`); a two-phase state's is
+            // the dome value, as `mixture_cp`.
+            if e.st.cp.is_none() && e.st.phase == FluidPhase::TwoPhase {
+                return Ok(Dual::new(f64::INFINITY, 0.0));
+            }
             let v = e.st.cp.ok_or(SolverError::Invariant(
                 "mixture c_p undefined at a cached state",
             ))?;
@@ -2454,9 +2464,19 @@ impl NewtonKernel {
         let b = &ctx.branches[j];
         let row = ctx.n_int + j;
         let mdot = x[row];
-        let UpstreamState { up_p, up_t, .. } = *up;
-        let bf = &ctx.branch_fluid[j];
-        if !bf.capabilities().saturation {
+        let UpstreamState {
+            up_p,
+            up_t,
+            up_node,
+            ..
+        } = *up;
+        // A mixture upstream at the iterate's composition.
+        let bf = &if ctx.node_mixture[up_node].is_some() {
+            self.fluid_at_iterate(io, mode, up_node)?
+        } else {
+            ctx.branch_fluid[j].clone()
+        };
+        if !bf.has_vapor_pressure() {
             r[row] = mdot; // should not happen if validation is correct
         } else if S::HAS_DERIVATIVE {
             // Cavitation closure calls saturationPressure + density
@@ -2586,9 +2606,12 @@ impl NewtonKernel {
                 rho: rho1,
                 t: t1,
             };
-            memo.value(j, &[p1, h1, rho1, t1, p_out], || {
-                injector.mass_flow(&inlet, p_out, &**fluid)
-            })?
+            // A mixture inlet's flow also depends on its composition.
+            let mut key = vec![p1, h1, rho1, t1, p_out];
+            if let Some(y) = &mixture_y {
+                key.extend_from_slice(y);
+            }
+            memo.value(j, &key, || injector.mass_flow(&inlet, p_out, &**fluid))?
         } else {
             let nozzle = b.nozzle()?;
             // A mixture chamber's flow also depends on its composition.
@@ -4015,13 +4038,8 @@ impl NewtonKernel {
                 let phase = v.st.phase();
                 *slot = Some(DualPropEntry {
                     st: PHState {
-                        t: v.st.t,
-                        rho: v.st.rho,
-                        quality: None,
                         mu: v.mu,
-                        k: None,
-                        cp: v.st.cp,
-                        phase,
+                        ..v.ph_state()
                     },
                     der: PHDerivatives {
                         drho_dp_h,
