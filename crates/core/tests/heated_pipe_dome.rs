@@ -60,7 +60,7 @@ fn heat_at(hp: &HeatedPipe, f: &SharedFluid, mdot: f64, h: f64) -> f64 {
         .unwrap()
 }
 
-/// The single-phase law of 0.5.2, `ṁ c_p (1 − e^{−UA/(ṁ c_p)}) (T_w − T)`,
+/// The whole-pipe ε-NTU law, `ṁ c_p (1 − e^{−UA/(ṁ c_p)}) (T_w − T)`,
 /// operation for operation.
 fn eps_ntu(mdot: f64, ua: f64, t_wall: f64, t: f64, cp: f64) -> f64 {
     let ntu = ua / (mdot * cp);
@@ -296,7 +296,7 @@ fn a_miropolskii_dome_inlet_takes_the_correlation_over_the_dome_and_ua_in_the_va
     assert!(r_dome < 0.5, "{r_dome}");
     let q_ref = q_dome + piece(mdot, UA, t_w, s.tsat, s.cpg, 1.0 - r_dome);
     assert!(rel(q, q_ref) < 1e-13, "{q} vs {q_ref}");
-    // Staying in the dome: the 0.5.2 Miropolskii law, bit for bit.
+    // Staying in the dome: h·πDL (T_w − T_sat), bit for bit.
     let q = heat_at(&hp, &f, 0.05, h);
     assert_eq!(
         q,
@@ -363,8 +363,7 @@ fn the_heat_is_continuous_as_the_inlet_crosses_each_dome_edge() {
     // Inlets at h_edge ± 1e-3 J/kg on HEOS nitrogen.  Reference: the
     // continuity of the law; the two sides differ by the inlet change
     // ṁ·2e-3 J/kg and by HEOS's T and c_p across 2e-3 J/kg of enthalpy.
-    // Bar 1e-7 relative of Q.  The 0.5.2 law jumps by 54 % to 120 %
-    // (from ε-NTU to UA·ΔT) on these cases.
+    // Bar 1e-7 relative of Q.
     let f = n2();
     let s = sat(&f);
     let d = 1e-3;
@@ -412,8 +411,7 @@ fn the_heat_from_a_dome_inlet_vanishes_with_the_flow() {
     // leaves the dome within ṁ (h_g − h_in)/(UA ΔT) of the length and
     // approaches T_w along the vapor line from (h_g, T_sat), the enthalpy
     // h_∞ = h_g + c_p,g (T_w − T_sat): Q = ṁ (h_∞ − h_in) once
-    // e^{−UA/(ṁ c_p,g)} underflows, 1e-12 relative.  The 0.5.2 law gave
-    // UA (T_w − T_sat) = 73 W at every ṁ, ṁ = 0 included.
+    // e^{−UA/(ṁ c_p,g)} underflows, 1e-12 relative.
     let f = n2();
     let s = sat(&f);
     let t_w = 120.0;
@@ -657,8 +655,8 @@ fn a_network_heated_pipe_that_dries_out_its_stream_closes_the_energy_balance() {
         "ṁΔh {} vs Q {q}",
         mdot * (h_mid - h_sat)
     );
-    // Bounded by the dry-out heat plus the vapor's approach to the wall:
-    // 0.5.2 would have taken UA ΔT = 727 W into 1.2 g/s.
+    // Bounded by the dry-out heat plus the vapor's approach to the wall,
+    // far below UA ΔT = 727 W.
     let s = f.saturation(sat.pressure).unwrap();
     assert!(q < mdot * (s.hg + s.cpg * (120.0 - s.tsat) - h_sat));
     let c = r.energy_closure.as_ref().unwrap();
