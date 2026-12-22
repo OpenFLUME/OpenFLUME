@@ -120,6 +120,7 @@ of.Fluid.incompressible(rho=..., mu=..., cp=...)
 of.Fluid.coolant("MPG", 0.4)          # CoolProp INCOMP coolant; of.fluids(incomp=True) lists 120
 of.Fluid.thermally_perfect(0.03)      # Jet-A products at FAR 0.03, cp(T) from the NASA polynomials
 net.config["fluid"] = of.Fluid.coolant("MEG", 0.3).spec   # use it as a network's fluid
+net.config["fluids"]["ullage"] = of.Fluid.mixture("he", "n2o").spec   # realMixture of named fluids
 of.combustion_gas("lox-rp1", pc=7e6, of=2.6)   # CEA equilibrium tables
 ```
 

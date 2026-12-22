@@ -68,6 +68,7 @@ class Fluid:
         liq = Fluid.incompressible(rho=1140, mu=1.9e-4, cp=1700)
         pg = Fluid.coolant("MPG", 0.4)       # CoolProp INCOMP coolant (see fluids(incomp=True))
         hot = Fluid.thermally_perfect(0.03)  # Jet-A products, cp(T) from the NASA polynomials
+        ullage = Fluid.mixture("he", "n2o")  # realMixture of the named fluids "he" and "n2o"
 
     The arguments mirror the ``fluid`` block of a network config
     (``{"model": ..., "preset": ..., "params": {...}}``).
@@ -78,7 +79,7 @@ class Fluid:
         model: str = "realFluid",
         *,
         preset: str | None = None,
-        params: dict[str, float | str] | None = None,
+        params: dict[str, float | str | list[str]] | None = None,
         session: Any = UNSET,
     ) -> None:
         ignore_session(session, "Fluid")
@@ -138,6 +139,18 @@ class Fluid:
         at that fuel–air mass ratio (up to stoichiometric, 0.068169)."""
         ignore_session(session, "Fluid.thermally_perfect")
         return cls("thermallyPerfectGas", params={"fuelAirRatio": float(fuel_air_ratio)})
+
+    @classmethod
+    def mixture(cls, *components: str, session: Any = UNSET) -> Fluid:
+        """A mixture of named real fluids (model ``realMixture``, Dalton's rule).
+
+        ``components`` are keys of the network's ``fluids`` map, each a ``realFluid``.
+        Use the spec as a named fluid in ``config["fluids"]`` and give each node of it
+        ``massFractions`` (or ``partialPressures`` on an internal node). A mixture
+        has no stand-alone property evaluation.
+        """
+        ignore_session(session, "Fluid.mixture")
+        return cls("realMixture", params={"components": list(components)})
 
     @classmethod
     def water(cls, *, session: Any = UNSET) -> Fluid:
@@ -238,6 +251,9 @@ class Fluid:
             return f"Fluid.real({self.params.get('fluidName')!r}{backend})"
         if self.model == "thermallyPerfectGas" and set(self.params) <= {"fuelAirRatio"}:
             return f"Fluid.thermally_perfect({self.params.get('fuelAirRatio', 0.0)!r})"
+        if self.model == "realMixture" and set(self.params) <= {"components"}:
+            names = ", ".join(repr(c) for c in self.params.get("components", []))
+            return f"Fluid.mixture({names})"
         if self.model == "incompCoolant":
             x = self.params.get("concentration")
             tail = "" if x is None else f", {x!r}"

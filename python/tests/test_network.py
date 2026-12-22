@@ -277,3 +277,55 @@ def test_backend_passthrough_in_config_and_solve():
     assert any("params.backend" in e for e in bad.validate())
     with pytest.raises(ValueError, match="backend"):
         base.solve(backend="bogus")
+
+
+def test_a_mixture_node_reports_its_composition():
+    # Helium into a closed tank of nitrogen: the tank's mole fractions follow
+    # x_k = (Y_k/M_k)/Σ(Y_j/M_j) (HEOS molar masses, 1e-12 relative).
+    he = of.Fluid.real("Helium", backend="heos")
+    n2 = of.Fluid.real("Nitrogen", backend="heos")
+    gas = of.Fluid.mixture("he", "n2")
+    assert repr(gas) == "Fluid.mixture('he', 'n2')"
+    net = of.Network.from_dict(
+        {
+            "meta": {"name": "He into N2", "version": 2},
+            "settings": {"mode": "transient", "dt": 0.01, "endTime": 0.1, "tolerance": 1e-10, "maxIterations": 200},
+            "fluid": n2.spec,
+            "fluids": {"he": he.spec, "n2": n2.spec, "gas": gas.spec},
+            "nodes": [
+                {
+                    "id": "supply",
+                    "type": "boundary",
+                    "x": 0,
+                    "y": 0,
+                    "pressure": 3e5,
+                    "temperature": 300,
+                    "fluid": "he",
+                },
+                {
+                    "id": "tank",
+                    "type": "internal",
+                    "x": 0,
+                    "y": 0,
+                    "pressure": 1e5,
+                    "temperature": 300,
+                    "volume": 0.01,
+                    "fluid": "gas",
+                    "massFractions": {"n2": 1},
+                },
+            ],
+            "branches": [
+                {"id": "o", "from": "supply", "to": "tank", "component": {"type": "orifice", "area": 1e-6, "cd": 0.6}}
+            ],
+        }
+    )
+    assert net.validate() == []
+    result = net.solve()
+    assert result.converged
+    tank = result.raw["nodes"]["tank"]
+    y_he = tank["massFractions"]["he"][-1]
+    y_n2 = tank["massFractions"]["n2"][-1]
+    assert y_he > 0
+    x_he = (y_he / 4.002602e-3) / (y_he / 4.002602e-3 + y_n2 / 28.01348e-3)
+    assert tank["moleFractions"]["he"][-1] == pytest.approx(x_he, rel=1e-12)
+    assert set(tank["partialPressures"]) == {"he", "n2"}
