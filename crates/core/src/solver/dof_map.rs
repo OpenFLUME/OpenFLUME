@@ -6,7 +6,9 @@
 //!   [0 .. nInt)                 internal-node pressures P [Pa]
 //!   [nInt .. nInt+nBranch)      branch mass flows ṁ [kg/s]
 //!   [nInt+nBranch .. nE)        energy unknowns, packed
-//!   [nE .. nVar)                interface displacements x [m]
+//!   [nE .. nY)                  mass fractions Y_1 … Y_{N−1} of each
+//!                               internal realMixture node, packed
+//!   [nY .. nVar)                interface displacements x [m]
 //! ```
 //!
 //! The energy block is *packed*: only the nodes that actually carry an energy
@@ -29,6 +31,9 @@ pub enum DofKind {
     /// An interface displacement \[m\]; its row is the interface force
     /// balance \[Pa\].
     Position,
+    /// A mass fraction \[-\] of a mixture node; its row is the species mass
+    /// balance \[kg/s\].
+    MassFraction,
 }
 
 /// Which energy unknown an internal node contributes to the coupled system.
@@ -58,6 +63,11 @@ pub struct DofMap {
     energy_col: Vec<Option<usize>>,
     energy_kind: Vec<EnergyKind>,
     col_kind: Vec<DofKind>,
+    /// Per node index: first mass-fraction column and the number of them
+    /// (N − 1 for an internal mixture node of N components).
+    y_cols: Vec<Option<(usize, usize)>>,
+    /// Mixture nodes carrying mass-fraction columns, in column order.
+    pub mixture_nodes: Vec<usize>,
 }
 
 impl DofMap {
@@ -65,13 +75,62 @@ impl DofMap {
     /// internal node index, which energy unknown (if any) enters the coupled
     /// system.
     pub fn new(ctx: &SolverContext, energy_kind_of: impl Fn(usize) -> EnergyKind) -> Self {
-        Self::with_layout(
+        let dof = Self::with_layout(
             ctx.nodes.len(),
             &ctx.internal_nodes,
             ctx.n_branch,
             energy_kind_of,
-        )
-        .with_interfaces(ctx.interfaces.iter().map(|k| k.stroke()).collect())
+        );
+        let dof = if ctx.mixtures.is_empty() {
+            dof
+        } else {
+            dof.with_mass_fractions(&ctx.internal_nodes, |i| {
+                ctx.node_mixture[i].map(|m| ctx.mixtures[m].mixture.len() - 1)
+            })
+        };
+        dof.with_interfaces(ctx.interfaces.iter().map(|k| k.stroke()).collect())
+    }
+
+    /// Append the mass-fraction columns of the internal nodes (in
+    /// pressure-column order) for which `count_of` gives a count, after the
+    /// energy block.  Must precede [`with_interfaces`](Self::with_interfaces).
+    #[must_use]
+    pub fn with_mass_fractions(
+        mut self,
+        internal_nodes: &[usize],
+        count_of: impl Fn(usize) -> Option<usize>,
+    ) -> Self {
+        debug_assert_eq!(self.n_iface, 0, "mass fractions precede the interfaces");
+        for &i in internal_nodes {
+            let Some(n) = count_of(i) else {
+                continue;
+            };
+            self.y_cols[i] = Some((self.n_var, n));
+            self.mixture_nodes.push(i);
+            self.col_kind
+                .extend(std::iter::repeat_n(DofKind::MassFraction, n));
+            self.n_var += n;
+        }
+        self
+    }
+
+    /// The mass-fraction columns of a node: the first column and the count
+    /// (`None` for a node without them).
+    #[inline]
+    pub fn y_cols(&self, node: usize) -> Option<(usize, usize)> {
+        self.y_cols[node]
+    }
+
+    /// The mixture node owning a mass-fraction column, with the component
+    /// index of the column.
+    pub fn y_node_of(&self, col: usize) -> Option<(usize, usize)> {
+        if self.col_kind.get(col) != Some(&DofKind::MassFraction) {
+            return None;
+        }
+        self.mixture_nodes.iter().find_map(|&i| {
+            let (c0, n) = self.y_cols[i]?;
+            (col >= c0 && col < c0 + n).then(|| (i, col - c0))
+        })
     }
 
     /// Append one interface-displacement column per entry of `strokes` (the
@@ -133,6 +192,8 @@ impl DofMap {
             energy_col,
             energy_kind,
             col_kind,
+            y_cols: vec![None; n_nodes],
+            mixture_nodes: Vec::new(),
         }
     }
 
@@ -210,7 +271,8 @@ impl DofMap {
     }
 
     /// Columns an internal node occupies: `[P]`, or `[P, energy]` when
-    /// `with_energy` and the node carries an energy unknown.
+    /// `with_energy` and the node carries an energy unknown, followed by its
+    /// mass fractions when it has them.
     pub fn cols_for_node(&self, node: usize, with_energy: bool, out: &mut Vec<usize>) {
         let Some(p) = self.pressure_col[node] else {
             return;
@@ -218,6 +280,9 @@ impl DofMap {
         out.push(p);
         if with_energy && let Some(e) = self.energy_col[node] {
             out.push(e);
+        }
+        if let Some((c0, n)) = self.y_cols[node] {
+            out.extend(c0..c0 + n);
         }
     }
 }

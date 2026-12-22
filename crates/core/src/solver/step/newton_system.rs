@@ -139,12 +139,16 @@ impl Newton<'_> {
                 DofKind::Mdot => js_max(js_max(1e-6, self.x[k].abs()), COLUMN_SCALE_FLOOR_MDOT),
                 // Interface displacement: its stroke length.
                 DofKind::Position => js_max(dof.stroke_of(k), self.x[k].abs()),
+                // A mass fraction ranges over [0, 1]: its range is its scale.
+                DofKind::MassFraction => 1.0,
             };
         }
         for i in 0..n_var {
             self.row_scale[i] = match dof.kind_of(i) {
-                // Mass rows [kg/s].
-                DofKind::P => js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS),
+                // Mass and species mass rows [kg/s].
+                DofKind::P | DofKind::MassFraction => {
+                    js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS)
+                }
                 // Coupled-compressible energy rows are already divided by the
                 // node's stagnation-enthalpy throughput in the kernel, so they
                 // arrive dimensionless and O(1).  The 1e4 floor the momentum
@@ -222,7 +226,12 @@ impl Newton<'_> {
             shifted = true;
             for i in 0..n_var {
                 if self.j_scaled[(i, i)].abs() < 1.0 {
-                    self.j_shifted[(i, i)] += (if self.kernel.dof.kind_of(i) == DofKind::P {
+                    // A species row is a mass row of one species: the same
+                    // storage sign.
+                    let kind = self.kernel.dof.kind_of(i);
+                    self.j_shifted[(i, i)] += (if kind == DofKind::P
+                        || kind == DofKind::MassFraction
+                    {
                         -1.0
                     } else {
                         1.0

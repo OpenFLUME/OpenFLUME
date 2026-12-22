@@ -42,6 +42,7 @@ pub mod kernel;
 mod law_memo;
 pub mod linalg;
 pub mod matrix;
+pub mod mixture;
 pub mod outer_cycle;
 pub mod pressure_drop;
 pub mod props;

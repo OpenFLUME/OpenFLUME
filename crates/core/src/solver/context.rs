@@ -11,8 +11,8 @@ use indexmap::IndexMap;
 
 use super::types::{
     ConductorEntry, ConductorKind, FuelAirSource, JunctionClosure, MomentumClosure, SolverBranch,
-    SolverContext, SolverError, SolverHeatExchanger, SolverJunctionEntry, SolverNode, SolverResult,
-    SolverSolidNode, StepState, TempRef,
+    SolverContext, SolverError, SolverHeatExchanger, SolverJunctionEntry, SolverMixture,
+    SolverNode, SolverResult, SolverSolidNode, StepState, TempRef,
 };
 use crate::capillary::CapillaryNetwork;
 use crate::closure_params::{ResolvedClosureParams, resolve_closure_params};
@@ -23,9 +23,14 @@ use crate::correlations::{
     CorrelationBranch, CorrelationConductor, CorrelationCtx, CorrelationNodeKind,
     CustomExpressionCache, DarrHartwigSharedState, TtWfSharedState, TtWfWall,
 };
-use crate::fluid_assignment::{FluidAssignment, FluidAssignmentMaps, create_fluid_assignment};
+use crate::fluid_assignment::{
+    FluidAssignment, FluidAssignmentMaps, create_fluid_assignment, resolved_fluid_name,
+};
 use crate::fluid_front::FluidFrontSharedState;
-use crate::fluids::{FluidModelExt, IdealGasMixture, MassFractions, create_fluid_model};
+use crate::fluids::{
+    FluidModelExt, IdealGasMixture, MassFractions, RealMixtureParams, build_real_mixture,
+    create_fluid_model,
+};
 use crate::heat_pipe::HeatPipeModel;
 use crate::logic_runtime::{LogicStateScope, StateRecord};
 use crate::param_bindings::resolve_network_parameters_or_err;
@@ -117,6 +122,9 @@ pub fn build_solver_context_resolved(
         fluid_assignment,
         node_fluid,
         branch_fluid,
+        mixtures,
+        node_mixture,
+        node_fluid_key,
     } = build_fluid_assignment(config, &fluid, &nodes, &branches)?;
 
     let junctions = build_junctions(config, &branch_index, &node_index)?;
@@ -260,6 +268,9 @@ pub fn build_solver_context_resolved(
         has_named_fluids,
         interfaces,
         volume_laws,
+        mixtures,
+        node_mixture,
+        node_fluid_key,
     };
     if !ctx.shafts.is_empty() {
         super::turbomachinery::apply_shaft_speeds(&mut ctx);
@@ -435,6 +446,42 @@ struct AssignedFluids {
     fluid_assignment: FluidAssignment<SharedFluid>,
     node_fluid: Vec<SharedFluid>,
     branch_fluid: Vec<SharedFluid>,
+    mixtures: Vec<SolverMixture>,
+    node_mixture: Vec<Option<usize>>,
+    node_fluid_key: Vec<String>,
+}
+
+/// The initial mass fractions of a mixture node, in component order, and
+/// the pressure \[Pa\] its `partialPressures` set (their sum).
+/// `massFractions` are normalized to sum to 1, as the `species` path does;
+/// a component left out is absent.
+pub(crate) fn initial_composition(
+    mix: &SolverMixture,
+    node: &crate::schema::FluidNode,
+) -> SolverResult<(Vec<f64>, Option<f64>)> {
+    if let Some(pk) = &node.partial_pressures {
+        let pk: Vec<f64> = mix
+            .components
+            .iter()
+            .map(|c| pk.get(c).copied().unwrap_or(0.0))
+            .collect();
+        let t = node.temperature.resolved().unwrap_or(f64::NAN);
+        let (_, y) = mix.mixture.from_partial_pressures(&pk, t)?;
+        return Ok((y, Some(pk.iter().sum())));
+    }
+    let given = node.mass_fractions.as_ref();
+    let mut y: Vec<f64> = mix
+        .components
+        .iter()
+        .map(|c| given.and_then(|m| m.get(c)).copied().unwrap_or(0.0))
+        .collect();
+    let sum: f64 = y.iter().sum();
+    if sum > 0.0 {
+        for v in &mut y {
+            *v /= sum;
+        }
+    }
+    Ok((y, None))
 }
 
 /// Fluid assignment: single-fluid-backed when no named fluids are declared.
@@ -445,8 +492,26 @@ fn build_fluid_assignment(
     branches: &[SolverBranch],
 ) -> SolverResult<AssignedFluids> {
     let mut named_models: HashMap<String, SharedFluid> = HashMap::new();
+    let mut mixture_specs: Vec<SolverMixture> = Vec::new();
     if let Some(fluids) = &config.fluids {
         for (name, spec) in fluids {
+            if spec.model == FluidModelKind::RealMixture {
+                let mixture = build_real_mixture(spec, fluids)?;
+                let components = RealMixtureParams::read(spec.params.as_ref())
+                    .components()?
+                    .to_vec();
+                // The named entry stands for the mixture in the lookup maps;
+                // every node of it and every branch out of one gets the
+                // adapter at the node's own composition below.
+                let even = vec![1.0 / components.len() as f64; components.len()];
+                named_models.insert(name.clone(), Arc::new(mixture.at_composition(&even)?));
+                mixture_specs.push(SolverMixture {
+                    name: name.clone(),
+                    mixture,
+                    components,
+                });
+                continue;
+            }
             named_models.insert(
                 name.clone(),
                 create_fluid_model(spec.model, spec.preset, spec.params.as_ref())?,
@@ -479,7 +544,7 @@ fn build_fluid_assignment(
         branches.iter().map(|b| b.id.clone()),
         maps,
     );
-    let node_fluid: Vec<SharedFluid> = nodes
+    let mut node_fluid: Vec<SharedFluid> = nodes
         .iter()
         .map(|n| {
             fluid_assignment
@@ -488,7 +553,7 @@ fn build_fluid_assignment(
                 .map_err(SolverError::from)
         })
         .collect::<SolverResult<_>>()?;
-    let branch_fluid: Vec<SharedFluid> = branches
+    let mut branch_fluid: Vec<SharedFluid> = branches
         .iter()
         .map(|b| {
             fluid_assignment
@@ -497,11 +562,44 @@ fn build_fluid_assignment(
                 .map_err(SolverError::from)
         })
         .collect::<SolverResult<_>>()?;
+    let node_fluid_key: Vec<String> = nodes
+        .iter()
+        .map(|n| resolved_fluid_name(&n.config).unwrap_or("").to_string())
+        .collect();
+    // Only the mixtures some node holds take part in the solve.
+    let mut mixtures: Vec<SolverMixture> = Vec::new();
+    let mut node_mixture = vec![None; nodes.len()];
+    for (i, n) in nodes.iter().enumerate() {
+        let Some(spec_idx) = mixture_specs
+            .iter()
+            .position(|m| m.name == node_fluid_key[i])
+        else {
+            continue;
+        };
+        let m = match mixtures.iter().position(|m| m.name == node_fluid_key[i]) {
+            Some(m) => m,
+            None => {
+                mixtures.push(mixture_specs[spec_idx].clone());
+                mixtures.len() - 1
+            }
+        };
+        node_mixture[i] = Some(m);
+        let (y, _) = initial_composition(&mixtures[m], &n.config)?;
+        node_fluid[i] = Arc::new(mixtures[m].mixture.at_composition(&y)?);
+    }
+    for (j, b) in branches.iter().enumerate() {
+        if node_mixture[b.from_idx].is_some() {
+            branch_fluid[j] = node_fluid[b.from_idx].clone();
+        }
+    }
     Ok(AssignedFluids {
         has_named_fluids,
         fluid_assignment,
         node_fluid,
         branch_fluid,
+        mixtures,
+        node_mixture,
+        node_fluid_key,
     })
 }
 
@@ -1060,7 +1158,14 @@ pub fn create_initial_state(
     let mut node_phase = vec![None; n];
     let mut node_y: Vec<Option<Arc<MassFractions>>> = vec![None; n];
     for (i, node) in config.nodes.iter().enumerate() {
-        let p = node.pressure.resolved().unwrap_or(1e5);
+        let mut p = node.pressure.resolved().unwrap_or(1e5);
+        if let Some(m) = ctx.node_mixture[i] {
+            let (y, p_sum) = initial_composition(&ctx.mixtures[m], node)?;
+            if let Some(p_sum) = p_sum {
+                p = p_sum;
+            }
+            node_y[i] = Some(ctx.mixture_record(m, &y));
+        }
         let fluid = &ctx.node_fluid[i];
         if fluid.capabilities().enthalpy_state {
             let (h, t, ph);

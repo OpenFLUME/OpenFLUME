@@ -217,14 +217,15 @@ impl MassRowWeights {
                 MASS_ROW_REF_FLOW / js_max(flow_scale, MASS_ROW_REF_FLOW / MASS_ROW_WEIGHT_MAX),
             )
         };
-        // Rows whose residual is a mass flow: every nodal mass balance, plus the
-        // branch rows that impose ṁ directly (flow sources, cavitating venturis).
+        // Rows whose residual is a mass flow: every nodal mass and species mass
+        // balance, plus the branch rows that impose ṁ directly (flow sources,
+        // cavitating venturis).
         let per_row: Option<Vec<f64>> = if weight == 1.0 {
             None
         } else {
             let mut w: Vec<f64> = (0..dof.n_var)
                 .map(|i| {
-                    if dof.kind_of(i) == DofKind::P {
+                    if matches!(dof.kind_of(i), DofKind::P | DofKind::MassFraction) {
                         weight
                     } else {
                         1.0

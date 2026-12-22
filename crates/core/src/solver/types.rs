@@ -39,7 +39,9 @@ use crate::components::{
 use crate::controller_runtime::ControllerError;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
 use crate::fluid_assignment::{FluidAssignment, FluidAssignmentError};
-use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions, ThermallyPerfectGas};
+use crate::fluids::{
+    DaltonMixture, FluidError, FluidPhase, IdealGasMixture, MassFractions, ThermallyPerfectGas,
+};
 use crate::heat_pipe::{HeatPipeError, HeatPipeModel};
 use crate::js_compat::js_number_to_string;
 use crate::param_bindings::ParameterBindingsError;
@@ -154,6 +156,22 @@ pub enum SolverError {
         stream: BranchId,
         node: NodeId,
         duty: f64,
+    },
+
+    /// A realMixture node discharges into an internal node of a pure
+    /// component fluid, which has no composition to receive it.  Validation
+    /// allows the branch (flow from the component into the mixture is the
+    /// pressurization case); this is the reversed flow it cannot see.
+    #[error(
+        "branch {branch}: the realMixture of node {from} flows into node {node} of pure fluid \"{fluid}\" ({} kg/s), which cannot hold a mixture; make {node} a boundary (a sink) or a node of the mixture, or fix the flow direction",
+        js_number_to_string(*.mdot)
+    )]
+    MixtureIntoPureNode {
+        branch: BranchId,
+        from: NodeId,
+        node: NodeId,
+        fluid: String,
+        mdot: f64,
     },
 
     #[error("Transient simulation requires settings.dt > 0")]
@@ -590,6 +608,17 @@ impl crate::correlations::NodeFluidLookup for FluidAssignment<SharedFluid> {
     }
 }
 
+/// A `realMixture` named fluid of the network.
+#[derive(Debug, Clone)]
+pub struct SolverMixture {
+    /// Its key in `fluids`.
+    pub name: String,
+    pub mixture: Arc<DaltonMixture>,
+    /// The `fluids` keys of its components, in component order: the keys of
+    /// every composition record of its nodes.
+    pub components: Vec<String>,
+}
+
 pub struct SolverContext {
     /// The network default fluid.
     pub fluid: SharedFluid,
@@ -700,6 +729,13 @@ pub struct SolverContext {
     /// Per node index: the volume law of a variable-volume node (wall
     /// compliance or an interface); `None` keeps the constant `volume`.
     pub volume_laws: Vec<Option<super::interfaces::VolumeLaw>>,
+    /// The `realMixture` named fluids that some node holds.
+    pub mixtures: Vec<SolverMixture>,
+    /// Per node index: its entry of `mixtures`, for a node of a mixture.
+    pub node_mixture: Vec<Option<usize>>,
+    /// Per node index: the `fluids` key of the node's fluid (`""` for the
+    /// default fluid).
+    pub node_fluid_key: Vec<String>,
 }
 
 impl std::fmt::Debug for SolverContext {
@@ -729,7 +765,10 @@ impl SolverContext {
     /// converges only when both are solved together, or a turbine or
     /// compressor, whose shaft work sets its outlet enthalpy.
     pub fn coupled_energy(&self) -> bool {
+        // A mixture node's energy row is coupled to its species rows through
+        // ρ(P, h, Y) and u(P, h, Y), so the energy is solved with them.
         self.kinetic_energy
+            || !self.mixtures.is_empty()
             || !self.heat_exchangers.is_empty()
             || !self.turbomachines.is_empty()
             || self.junctions.iter().any(|j| j.fuel_source().is_some())
@@ -829,19 +868,79 @@ impl SolverContext {
     }
 
     /// Re-tabulate `node_fluid` / `branch_fluid` (and the correlation
-    /// layer's lookup) after a named fluid model was swapped.
+    /// layer's lookup) after a named fluid model was swapped.  A mixture
+    /// node keeps its own composition adapter, and a branch out of one the
+    /// adapter of its from node.
     pub fn refresh_fluid_tables(&mut self) {
         for (i, n) in self.nodes.iter().enumerate() {
+            if self.node_mixture[i].is_some() {
+                continue;
+            }
             if let Ok(f) = self.fluid_assignment.node(n.id.as_str()) {
                 self.node_fluid[i] = f.clone();
             }
         }
         for (j, b) in self.branches.iter().enumerate() {
+            if self.node_mixture[b.from_idx].is_some() {
+                continue;
+            }
             if let Ok(f) = self.fluid_assignment.branch(b.id.as_str()) {
                 self.branch_fluid[j] = f.clone();
             }
         }
         self.corr.fluid_assignment = Some(Arc::new(self.fluid_assignment.clone()));
+    }
+}
+
+impl SolverContext {
+    /// The mixture of `node` and its entry, for a node of a mixture.
+    #[inline]
+    pub fn mixture_of(&self, node: usize) -> Option<&SolverMixture> {
+        self.node_mixture[node].map(|m| &self.mixtures[m])
+    }
+
+    /// The mass fractions of mixture node `node` in `state`, in component
+    /// order (`None` for a node of a pure fluid).
+    pub fn mixture_y(&self, state: &StepState, node: usize) -> Option<Vec<f64>> {
+        let mix = self.mixture_of(node)?;
+        let rec = state.node_y[node].as_deref();
+        Some(
+            mix.components
+                .iter()
+                .map(|c| rec.and_then(|r| r.get(c)).copied().unwrap_or(0.0))
+                .collect(),
+        )
+    }
+
+    /// The component index of pure-fluid `node`'s fluid in mixture `m`.
+    pub fn component_in(&self, m: usize, node: usize) -> Option<usize> {
+        if self.node_mixture[node].is_some() {
+            return None;
+        }
+        let key = &self.node_fluid_key[node];
+        self.mixtures[m].components.iter().position(|c| c == key)
+    }
+
+    /// The composition record of a mixture `m` with mass fractions `y`.
+    pub fn mixture_record(&self, m: usize, y: &[f64]) -> Arc<MassFractions> {
+        Arc::new(
+            self.mixtures[m]
+                .components
+                .iter()
+                .cloned()
+                .zip(y.iter().copied())
+                .collect(),
+        )
+    }
+
+    /// The fluid model of `node` at its composition in `state`: the
+    /// [`MixtureAtComposition`](crate::fluids::MixtureAtComposition) adapter
+    /// for a mixture node, else `node_fluid`.
+    pub fn fluid_of(&self, state: &StepState, node: usize) -> SolverResult<SharedFluid> {
+        let (Some(m), Some(y)) = (self.node_mixture[node], self.mixture_y(state, node)) else {
+            return Ok(self.node_fluid[node].clone());
+        };
+        Ok(Arc::new(self.mixtures[m].mixture.at_composition(&y)?))
     }
 }
 

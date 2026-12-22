@@ -274,6 +274,7 @@ impl Newton<'_> {
             xt[c] = js_max(-MDOT_BOX, js_min(MDOT_BOX, xt[c]));
         }
         project_interfaces_to_stops(io, dof, xt);
+        project_mass_fractions(dof, xt);
         for &node in &dof.energy_nodes {
             if dof.energy_kind(node) != EnergyKind::H {
                 continue;
@@ -324,8 +325,8 @@ impl Newton<'_> {
                 } else if kind == DofKind::Mdot {
                     let max_step = js_max(self.x[k].abs(), 0.1) * 0.5;
                     step = js_max(-max_step, js_min(max_step, step));
-                } else if kind == DofKind::Position {
-                    // Bounded by the stop projection below.
+                } else if kind == DofKind::Position || kind == DofKind::MassFraction {
+                    // Bounded by the stop and simplex projections below.
                 } else {
                     let max_step = 0.2 * js_max(self.x[k].abs(), 50.0);
                     step = js_max(-max_step, js_min(max_step, step));
@@ -340,6 +341,7 @@ impl Newton<'_> {
             xt[c] = js_max(P_BOX_MIN, js_min(P_BOX_MAX, xt[c]));
         }
         project_interfaces_to_stops(io, dof, &mut xt);
+        project_mass_fractions(dof, &mut xt);
         for &node in &dof.energy_nodes {
             // Keep the energy unknown physical: T in [1, 1e5] K directly;
             // an h column gets the SAME temperature box mapped through
@@ -397,9 +399,11 @@ impl Newton<'_> {
             for k in 0..n {
                 let mut step = alpha * self.relax * dx_try[k];
                 let kind = self.kernel.dof.kind_of(k);
-                if kind == DofKind::P || kind == DofKind::Position {
-                    // No clamp for P or an interface displacement — the line
-                    // search controls the step size (and the stops bound x).
+                if kind == DofKind::P || kind == DofKind::Position || kind == DofKind::MassFraction
+                {
+                    // No clamp for P, an interface displacement or a mass
+                    // fraction — the line search controls the step size (and
+                    // the stops and the simplex bound x).
                 } else if kind == DofKind::Mdot {
                     let max_step = js_min(js_max(self.x[k].abs(), 0.1) * 0.5, 10.0);
                     step = js_max(-max_step, js_min(max_step, step));
@@ -603,6 +607,17 @@ impl Newton<'_> {
             }
         }
         None
+    }
+}
+
+/// Project the mass fractions of every mixture node onto the simplex
+/// (`solver::mixture::project_free_fractions`): the property layer refuses a
+/// negative fraction, and the projection is the nearest composition it
+/// accepts.
+fn project_mass_fractions(dof: &DofMap, xt: &mut [f64]) {
+    for &node in &dof.mixture_nodes {
+        let (c0, n) = dof.y_cols(node).expect("mixture node");
+        crate::solver::mixture::project_free_fractions(&mut xt[c0..c0 + n]);
     }
 }
 

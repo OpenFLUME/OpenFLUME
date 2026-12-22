@@ -449,6 +449,11 @@ pub struct NodeMassBalance {
 /// slope.
 pub const MDOT_FD_FLOOR: f64 = 1e-6;
 
+/// Finite-difference step of a mass-fraction column: the relative step 1e-6
+/// of the legacy columns on the column's scale of 1 (a mass fraction's
+/// range).
+const MASS_FRACTION_FD_STEP: f64 = 1e-6;
+
 #[inline]
 fn sign_abs<S: Scalar>(m: S) -> S {
     // `Math.abs` on the scalar path; `mul(constant(sign), m)` on the dual path
@@ -2820,13 +2825,20 @@ impl NewtonKernel {
             let h_val = x[k];
             let h_node = self.dof.energy_node_of(k).expect("energy column");
             let p_node = x[self.dof.pressure_col(h_node).expect("internal")];
-            // A base state whose properties cannot be evaluated (a node
-            // driven to a pressure outside the fluid's range) skips the
-            // column like a perturbation that fails below.
-            let Ok(ph_check) = safe_state_ph(&*ctx.node_fluid[h_node], p_node, h_val) else {
-                return Ok(());
+            // A mixture node has no dome of its own (a fogged component sits
+            // inside the single-phase-like mixture state): the single-phase
+            // step.
+            let two_phase = if ctx.node_mixture[h_node].is_some() {
+                false
+            } else {
+                // A base state whose properties cannot be evaluated (a node
+                // driven to a pressure outside the fluid's range) skips the
+                // column like a perturbation that fails below.
+                let Ok(ph_check) = safe_state_ph(&*ctx.node_fluid[h_node], p_node, h_val) else {
+                    return Ok(());
+                };
+                matches!(ph_check.quality, Some(q) if q > 0.0 && q < 1.0)
             };
-            let two_phase = matches!(ph_check.quality, Some(q) if q > 0.0 && q < 1.0);
             if two_phase {
                 h = js_max(h_val.abs() * 1e-5, 100.0);
                 // One-sided step away from the nearest saturation boundary to
@@ -2873,6 +2885,21 @@ impl NewtonKernel {
             h = js_max(x[k].abs(), self.dof.stroke_of(k)) * 1e-7;
         } else if kind == DofKind::Mdot {
             h = js_max(x[k].abs() * 1e-6, self.mdot_fd_floor);
+        } else if kind == DofKind::MassFraction {
+            // The legacy relative step on the column's unit scale.  Raising
+            // Y_k lowers the implied Y_N = 1 − ΣY_i by as much, so the step
+            // turns toward the interior of the simplex when Y_N cannot give
+            // it (the layer refuses a negative fraction).
+            h = MASS_FRACTION_FD_STEP;
+            let (node, _) = self.dof.y_node_of(k).expect("mass-fraction column");
+            let (c0, n) = self.dof.y_cols(node).expect("mixture node");
+            let y_last = 1.0 - x[c0..c0 + n].iter().sum::<f64>();
+            if y_last < h {
+                if x[k] < h {
+                    return Ok(());
+                }
+                step_dir = -1.0;
+            }
         } else {
             // legacy variables
             h = js_max(x[k].abs() * 1e-6, 1e-6);
