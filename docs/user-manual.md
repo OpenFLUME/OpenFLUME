@@ -1503,7 +1503,8 @@ bit.
 
 A two-zone tank holds a liquid zone and an ullage zone of one real fluid at
 one pressure, each lumped, with the liquid surface between them at
-saturation. The ullage can superheat and the liquid can subcool, which a
+saturation. The ullage can also hold a non-condensable gas such as helium
+(below). The ullage can superheat and the liquid can subcool, which a
 single lumped two-phase node cannot. Each zone is an ordinary internal node,
 and the top-level `tanks` list ties the pair together. The tank volume is the
 sum of the two node volumes, and each node's `volume` is its zone volume at
@@ -1515,19 +1516,21 @@ equations.
 | `id`                   | string                   | —        | Unique among tanks                                                              |
 | `label`                | string                   | —        | Display name                                                                    |
 | `type`                 | `twoZone`                | —        | The tank model                                                                  |
-| `liquid`, `ullage`     | string                   | —        | The two zone nodes: internal, one `realFluid`, the same initial pressure        |
+| `liquid`, `ullage`     | string                   | —        | The two zone nodes: internal, one `realFluid` (the ullage may be a `realMixture` with a gas), the same initial pressure |
 | `geometry`             | object                   | —        | The shape the tank volume fills (below)                                         |
 | `fillLimits`           | `[min, max]`             | —        | Liquid volume fractions of the two stops; 0 < min < initial fill < max < 1      |
 | `interface.liquidSide` | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the liquid and its surface                                |
 | `interface.vaporSide`  | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the ullage and the surface                                |
+| `interface.massTransfer` | `{diffusionCoefficient, filmThickness}` | m²/s, m | Diffusion of the vapor through the gas of a `realMixture` ullage; required with one, refused without |
 | `separation`           | `instant`                | —        | Vapor formed in the liquid and condensate formed in the ullage cross within the step (default) |
-| `acceleration`         | number                   | m/s²     | Body force along the tank axis, bottom to top; default 9.80665                  |
+| `acceleration`         | number                   | m/s²     | Body force along the tank axis, bottom to top; 9.80665 at standard gravity      |
 | `accelerationSchedule` | `[[t, a], …]`            | s, m/s²  | Flight acceleration; replaces `acceleration`                                    |
 | `wallBands`            | `[{…}]`                  | —        | Wall bands whose conductors follow the level (below)                            |
 | `x`, `y`               | number                   | px       | Optional diagram position; never a solver input                                 |
 
-`fillLimits` and both `interface` coefficients are required and have no
-default. Surface coefficients are empirical and depend on the tank, the
+`fillLimits`, both `interface` coefficients and `acceleration` (or
+`accelerationSchedule`) are required and have no default. Surface
+coefficients are empirical and depend on the tank, the
 fluid and the flow; `h = 0` on both sides gives zones that exchange only
 boundary work, and a large `h` approaches the equilibrium of one lumped
 node.
@@ -1546,6 +1549,29 @@ tank volume; flat heads take no `headHeight`. A table has at least two rows,
 fill strictly increasing from 0 to 1, areas and levels non-negative, and
 levels not decreasing.
 
+**A gas in the ullage.** Give the ullage node a `realMixture` of two
+components: the liquid node's named fluid and one gas whose critical
+temperature lies below the liquid's triple point, such as helium over N₂O,
+LOX or LH₂. The liquid node must use that named fluid. Only the liquid's
+fluid crosses the surface: evaporation, separation and rain-out move vapor
+alone, and the gas neither condenses nor dissolves in the liquid. The
+surface sits at the saturation temperature of the vapor's partial pressure
+there, which is below the ullage pressure. The vapor reaches the bulk
+ullage by diffusion through a stagnant gas film, so
+`interface.massTransfer` needs the binary diffusion coefficient $D_{12}$ of
+the vapor in the gas [m²/s] at the tank's conditions and the film
+thickness $\delta$ [m]. Both are required and have no default. The
+evaporation rate scales with $D_{12}/\delta$; $D_{12}$ falls roughly as
+$1/P$, so take it at the tank pressure. Give the ullage's initial state as
+`partialPressures` or `massFractions` with a `temperature`, the sum of the
+partial pressures equal to the liquid's `pressure`. A vapor partial
+pressure above the saturation pressure at the ullage temperature is
+refused by the mixture.
+
+Wall-band condensation is refused with a gas in the ullage: the film law
+does not model a film fed by diffusion. Bands without `condensation` work
+as usual.
+
 A wall band is a solid node between two heights with one convection
 conductor to each zone:
 
@@ -1562,8 +1588,9 @@ The tank scales the liquid conductor by the wetted fraction of the band and
 the ullage conductor by the dry fraction.
 
 Validation also refuses a steady model with a tank, a zone node of a fluid
-other than `realFluid` (a `realMixture` included), a zone node shared by two
-tanks, and a zone node with a wall compliance, a `gasCushion` or an
+other than `realFluid` (a `realMixture` liquid zone included, and a
+`realMixture` ullage other than the liquid's fluid and one gas), a zone
+node shared by two tanks, and a zone node with a wall compliance, a `gasCushion` or an
 interface, because the tank sets the zone volumes. A tank whose pressure
 reaches the critical pressure stops the solve with
 `SolverError::TankSupercritical`. Tank fields are plain numbers and are not
@@ -1574,7 +1601,10 @@ tank bottom and sees the liquid head $\rho_L a z$ above it; one at the
 ullage sees the ullage pressure. While the liquid rests on its lower limit,
 the liquid zone's outlets take ullage gas for the volume the liquid cannot
 give (section 4.5.5), and the tank reports `liquidDepleted`. The solve
-continues. Put the liquid node's `position` at the tank bottom.
+continues. With a gas in the ullage it stops there with
+`SolverError::TankIngestsMixture`: the liquid zone and its lines hold one
+fluid and cannot carry the gas. End the run before the liquid reaches its
+lower limit. Put the liquid node's `position` at the tank bottom.
 
 In the editor, create a tank with **Two-zone tank** under **Nodes** in
 **Parts** (section 6.3). The canvas draws one glyph around the two zone
@@ -1583,7 +1613,8 @@ fraction. Dragging the glyph moves both zones. Select the glyph to edit the
 tank in the property panel: **Geometry**, **Fill limits**, **Liquid
 surface**, **Separation**, **Acceleration** with its **Schedule**, and
 **Wall bands**, where **Pick on canvas** sets a band's solid node and
-conductors by clicking them. Deleting a zone node deletes its tank, and
+conductors by clicking them. With a `realMixture` ullage, **Liquid
+surface** adds **Diffusion coefficient** and **Film thickness**. Deleting a zone node deletes its tank, and
 deleting a band's solid node removes the band. **Duplicate** copies a tank
 with both zones. **Repeat as chain** does not copy tanks. The Results views
 list tank histories under **Tanks**.
@@ -1591,7 +1622,7 @@ list tank histories under **Tanks**.
 In the `.fn` text a tank is one record line (Appendix C):
 
 ```text
-tank "runTank" twoZone data: {"liquid":"runLiquid","ullage":"runUllage","geometry":{"shape":"sphere"},"fillLimits":[0.02,0.98],"interface":{"liquidSide":{"law":"constant","h":0},"vaporSide":{"law":"constant","h":0}}}
+tank "runTank" twoZone data: {"liquid":"runLiquid","ullage":"runUllage","geometry":{"shape":"sphere"},"fillLimits":[0.02,0.98],"interface":{"liquidSide":{"law":"constant","h":0},"vaporSide":{"law":"constant","h":0}},"acceleration":9.80665}
 ```
 
 Transient results carry `tanks`, keyed by id, with one series each of
@@ -1599,8 +1630,10 @@ Transient results carry `tanks`, keyed by id, with one series each of
 [K], `evaporationRate` (negative for condensation), `separationRate`,
 `rainOutRate`, `gasIngestionRate`, `wallCondensationRate` [kg/s],
 `qLiquidSide`, `qVaporSide`, `wallFilmHeat` [W], `acceleration` [m/s²],
-`liquidHead` [Pa], and the flags `liquidDepleted` and `liquidFull`. The
-command-line summary prints a row per tank, CSV output has a
+`liquidHead` [Pa], and the flags `liquidDepleted` and `liquidFull`. A
+tank with a gas in the ullage adds `surfaceVaporPressure` [Pa], the
+vapor's partial pressure at the surface. The command-line summary prints a
+row per tank, CSV output has a
 `tank.<id>.<quantity>` column per series, and Python reads them as
 `result.tanks`. A network without tanks gives the same results as before, to
 the bit.
@@ -3461,6 +3494,35 @@ $$E = \dot m_i h_{g,s} - q_v + \dot m_b h_g(P_L) - \dot m_r h_f(P_U) - \dot m_g 
 and the liquid loses both. Written once for both zones, the pair conserves
 mass and energy at every Newton iterate.
 
+**A gas in the ullage.** With a non-condensable gas $g$ in the ullage, the
+surface is at $T_s = T_\text{sat}(P_s)$, with $P_s$ the vapor's partial
+pressure there and the gas at $P_{g,s} = P_U - P_s$. $P_{g,s}$ is a Newton
+unknown of the tank. The surface balance gives the evaporation as above,
+with $h_{f,s}$ and $h_{g,s}$ at $P_s$. The vapor $v$ leaves the surface
+through a stagnant film of gas of thickness $\delta$. Fick's law for the
+binary pair, $j_v = -\rho D_{12}\,dy/dz$ in the mass-average frame, with
+the gas at rest gives the vapor flux $n_v = -\rho D_{12}/(1 - y)\,dy/dz$.
+At constant $\rho D_{12}$ across the film it integrates to
+
+$$\dot m_i'' = g \ln\frac{1 - y_\infty}{1 - y_s}, \qquad g = \frac{\rho_U D_{12}}{\delta}$$
+
+with $y$ the vapor mass fraction, $y_\infty$ that of the bulk ullage and
+$y_s$ that of the surface, where the saturated vapor $\rho_g(P_s)$ and
+the gas at $(P_{g,s}, T_s)$ mix by Dalton's law. The row of $P_{g,s}$ is
+the same law in exponential form, regular as the gas vanishes,
+
+$$R_s = g\left[\frac{1 - y_s}{1 - y_\infty} - \exp\!\left(-\frac{\dot m_i''}{g}\right)\right] = 0 \quad [\text{kg/(m²·s)}]$$
+
+with $\dot m_i''$ from the surface balance. With no gas in the ullage its
+root is $P_{g,s} = 0$, the tank of one fluid. Every exchange flow carries
+vapor only: the ullage's species balances take
+$\dot m_i + \dot m_b - \dot m_r$ on the vapor. Rain-out keeps the vapor
+at or above saturation at the ullage temperature: $x_U$ becomes the
+vapor's extended quality at its partial density,
+$x = (1/\rho_v - v_f(T_U))/(v_g(T_U) - v_f(T_U))$, and condensate
+leaves at $h_f(T_U)$. Above the liquid's critical temperature no
+condensate forms and $\dot m_r = 0$.
+
 **Geometry and head.** $A_i$ and the level $z$ follow $V_L$ through the
 geometry: closed forms for spheres, spheroids and cylinder heads, a
 safeguarded Newton on $V(z)$ for the level, and linear interpolation for a
@@ -3503,10 +3565,21 @@ one the outlet ingests gas. The band conductances split by the wetted
 fraction to 1e-9. `crates/core/tests/lh2_two_zone_tank.rs` compares the
 native Sample F with the deck (section 7.30).
 
+`crates/core/tests/tank_gas.rs` verifies the tank with helium over N₂O.
+With a helium mass fraction of 0 or 1e-12 the tank matches the tank of
+one fluid to 1e-9 relative in the zone pressures and temperatures, fill
+and surface temperature, and its exchange flows to 1e-9 of the outflow; a
+fraction of 1e-6 moves them by about 3e-8. Drained through rain-out and
+flashing, the helium, the N₂O and the energy close at every step to 1e-9
+of the outflow. At every sample the reported surface satisfies
+$T_s = T_\text{sat}(P_s)$, the surface balance and the film law,
+recomputed from the helium and N₂O fluids, to 1e-9. The analytic Jacobian
+of the surface column matches finite differences.
+
 The zones are uniform: the model does not resolve thermal stratification,
 and the surface coefficients are constants. Natural-convection laws for
-them, helium or another non-condensable in the ullage, and finite-rate
-separation are not modeled.
+them, a diffusion coefficient computed from the gas pair, the gas's
+solubility in the liquid and finite-rate separation are not modeled.
 
 ### 4.6 Solution procedure
 
@@ -4058,8 +4131,9 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
   retypes an interface the same way.
 - **Shaft**: links machines rather than nodes (section 6.4).
 - **Two-zone tank**: click it and then the canvas. The **New two-zone tank**
-  dialog asks for the **Lower fill limit**, the **Upper fill limit** and the
-  liquid-side and vapor-side h, which have no default, and **Create tank**
+  dialog asks for the **Lower fill limit**, the **Upper fill limit**, the
+  liquid-side and vapor-side h and the **Acceleration**, which have no
+  default, and **Create tank**
   adds a liquid node, an ullage node and the tank over them (section 3.16).
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
@@ -5718,7 +5792,34 @@ emulation the native tank is within about 1 %.
 saturation is not modeled. The vapor-cooled shield and the internal heat
 exchanger are thermal mass only, as in section 7.13.
 
-### 7.31 Additional configurations
+### 7.31 N₂O helium-pressurized feed (two-zone tank)
+
+_Propulsion · transient · real-fluid N₂O, helium · two-zone tank with a non-condensable gas_
+
+**Problem.** The feed of section 7.29 from a run tank topped up with
+helium: 5 L, 80 % full of N₂O liquid at 288 K, the ullage 17 bar of helium
+over 43 bar of N₂O vapor, 60 bar in all.
+
+**Model.** The ullage node is a `realMixture` of helium and N₂O, the
+liquid node the named fluid N₂O (section 3.16). Surface coefficients
+100 W/(m²·K) on the liquid side and 20 W/(m²·K) on the vapor side;
+$D_{12}$ = 1e-6 m²/s and $\delta$ = 1 mm, illustrative values. Fixed step
+of 0.1 s to 8 s.
+
+**Check.** The liquid starts subcooled: the surface sits at 42.9 bar of
+N₂O vapor and 286.0 K, below the liquid's 288 K. The expanding helium
+cools the ullage, and from 0.2 s N₂O rains out of it. By 1 s the tank
+pressure, 42.6 bar, is below the liquid's vapor pressure, and the liquid
+flashes. At 8 s the fill is 15.7 %, the ullage pressure 32.1 bar with
+28.5 bar of N₂O at the surface, and the injector flow 0.27 kg/s. The
+helium mass in the ullage is constant to 4e-13 relative.
+
+**Caveat.** The run ends before the liquid reaches its 2 % fill limit:
+there the feed line would ingest helium, which stops the solve. The
+diffusion coefficient and film thickness are inputs; set them for your
+tank. The example cites no test data.
+
+### 7.32 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and

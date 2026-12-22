@@ -322,7 +322,7 @@ impl Newton<'_> {
                 // a 20 % temperature move — pure damping, the converged
                 // solution is unchanged.
                 let kind = self.kernel.dof.kind_of(k);
-                if kind == DofKind::P {
+                if kind == DofKind::P || kind == DofKind::SurfaceGasPressure {
                     let max_step = 0.2 * js_max(self.x[k].abs(), 1e3);
                     step = js_max(-max_step, js_min(max_step, step));
                 } else if kind == DofKind::Mdot {
@@ -408,7 +408,11 @@ impl Newton<'_> {
                 let kind = self.kernel.dof.kind_of(k);
                 if matches!(
                     kind,
-                    DofKind::P | DofKind::Position | DofKind::MassFraction | DofKind::ExchangeFlow
+                    DofKind::P
+                        | DofKind::Position
+                        | DofKind::MassFraction
+                        | DofKind::ExchangeFlow
+                        | DofKind::SurfaceGasPressure
                 ) {
                     // No clamp for P, an interface displacement, a mass
                     // fraction or a tank flow — the line search controls the

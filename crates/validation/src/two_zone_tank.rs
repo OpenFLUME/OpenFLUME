@@ -30,6 +30,10 @@ use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
 use crate::tank_self_pressurization::{HASAN_TANK, HasanCase, analytic_homogeneous_rate};
 
+/// Standard gravity \[m/s²\] (3rd CGPM, 1901): every case is a ground test
+/// with the tank axis vertical.
+const STANDARD_GRAVITY: f64 = 9.806_65;
+
 fn last(v: &[f64]) -> f64 {
     v[v.len() - 1]
 }
@@ -303,6 +307,7 @@ pub fn ksite_config(c: &HasanCase, h: f64, steps: usize) -> Result<NetworkConfig
                 "fillLimits": [0.02, 0.98],
                 "interface": { "liquidSide": { "law": "constant", "h": h },
                                "vaporSide": { "law": "constant", "h": h } },
+                "acceleration": STANDARD_GRAVITY,
             }],
             "branches": [{
                 "id": "v", "from": "ull", "to": "vent",
@@ -611,6 +616,7 @@ fn van_dresar_network(
                 "fillLimits": [0.01, 0.995],
                 "interface": { "liquidSide": { "law": "constant", "h": h },
                                "vaporSide": { "law": "constant", "h": h } },
+                "acceleration": STANDARD_GRAVITY,
             }],
             "branches": [
                 { "id": "in", "from": "press", "to": "ull", "component": inflow },
@@ -885,6 +891,7 @@ pub fn zimmerman_config(t: &ZimmermanTest, h: f64, steps: usize) -> Result<Netwo
                 "fillLimits": [ZIMMERMAN_FILL_MIN, 0.99],
                 "interface": { "liquidSide": { "law": "constant", "h": h },
                                "vaporSide": { "law": "constant", "h": h } },
+                "acceleration": STANDARD_GRAVITY,
             }],
             "branches": [
                 { "id": "out", "from": "liq", "to": "atm", "initialMdot": rate,

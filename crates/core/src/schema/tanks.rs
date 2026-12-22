@@ -1,7 +1,8 @@
 //! Two-zone (liquid + ullage) non-equilibrium tanks.
 //!
-//! A tank pairs two ordinary internal fluid nodes of one real fluid, its
-//! `liquid` and its `ullage`.  A massless flat interface between them keeps
+//! A tank pairs two ordinary internal fluid nodes, its `liquid` of one real
+//! fluid and its `ullage` of the same fluid or of a `realMixture` of it and
+//! a non-condensable gas.  A massless flat interface between them keeps
 //! P_liquid = P_ullage and trades volume one for one, so the tank volume is
 //! the sum of the two node volumes at t = 0.  Mass and energy cross the
 //! liquid surface by interfacial evaporation or condensation, by separation
@@ -173,14 +174,33 @@ impl SurfaceHeatTransfer {
     }
 }
 
-/// Heat transfer between each zone and the liquid surface.  The surface is
-/// at the saturation temperature of the ullage pressure.  There is no
+/// Diffusion of the condensable vapor through the non-condensable gas of a
+/// `realMixture` ullage at the liquid surface: a stagnant film of
+/// thickness `film_thickness` \[m\] over the surface, across which the
+/// vapor diffuses with the binary diffusion coefficient
+/// `diffusion_coefficient` \[m²/s\] and the gas does not move.  Neither has
+/// a default: the diffusion coefficient depends on the gas pair, the
+/// pressure and the temperature, and the film thickness is empirical.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SurfaceMassTransfer {
+    pub diffusion_coefficient: f64,
+    pub film_thickness: f64,
+}
+
+/// Heat and mass transfer between each zone and the liquid surface.  The
+/// surface is at the saturation temperature of the vapor pressure over it:
+/// the ullage pressure in a tank of one fluid, the vapor's partial pressure
+/// at the surface with a non-condensable gas in the ullage.  There is no
 /// default: interfacial coefficients are empirical and case-dependent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TankInterfaceTransfer {
     pub liquid_side: SurfaceHeatTransfer,
     pub vapor_side: SurfaceHeatTransfer,
+    /// Required when the ullage is a `realMixture`, refused otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_transfer: Option<SurfaceMassTransfer>,
 }
 
 /// How vapor formed in the liquid zone and condensate formed in the ullage
@@ -252,7 +272,8 @@ pub struct Tank {
     pub kind: TankKind,
     /// The liquid zone: an internal realFluid node.
     pub liquid: NodeId,
-    /// The ullage: an internal node of the same fluid.
+    /// The ullage: an internal node of the same fluid, or of a two-component
+    /// `realMixture` of it and a non-condensable gas.
     pub ullage: NodeId,
     pub geometry: TankGeometry,
     /// Liquid volume fractions `[min, max]` at which the liquid surface
@@ -263,8 +284,8 @@ pub struct Tank {
     pub separation: TankSeparation,
     /// Acceleration along the tank axis, bottom to top \[m/s²\]: the body
     /// force that settles the liquid and sets its head at the bottom of the
-    /// tank.  Defaults to standard gravity, the value of the elevation head
-    /// in branches.
+    /// tank.  It has no default: a tank needs this or
+    /// `accelerationSchedule` (validation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acceleration: Option<f64>,
     /// `[[time, acceleration], …]` \[s, m/s²\], overriding `acceleration`

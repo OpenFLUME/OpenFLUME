@@ -198,6 +198,7 @@ pub fn build_solver_context_resolved(
         &nodes,
         &node_index,
         &node_fluid,
+        (&mixtures, &node_mixture, &node_fluid_key),
         &solid_node_index,
         &conductors,
         user_interfaces.len(),
@@ -1271,7 +1272,7 @@ pub fn create_initial_state(
         .flatten()
         .map(|s| s.temperature.resolved())
         .collect();
-    Ok(StepState {
+    let mut state = StepState {
         node_p,
         node_t,
         node_rho,
@@ -1285,7 +1286,39 @@ pub fn create_initial_state(
         iface_x: ctx.interfaces.iter().map(|k| k.x0).collect(),
         iface_v: ctx.interfaces.iter().map(|k| k.v0).collect(),
         tank_flows: vec![[0.0; super::dof_map::TANK_FLOWS]; ctx.tanks.len()],
-    })
+        tank_surface_gas_p: Vec::new(),
+    };
+    state.tank_surface_gas_p = ctx
+        .tanks
+        .iter()
+        .map(|tank| initial_surface_pressure(ctx, &state, tank))
+        .collect::<SolverResult<_>>()?;
+    for k in 0..ctx.tanks.len() {
+        if ctx.tanks[k].gas.is_some() {
+            let seed = state.tank_surface_gas_p[k];
+            state.tank_surface_gas_p[k] =
+                super::tanks::solve_surface_gas_pressure(ctx, &state, k, seed);
+        }
+    }
+    Ok(state)
+}
+
+/// The seed of the initial partial pressure of the gas at the surface of a
+/// tank with a gas \[Pa\] (`tanks::solve_surface_gas_pressure`): the rest
+/// of the ullage pressure over the saturation pressure at the initial
+/// liquid temperature, the surface the liquid alone would set, held at or
+/// above zero.  NaN for a tank of one fluid.
+fn initial_surface_pressure(
+    ctx: &SolverContext,
+    state: &StepState,
+    tank: &super::tanks::SolverTank,
+) -> SolverResult<f64> {
+    if tank.gas.is_none() {
+        return Ok(f64::NAN);
+    }
+    let (l, u) = (tank.liquid, tank.ullage);
+    let p_sat = ctx.node_fluid[l].saturation_pressure(state.node_t[l])?;
+    Ok(crate::js_compat::js_max(state.node_p[u] - p_sat, 0.0))
 }
 
 /// The node/branch/solid state accessors for the user-logic runtime over ONE

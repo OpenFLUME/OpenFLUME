@@ -134,6 +134,10 @@ const FILES: &[(&str, &str)] = &[
         "n2o-self-pressurizing-feed-two-zone-tank.fn",
         include_str!("../../../../examples/n2o-self-pressurizing-feed-two-zone-tank.fn"),
     ),
+    (
+        "n2o-helium-pressurized-feed-two-zone-tank.fn",
+        include_str!("../../../../examples/n2o-helium-pressurized-feed-two-zone-tank.fn"),
+    ),
 ];
 
 #[derive(Debug, Clone, Deserialize)]

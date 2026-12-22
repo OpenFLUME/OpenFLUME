@@ -182,6 +182,18 @@ pub enum SolverError {
         js_number_to_string(*.p)
     )]
     TankSupercritical { tank: TankId, p: f64 },
+    /// The liquid of a tank with a non-condensable gas reached its lower
+    /// fill limit: its outlets would take ullage gas into a zone and a line
+    /// of one fluid, which cannot hold the gas.
+    #[error(
+        "tank {tank}: the liquid reached its lower fill limit and the outlets would ingest {} kg/s of ullage gas with \"{gas}\" in it; a zone of one fluid cannot hold it (lower the fill limit or end the run before)",
+        js_number_to_string(*.mdot)
+    )]
+    TankIngestsMixture {
+        tank: TankId,
+        gas: String,
+        mdot: f64,
+    },
 
     #[error("Transient simulation requires settings.dt > 0")]
     NonPositiveDt,
@@ -984,6 +996,10 @@ pub struct StepState {
     /// Separation, rain-out and gas-ingestion flow of every tank \[kg/s\],
     /// `tanks` order (empty without tanks).
     pub tank_flows: Vec<[f64; super::dof_map::TANK_FLOWS]>,
+    /// Partial pressure of the gas at the liquid surface of every tank
+    /// \[Pa\], `tanks` order: the Newton unknown of a tank with a gas in
+    /// its ullage, NaN for a tank of one fluid.
+    pub tank_surface_gas_p: Vec<f64>,
 }
 
 impl StepState {

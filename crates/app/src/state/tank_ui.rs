@@ -3,9 +3,10 @@
 //! solids or band conductors go away, copies that follow copied nodes, the
 //! canvas wall-band pick and the level readout of a run.
 //!
-//! A tank's fill limits and interfacial coefficients have no defaults: the
-//! coefficients are empirical and case-dependent.  The editor asks for them
-//! when the tank is created and never fills them in itself.
+//! A tank's fill limits, interfacial coefficients and acceleration have no
+//! defaults: the coefficients are empirical and case-dependent, and the
+//! acceleration depends on the vehicle.  The editor asks for them when the
+//! tank is created and never fills them in itself.
 
 use std::collections::{HashMap, HashSet};
 
@@ -60,23 +61,27 @@ pub const PICK_A_SOLID: &str = "Click the solid node of the tank wall";
 pub const PICK_A_CONDUCTOR: &str = "Click the convection conductor of the wall band";
 
 /// The values a new tank needs and the editor does not choose: the fill
-/// limits `[min, max]` and the constant heat-transfer coefficients of the
-/// two sides of the liquid surface \[W/(m²·K)\].
+/// limits `[min, max]`, the constant heat-transfer coefficients of the
+/// two sides of the liquid surface \[W/(m²·K)\] and the acceleration along
+/// the tank axis \[m/s²\].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TankEntry {
     pub fill_limits: [f64; 2],
     pub liquid_h: f64,
     pub vapor_h: f64,
+    pub acceleration: f64,
 }
 
-/// The new-tank form as typed: fill fractions, and the coefficients in the
-/// display unit of a heat-transfer coefficient.
+/// The new-tank form as typed: fill fractions, the coefficients in the
+/// display unit of a heat-transfer coefficient, and the acceleration in
+/// m/s².
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TankDraft {
     pub min_fill: String,
     pub max_fill: String,
     pub liquid_h: String,
     pub vapor_h: String,
+    pub acceleration: String,
 }
 
 impl TankDraft {
@@ -100,12 +105,13 @@ impl TankDraft {
             ],
             liquid_h: h(num(&self.liquid_h, "liquid-side h")?),
             vapor_h: h(num(&self.vapor_h, "vapor-side h")?),
+            acceleration: num(&self.acceleration, "acceleration")?,
         })
     }
 }
 
 /// A two-zone tank `id` over `liquid` and `ullage`: a sphere with instant
-/// separation, standard-gravity acceleration and no wall bands.
+/// separation, the entry's acceleration and no wall bands.
 pub fn new_tank(id: &str, liquid: &str, ullage: &str, entry: TankEntry) -> Tank {
     Tank {
         id: id.into(),
@@ -118,9 +124,10 @@ pub fn new_tank(id: &str, liquid: &str, ullage: &str, entry: TankEntry) -> Tank 
         interface: TankInterfaceTransfer {
             liquid_side: SurfaceHeatTransfer::Constant { h: entry.liquid_h },
             vapor_side: SurfaceHeatTransfer::Constant { h: entry.vapor_h },
+            mass_transfer: None,
         },
         separation: TankSeparation::Instant,
-        acceleration: None,
+        acceleration: Some(entry.acceleration),
         acceleration_schedule: None,
         wall_bands: Vec::new(),
         x: None,

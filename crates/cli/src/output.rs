@@ -404,12 +404,33 @@ pub fn to_summary(solution: &Solution) -> String {
     }
     if let Some(Value::Object(tanks)) = value.get("tanks") {
         let w = width("tanks").max(4);
+        // The surface vapor pressure of tanks with a gas in the ullage.
+        let with_gas = tanks
+            .values()
+            .any(|t| t.get("surfaceVaporPressure").is_some());
         let _ = writeln!(
             out,
-            "\n{:<w$}  {:>14}  {:>14}  {:>14}  {:>14}  on limit",
-            "tank", "fill [-]", "level [m]", "T_s [K]", "evap [kg/s]"
+            "\n{:<w$}  {:>14}  {:>14}  {:>14}{}  {:>14}  on limit",
+            "tank",
+            "fill [-]",
+            "level [m]",
+            "T_s [K]",
+            if with_gas {
+                format!("  {:>14}", "P_s [Pa]")
+            } else {
+                String::new()
+            },
+            "evap [kg/s]"
         );
         for (id, t) in tanks {
+            let p_s = if with_gas {
+                format!(
+                    "  {:>14}",
+                    fmt_g(last_or_scalar(t.get("surfaceVaporPressure")))
+                )
+            } else {
+                String::new()
+            };
             let flag = |key: &str| {
                 let v = match t.get(key) {
                     Some(Value::Array(a)) => a.last(),
@@ -419,7 +440,7 @@ pub fn to_summary(solution: &Solution) -> String {
             };
             let _ = writeln!(
                 out,
-                "{id:<w$}  {:>14}  {:>14}  {:>14}  {:>14}  {}",
+                "{id:<w$}  {:>14}  {:>14}  {:>14}{p_s}  {:>14}  {}",
                 fmt_g(last_or_scalar(t.get("fillFraction"))),
                 fmt_g(last_or_scalar(t.get("level"))),
                 fmt_g(last_or_scalar(t.get("surfaceTemperature"))),

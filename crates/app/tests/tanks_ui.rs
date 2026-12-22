@@ -63,11 +63,13 @@ fn tanks(store: &Store) -> Vec<Tank> {
     store.config().tanks.clone().unwrap_or_default()
 }
 
-/// The entry the tests type: fill limits 0.05 / 0.95, h 10 and 2 W/(m²·K).
+/// The entry the tests type: fill limits 0.05 / 0.95, h 10 and 2 W/(m²·K),
+/// standard gravity.
 const ENTRY: TankEntry = TankEntry {
     fill_limits: [0.05, 0.95],
     liquid_h: 10.0,
     vapor_h: 2.0,
+    acceleration: 9.80665,
 };
 
 fn empty() -> NetworkConfig {
@@ -163,6 +165,7 @@ fn a_tank_from_parts_asks_for_its_limits_and_coefficients_first() {
         p.draft.max_fill = "0.95".into();
         p.draft.liquid_h = "10".into();
         p.draft.vapor_h = "2".into();
+        p.draft.acceleration = "9.80665".into();
     }
     h.run_steps(2);
     click_label(&mut h, "Create tank");
@@ -379,9 +382,13 @@ fn search_summary_validation_and_sweeps_find_tanks() {
         .collect();
     assert_eq!(
         targets,
-        ["interface.liquidSide.h", "interface.vaporSide.h"]
-            .map(|f| SweepTarget::tank("runTank", f))
-            .to_vec(),
+        [
+            "interface.liquidSide.h",
+            "interface.vaporSide.h",
+            "acceleration"
+        ]
+        .map(|f| SweepTarget::tank("runTank", f))
+        .to_vec(),
         "only the fields the tank sets"
     );
     let target = SweepTarget::tank("runTank", "interface.liquidSide.h");

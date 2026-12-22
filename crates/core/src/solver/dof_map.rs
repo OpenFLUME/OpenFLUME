@@ -8,9 +8,11 @@
 //!   [nInt+nBranch .. nE)        energy unknowns, packed
 //!   [nE .. nY)                  mass fractions Y_1 … Y_{N−1} of each
 //!                               internal realMixture node, packed
-//!   [nY .. nX)                  separation and rain-out flows ṁ_b, ṁ_r
-//!                               [kg/s] of each tank
-//!   [nX .. nVar)                interface displacements x [m], the
+//!   [nY .. nX)                  separation, rain-out and gas-ingestion
+//!                               flows ṁ_b, ṁ_r, ṁ_g [kg/s] of each tank
+//!   [nX .. nS)                  surface vapor pressure P_s [Pa] of each
+//!                               tank whose ullage is a realMixture
+//!   [nS .. nVar)                interface displacements x [m], the
 //!                               tanks' internal interfaces last
 //! ```
 //!
@@ -43,6 +45,10 @@ pub enum DofKind {
     /// A tank's separation or rain-out flow \[kg/s\]; its row is the
     /// complementarity condition of the flow, in kg/s.
     ExchangeFlow,
+    /// The partial pressure of the gas at the liquid surface of a tank
+    /// with a non-condensable gas in its ullage \[Pa\]; its row is the
+    /// diffusion balance of the surface, a mass flux \[kg/(m²·s)\].
+    SurfaceGasPressure,
 }
 
 /// Which energy unknown an internal node contributes to the coupled system.
@@ -77,8 +83,12 @@ pub struct DofMap {
     y_cols: Vec<Option<(usize, usize)>>,
     /// Mixture nodes carrying mass-fraction columns, in column order.
     pub mixture_nodes: Vec<usize>,
-    /// First column of the tank flows (two per tank) and the tank count.
+    /// First column of the tank flows (`TANK_FLOWS` per tank) and the tank
+    /// count.
     tank_cols: (usize, usize),
+    /// Per tank: its surface-pressure column (tanks with a non-condensable
+    /// only).
+    surface_cols: Vec<Option<usize>>,
 }
 
 impl DofMap {
@@ -104,6 +114,11 @@ impl DofMap {
         } else {
             dof.with_tank_flows(ctx.tanks.len())
         };
+        let dof = if ctx.tanks.iter().any(|t| t.gas.is_some()) {
+            dof.with_surface_gas_pressures(ctx.tanks.iter().map(|t| t.gas.is_some()))
+        } else {
+            dof
+        };
         dof.with_interfaces(ctx.interfaces.iter().map(|k| k.stroke()).collect())
     }
 
@@ -118,6 +133,34 @@ impl DofMap {
             .extend(std::iter::repeat_n(DofKind::ExchangeFlow, TANK_FLOWS * n));
         self.n_var += TANK_FLOWS * n;
         self
+    }
+
+    /// Append a surface gas-pressure column for every tank whose entry of
+    /// `has` is true, in tank order.  Must follow the tank flows and
+    /// precede the interfaces.
+    #[must_use]
+    pub fn with_surface_gas_pressures(mut self, has: impl Iterator<Item = bool>) -> Self {
+        debug_assert_eq!(
+            self.n_iface, 0,
+            "surface gas pressures precede the interfaces"
+        );
+        self.surface_cols = has
+            .map(|h| {
+                h.then(|| {
+                    self.col_kind.push(DofKind::SurfaceGasPressure);
+                    self.n_var += 1;
+                    self.n_var - 1
+                })
+            })
+            .collect();
+        self
+    }
+
+    /// The surface gas-pressure column of tank `k`; `None` for a tank of one
+    /// species.
+    #[inline]
+    pub fn surface_col(&self, k: usize) -> Option<usize> {
+        self.surface_cols.get(k).copied().flatten()
     }
 
     /// Columns of tank `k`'s separation, rain-out and gas-ingestion flows.
@@ -232,6 +275,7 @@ impl DofMap {
             y_cols: vec![None; n_nodes],
             mixture_nodes: Vec::new(),
             tank_cols: (0, 0),
+            surface_cols: Vec::new(),
         }
     }
 

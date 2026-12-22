@@ -101,10 +101,66 @@
 //! through the tank geometry.  They are evaluated at the state the kernel is
 //! built on and frozen within the Newton solve, lagged per outer iteration
 //! like the conductor h map.
+//!
+//! # A non-condensable gas in the ullage
+//!
+//! The ullage can be a `realMixture` of the liquid's fluid (the vapor v)
+//! and one gas g that cannot condense at the liquid's temperatures, such as
+//! helium over N₂O, LOX or LH₂.  Every exchange flow then carries the vapor
+//! alone: evaporation, separation, rain-out and wall films move only the
+//! liquid's fluid across the surface, and the gas does not dissolve in the
+//! liquid.  The ullage's species rows receive the exchange on the vapor's
+//! balance.  Gas ingestion takes ullage gas of both species into the liquid
+//! zone, which holds one fluid; a step that ingests stops the solve with
+//! [`SolverError::TankIngestsMixture`].
+//!
+//! The surface is at the saturation temperature of the vapor's partial
+//! pressure there, T_s = T_sat(P_s), and the gas fills the rest,
+//! P_g,s = P − P_s.  P_g,s is a Newton unknown (one column per such tank),
+//! and its row is the diffusion balance of the surface.  The column is the
+//! gas's partial pressure rather than P_s because the row reads it: near a
+//! gas-free ullage P_g,s is many orders below P, and P − P_s would lose it
+//! to rounding.  The vapor leaves the
+//! surface through a stagnant film of gas of thickness δ.  With Fick's law
+//! for the binary mixture, j_v = −ρ D₁₂ dy/dz in the mass-average frame,
+//! and the gas at rest (it does not cross the surface), the vapor's mass
+//! flux n_v = j_v + y n_v is n_v = −ρ D₁₂/(1 − y) dy/dz.  Across the film,
+//! at constant ρ D₁₂, it integrates to the evaporation flux
+//!
+//! ```text
+//!   ṁ″ = g ln[(1 − y_∞)/(1 − y_s)],   g = ρ_U D₁₂/δ
+//! ```
+//!
+//! with y the vapor mass fraction, y_s at the surface and y_∞ in the bulk
+//! ullage, and ρ D₁₂ read at the bulk ullage density.  y_s is the Dalton
+//! mixture at the surface: saturated vapor ρ_g(P_s) and the gas at
+//! (P − P_s, T_s).  The surface energy balance gives the same flux from the
+//! heat, ṁ″ = (q″_v + q″_l)/(h_g,s − h_f,s) at P_s.  The row is the
+//! exponential form, regular at y_∞ → 1 and at any iterate,
+//!
+//! ```text
+//!   R_s = g·[(1 − y_s)/(1 − y_∞) − exp(−ṁ″/g)]      [kg/(m²·s)]
+//! ```
+//!
+//! whose slope in the evaporation flux is O(1), so R_s measures the
+//! evaporation mismatch.  For a gas-free ullage (y_∞ = 1) it is g·(1 − y_s),
+//! whose root is P_g,s = 0: the tank of one fluid, T_s = T_sat(P).  The gas
+//! density is extended linearly below zero partial pressure,
+//! ρ_g = P_g,s/(R_g T_s), the slope of its ideal-gas limit, so the row is
+//! continuous for an iterate with P_g,s below zero.
+//!
+//! Rain-out with a gas keeps the vapor at or above saturation at the
+//! ullage temperature: the extended quality is the vapor's specific volume
+//! at its partial density, x = (1/ρ_v − v_f(T_U))/(v_g(T_U) − v_f(T_U)),
+//! which is its quality inside its dome and above 1 when superheated.  The
+//! condensate leaves at h_f(T_U).  Above the liquid's critical temperature
+//! no condensate can form and the row holds ṁ_r = 0.
+
+use std::sync::Arc;
 
 use super::interfaces::{SolverInterface, StopContact};
-use super::types::{SolverError, SolverNode, SolverResult, StepState};
-use crate::fluids::{FluidModel, FluidModelExt};
+use super::types::{SolverError, SolverMixture, SolverNode, SolverResult, StepState};
+use crate::fluids::{DaltonMixture, FluidModel, FluidModelExt};
 use crate::scalar::Scalar;
 use crate::schema::{
     CylinderHeads, InterfaceKind, NodeId, SurfaceHeatTransfer, Tank, TankGeometry, TankId,
@@ -298,6 +354,24 @@ pub struct SolverTank {
     pub acceleration: f64,
     pub acceleration_schedule: Option<Vec<[f64; 2]>>,
     pub bands: Vec<SolverBand>,
+    /// The non-condensable gas of a `realMixture` ullage.
+    pub gas: Option<TankGas>,
+}
+
+/// The ullage mixture of a tank with a non-condensable gas.
+#[derive(Debug, Clone)]
+pub struct TankGas {
+    /// Index into `SolverContext::mixtures`.
+    pub mixture: usize,
+    pub model: Arc<DaltonMixture>,
+    /// Component indices of the vapor (the liquid's fluid) and of the gas.
+    pub vapor: usize,
+    pub gas: usize,
+    /// Binary diffusion coefficient D₁₂ \[m²/s\] and film thickness δ \[m\].
+    pub diffusion_coefficient: f64,
+    pub film_thickness: f64,
+    /// Specific gas constant of the gas, R/M of its EOS \[J/(kg·K)\].
+    pub gas_constant: f64,
 }
 
 /// A wall band with its resolved indices.
@@ -466,11 +540,13 @@ fn table_column(points: &[[f64; 3]], fill: f64, col: usize) -> f64 {
 
 /// The internal interfaces and the resolved tanks.  The interfaces are
 /// appended to the user interfaces; `first_iface` is their count.
+#[allow(clippy::too_many_arguments)]
 pub fn build_tanks(
     tanks: &[Tank],
     nodes: &[SolverNode],
     node_index: &std::collections::HashMap<NodeId, usize>,
     node_fluid: &[crate::components::SharedFluid],
+    mixtures: (&[SolverMixture], &[Option<usize>], &[String]),
     solid_index: &std::collections::HashMap<NodeId, usize>,
     conductors: &[super::types::ConductorEntry],
     first_iface: usize,
@@ -495,7 +571,14 @@ pub fn build_tanks(
         let x_lower = lo * volume - v_l;
         let x_min = -v_l;
         let x_max = hi * volume - v_l;
-        let p_ref = CONTACT_PRESSURE_FLOOR.max(nodes[ullage].pressure.unwrap_or(0.0));
+        // A mixture ullage may give its pressure as partial pressures; the
+        // liquid starts at the same pressure (validation).
+        let p_ref = CONTACT_PRESSURE_FLOOR.max(
+            nodes[ullage]
+                .pressure
+                .or(nodes[liquid].pressure)
+                .unwrap_or(0.0),
+        );
         let stiffness = zone_stiffness(&*node_fluid[liquid], &nodes[liquid])
             + zone_stiffness(&*node_fluid[ullage], &nodes[ullage]);
         ifaces.push(SolverInterface {
@@ -521,6 +604,7 @@ pub fn build_tanks(
         let coefficient = |side: &SurfaceHeatTransfer| match side {
             SurfaceHeatTransfer::Constant { h } => *h,
         };
+        let gas = tank_gas(tank, liquid, ullage, mixtures)?;
         out.push(SolverTank {
             id: tank.id.clone(),
             liquid,
@@ -532,9 +616,13 @@ pub fn build_tanks(
             shape: TankShapeData::new(&tank.geometry, volume),
             h_liquid: coefficient(&tank.interface.liquid_side),
             h_vapor: coefficient(&tank.interface.vapor_side),
-            acceleration: tank
-                .acceleration
-                .unwrap_or(super::pressure_drop::STANDARD_GRAVITY),
+            // Without a constant the schedule's first value stands for it
+            // where a solve has no time (the schedule holds its end values).
+            acceleration: match (tank.acceleration, tank.acceleration_schedule.as_deref()) {
+                (Some(a), _) => a,
+                (None, Some([first, ..])) => first[1],
+                (None, _) => return Err(SolverError::Invariant("tank without an acceleration")),
+            },
             acceleration_schedule: tank.acceleration_schedule.clone(),
             bands: tank
                 .wall_bands
@@ -558,9 +646,53 @@ pub fn build_tanks(
                     })
                 })
                 .collect::<SolverResult<_>>()?,
+            gas,
         });
     }
     Ok((out, ifaces))
+}
+
+/// The gas of `tank` when its ullage node is a mixture node (validation
+/// gives the mixture the liquid's fluid and one other component).
+fn tank_gas(
+    tank: &Tank,
+    liquid: usize,
+    ullage: usize,
+    (mixtures, node_mixture, node_fluid_key): (&[SolverMixture], &[Option<usize>], &[String]),
+) -> SolverResult<Option<TankGas>> {
+    let Some(m) = node_mixture[ullage] else {
+        return Ok(None);
+    };
+    let mix = &mixtures[m];
+    let invalid = SolverError::Invariant("tank ullage mixture without the liquid and one gas");
+    let vapor = mix
+        .components
+        .iter()
+        .position(|c| *c == node_fluid_key[liquid])
+        .ok_or(invalid.clone())?;
+    if mix.components.len() != 2 {
+        return Err(invalid);
+    }
+    let gas = 1 - vapor;
+    let mt = tank
+        .interface
+        .mass_transfer
+        .as_ref()
+        .ok_or(SolverError::Invariant(
+            "tank with a gas without massTransfer",
+        ))?;
+    let name = mix.mixture.component_names()[gas];
+    let eos = openflume_heos::Fluid::by_name(name)
+        .map_err(|_| SolverError::Invariant("mixture component without an EOS"))?;
+    Ok(Some(TankGas {
+        mixture: m,
+        model: mix.mixture.clone(),
+        vapor,
+        gas,
+        diffusion_coefficient: mt.diffusion_coefficient,
+        film_thickness: mt.film_thickness,
+        gas_constant: eos.gas_constant() / eos.molar_mass(),
+    }))
 }
 
 /// −∂P/∂V \[Pa/m³\] of a zone at fixed mass and enthalpy, ρ/(V·∂ρ/∂P|h), at
@@ -592,6 +724,8 @@ pub(crate) struct Saturation<S> {
     pub t: S,
     pub hf: S,
     pub hg: S,
+    pub rhof: S,
+    pub rhog: S,
 }
 
 /// [`Saturation`] of `fluid` at `p`.  Fails at and above the critical
@@ -614,6 +748,8 @@ pub(crate) fn saturation_at<S: Scalar>(
             t: S::constant(sat.tsat),
             hf: S::constant(sat.hf),
             hg: S::constant(sat.hg),
+            rhof: S::constant(sat.rhof),
+            rhog: S::constant(sat.rhog),
         });
     }
     let d = fluid.saturation_derivatives(pv)?;
@@ -622,7 +758,36 @@ pub(crate) fn saturation_at<S: Scalar>(
         t: S::constant(sat.tsat) + dp * d.dtsat,
         hf: S::constant(sat.hf) + dp * d.dhf,
         hg: S::constant(sat.hg) + dp * d.dhg,
+        rhof: S::constant(sat.rhof) + dp * d.drhof,
+        rhog: S::constant(sat.rhog) + dp * d.drhog,
     })
+}
+
+/// [`Saturation`] of `fluid` at temperature `t`, through the saturation
+/// pressure P_sat(T) and the pressure slopes with dP_sat/dT = 1/(dT_sat/dP);
+/// `None` at and above the critical temperature, where no condensate can
+/// form.
+pub(crate) fn saturation_at_t<S: Scalar>(
+    fluid: &dyn FluidModel,
+    tank: &TankId,
+    t: S,
+) -> SolverResult<Option<Saturation<S>>> {
+    let tv = t.value();
+    if !(tv < fluid.critical_temperature()) {
+        return Ok(None);
+    }
+    let p = fluid.saturation_pressure(tv)?;
+    if !(p < fluid.critical_pressure()) {
+        return Ok(None);
+    }
+    let p = if S::HAS_DERIVATIVE {
+        let dtsat = fluid.saturation_derivatives(p)?.dtsat;
+        S::constant(p) + (t - tv) * (1.0 / dtsat)
+    } else {
+        S::constant(p)
+    };
+    let sat = saturation_at(fluid, tank, p)?;
+    Ok(Some(Saturation { t, ..sat }))
 }
 
 /// The zone states one exchange evaluation reads.
@@ -638,6 +803,22 @@ pub(crate) struct ZoneStates<S> {
     pub separation: S,
     pub rain_out: S,
     pub ingestion: S,
+    /// The surface and ullage of a tank with a gas.
+    pub gas: Option<GasZone<S>>,
+}
+
+/// The states the exchange of a tank with a gas reads besides the zones'.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GasZone<S> {
+    /// Partial pressure of the gas at the surface \[Pa\] (its Newton
+    /// column); the vapor's is the rest of the ullage pressure.
+    pub p_gas: S,
+    /// Vapor and gas mass fractions and the density of the ullage
+    /// \[-, -, kg/m³\].  The gas's own fraction, not 1 − y_vapor, which
+    /// would lose a trace of gas to rounding.
+    pub y_vapor: S,
+    pub y_gas: S,
+    pub rho_ullage: S,
 }
 
 /// The exchange of one tank at an iterate.
@@ -654,9 +835,18 @@ pub(crate) struct TankExchange<S> {
     pub mass: S,
     /// Energy into the ullage, out of the liquid \[W\].
     pub energy: S,
-    /// Extended qualities of the two zones \[-\].
+    /// Extended qualities of the two zones \[-\]: of the ullage's vapor
+    /// with a gas, `None` when the ullage is above the liquid's critical
+    /// temperature and holds no condensate.
     pub x_liquid: S,
-    pub x_ullage: S,
+    pub x_ullage: Option<S>,
+    /// The vapor that crosses the surface into the ullage \[kg/s\]: every
+    /// exchange flow but the gas ingestion.
+    pub vapor_mass: S,
+    /// The diffusion row of a tank with a gas \[kg/(m²·s)\] and the
+    /// surface vapor pressure \[Pa\].
+    pub diffusion: Option<S>,
+    pub p_surface: Option<S>,
     /// Wall-film condensate into the liquid \[kg/s\], the energy the
     /// ullage gives the films (q_s + ṁ_c·h_g,s) and the liquid takes from
     /// them (ṁ_c·h_f,s) \[W\], and the film heat into the walls \[W\].
@@ -694,15 +884,39 @@ impl SolverTank {
         films: &[Option<Film>],
         z: &ZoneStates<S>,
     ) -> SolverResult<TankExchange<S>> {
-        let sat_u = saturation_at(fluid, &self.id, z.p_ullage)?;
+        // The surface: at the ullage pressure for one fluid, at the vapor
+        // pressure P_s over it with a gas.
+        let gas = match (&self.gas, &z.gas) {
+            (Some(g), Some(gz)) => Some((g, gz)),
+            _ => None,
+        };
+        let p_surface = gas.map(|(_, gz)| z.p_ullage - gz.p_gas);
+        let sat_u = saturation_at(fluid, &self.id, p_surface.unwrap_or(z.p_ullage))?;
         let sat_l = saturation_at(fluid, &self.id, z.p_liquid)?;
         let t_s = sat_u.t;
         let q_vapor = (z.t_ullage - t_s) * (self.h_vapor * area);
         let q_liquid = (z.t_liquid - t_s) * (self.h_liquid * area);
         let evaporation = (q_vapor + q_liquid) / (sat_u.hg - sat_u.hf);
+        // The condensate rained out of the ullage, and the ullage's extended
+        // quality: at the ullage pressure for one fluid, of the vapor at the
+        // ullage temperature with a gas.
+        let (rain_h, x_ullage) = match gas {
+            None => (
+                sat_u.hf,
+                Some((z.h_ullage - sat_u.hf) / (sat_u.hg - sat_u.hf)),
+            ),
+            Some((_, gz)) => match saturation_at_t(fluid, &self.id, z.t_ullage)? {
+                Some(sat) => {
+                    let (vf, vg) = (sat.rhof.recip(), sat.rhog.recip());
+                    let v = (gz.y_vapor * gz.rho_ullage).recip();
+                    (sat.hf, Some((v - vf) / (vg - vf)))
+                }
+                None => (sat_u.hf, None),
+            },
+        };
         let mass = evaporation + z.separation - z.rain_out - z.ingestion;
         let energy = evaporation * sat_u.hg - q_vapor + z.separation * sat_l.hg
-            - z.rain_out * sat_u.hf
+            - z.rain_out * rain_h
             - z.ingestion * z.h_ullage;
         let mut film_heat = S::constant(0.0);
         let mut film_sensible = S::constant(0.0);
@@ -711,6 +925,10 @@ impl SolverTank {
             film_sensible += (z.t_ullage - t_s) * film.g_vapor;
         }
         let film_mass = (film_heat - film_sensible) / (sat_u.hg - sat_u.hf);
+        let diffusion = match gas {
+            Some((g, gz)) => Some(self.diffusion_row(g, gz, z, &sat_u)?),
+            None => None,
+        };
         Ok(TankExchange {
             film_mass,
             film_energy_ullage: film_sensible + film_mass * sat_u.hg,
@@ -720,10 +938,46 @@ impl SolverTank {
             q_liquid,
             q_vapor,
             evaporation,
+            vapor_mass: evaporation + z.separation - z.rain_out - film_mass,
             mass,
             energy,
             x_liquid: (z.h_liquid - sat_l.hf) / (sat_l.hg - sat_l.hf),
-            x_ullage: (z.h_ullage - sat_u.hf) / (sat_u.hg - sat_u.hf),
+            x_ullage,
+            diffusion,
+            p_surface,
+        })
+    }
+
+    /// The diffusion row R_s \[kg/(m²·s)\] of the surface of a tank with
+    /// gas `g` (module docs), with `sat` the saturation at P_s.
+    fn diffusion_row<S: Scalar>(
+        &self,
+        g: &TankGas,
+        gz: &GasZone<S>,
+        z: &ZoneStates<S>,
+        sat: &Saturation<S>,
+    ) -> SolverResult<S> {
+        let t_s = sat.t;
+        let p_gas = gz.p_gas;
+        let rho_gas = if p_gas.value() > 0.0 {
+            let mut unit = vec![0.0; 2];
+            unit[g.gas] = 1.0;
+            let st = g.model.state_pt(p_gas.value(), t_s.value(), &unit, false)?;
+            // (∂ρ/∂p)_T = 1/(∂p/∂ρ)_T and (∂ρ/∂T)_p = −(∂p/∂T)_ρ/(∂p/∂ρ)_T.
+            S::constant(st.rho) + (p_gas - p_gas.value()) * (1.0 / st.dp_drho)
+                - (t_s - t_s.value()) * (st.dp_dt / st.dp_drho)
+        } else {
+            p_gas / (t_s * g.gas_constant)
+        };
+        let gas_surface = rho_gas / (sat.rhog + rho_gas);
+        let gas_bulk = gz.y_gas;
+        let conductance = gz.rho_ullage * (g.diffusion_coefficient / g.film_thickness);
+        let flux = ((z.t_ullage - t_s) * self.h_vapor + (z.t_liquid - t_s) * self.h_liquid)
+            / (sat.hg - sat.hf);
+        Ok(if gas_bulk.value() > 0.0 {
+            conductance * (gas_surface / gas_bulk - (-(flux / conductance)).exp())
+        } else {
+            conductance * gas_surface
         })
     }
 }
@@ -756,6 +1010,100 @@ pub(crate) fn box_ncp_row<S: Scalar>(flow: S, upper: S, gap: S, scale: f64) -> S
     }
 }
 
+/// The zone states of tank `k` at `state`, in the evaluation scalar, with
+/// the gas's partial pressure at the surface `p_gas` for a tank with a gas.
+fn state_zones<S: Scalar>(
+    ctx: &super::types::SolverContext,
+    state: &StepState,
+    k: usize,
+    p_gas: S,
+) -> SolverResult<ZoneStates<S>> {
+    let tank = &ctx.tanks[k];
+    let (l, u) = (tank.liquid, tank.ullage);
+    let [separation, rain_out, ingestion] = state.tank_flows[k].map(S::constant);
+    let gas = match &tank.gas {
+        Some(g) => Some({
+            let y = ctx
+                .mixture_y(state, u)
+                .ok_or(SolverError::Invariant("tank ullage without a composition"))?;
+            GasZone {
+                p_gas,
+                y_vapor: S::constant(y[g.vapor]),
+                y_gas: S::constant(y[g.gas]),
+                rho_ullage: S::constant(state.node_rho[u]),
+            }
+        }),
+        None => None,
+    };
+    Ok(ZoneStates {
+        p_liquid: S::constant(state.node_p[l]),
+        h_liquid: S::constant(state.h_or_nan(l)),
+        t_liquid: S::constant(state.node_t[l]),
+        p_ullage: S::constant(state.node_p[u]),
+        h_ullage: S::constant(state.h_or_nan(u)),
+        t_ullage: S::constant(state.node_t[u]),
+        separation,
+        rain_out,
+        ingestion,
+        gas,
+    })
+}
+
+/// The gas's partial pressure at the surface \[Pa\] of tank `k` (with a
+/// gas) at which the diffusion row of the zones of `state` vanishes: the
+/// surface of the initial state, and the first Newton iterate of the first
+/// step.  Newton's method in P_g,s from `seed`, safeguarded by bisection
+/// inside (0, P_U): the row rises with P_g,s and is −g·exp(−ṁ″/g) < 0 at
+/// P_g,s = 0.  An iterate whose surface has no saturation state (P_s
+/// below the triple point) bounds the bracket from above.  The seed itself
+/// when the bracket holds no evaluable iterate.
+pub(crate) fn solve_surface_gas_pressure(
+    ctx: &super::types::SolverContext,
+    state: &StepState,
+    k: usize,
+    seed: f64,
+) -> f64 {
+    use crate::dual::Dual;
+    let tank = &ctx.tanks[k];
+    let fluid = &*ctx.node_fluid[tank.liquid];
+    let area = tank.interface_area(tank.fill(state));
+    let p_u = state.node_p[tank.ullage];
+    let row = |p: f64| -> Option<Dual> {
+        let z = state_zones(ctx, state, k, Dual::new(p, 1.0)).ok()?;
+        tank.exchange(fluid, area, &[], &z).ok()?.diffusion
+    };
+    let (mut lo, mut hi) = (0.0, p_u);
+    let mut p = seed;
+    let mut evaluated = false;
+    for _ in 0..200 {
+        let next = match row(p) {
+            Some(r) if r.v.is_finite() && r.d.is_finite() => {
+                evaluated = true;
+                if r.v < 0.0 {
+                    lo = p;
+                } else {
+                    hi = p;
+                }
+                p - r.v / r.d
+            }
+            _ => {
+                hi = p;
+                f64::NAN
+            }
+        };
+        let next = if next > lo && next < hi {
+            next
+        } else {
+            0.5 * (lo + hi)
+        };
+        if (next - p).abs() <= 4.0 * f64::EPSILON * p_u {
+            return next;
+        }
+        p = next;
+    }
+    if evaluated { p } else { seed }
+}
+
 /// The reported state of every tank at `state`.
 pub fn tank_reports(
     ctx: &super::types::SolverContext,
@@ -766,19 +1114,8 @@ pub fn tank_reports(
         .iter()
         .enumerate()
         .map(|(k, tank)| {
-            let (l, u) = (tank.liquid, tank.ullage);
-            let [separation, rain_out, ingestion] = state.tank_flows[k];
-            let zones = ZoneStates {
-                p_liquid: state.node_p[l],
-                h_liquid: state.h_or_nan(l),
-                t_liquid: state.node_t[l],
-                p_ullage: state.node_p[u],
-                h_ullage: state.h_or_nan(u),
-                t_ullage: state.node_t[u],
-                separation,
-                rain_out,
-                ingestion,
-            };
+            let l = tank.liquid;
+            let zones = state_zones(ctx, state, k, state.tank_surface_gas_p[k])?;
             let area = tank.interface_area(tank.fill(state));
             let films = tank.films(ctx, state);
             let exchange = tank.exchange(&*ctx.node_fluid[l], area, &films, &zones)?;
@@ -820,6 +1157,7 @@ fn tank_report(
         liquid_head: tank.head(state.node_rho[tank.liquid], v_l, acceleration),
         wall_condensation_rate: exchange.film_mass,
         wall_film_heat: exchange.film_heat,
+        surface_vapor_pressure: exchange.p_surface,
         liquid_depleted: contact == StopContact::Min,
         liquid_full: contact == StopContact::Max,
     }
