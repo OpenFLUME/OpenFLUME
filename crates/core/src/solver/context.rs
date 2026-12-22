@@ -1282,7 +1282,7 @@ pub fn create_initial_state(
         solid_t,
         iface_x: ctx.interfaces.iter().map(|k| k.x0).collect(),
         iface_v: ctx.interfaces.iter().map(|k| k.v0).collect(),
-        tank_flows: vec![[0.0; 2]; ctx.tanks.len()],
+        tank_flows: vec![[0.0; super::dof_map::TANK_FLOWS]; ctx.tanks.len()],
     })
 }
 

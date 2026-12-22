@@ -7,9 +7,9 @@
 //!   of the liquid volume, V_L = V_L,0 + x and V_U = V_U,0 − x.  It is an
 //!   ordinary [`SolverInterface`] (a diaphragm with no pressure difference):
 //!   its row holds P_L = P_U, the volume laws trade volume one for one, both
-//!   energy rows carry the boundary work −P·dV/dt, and the fill limits are
-//!   its hard stops.  This is the FLAT interface of SINDA/FLUINT twinned
-//!   tanks;
+//!   energy rows carry the boundary work −P·dV/dt, and the upper fill limit
+//!   and the empty tank are its hard stops.  This is the FLAT interface of
+//!   SINDA/FLUINT twinned tanks;
 //! * an exchange block that moves mass and energy across the liquid surface.
 //!
 //! # The exchange
@@ -32,6 +32,26 @@
 //! * rain-out ṁ_r ≥ 0 carries condensate formed in the ullage to the liquid
 //!   at h_f(P_U), with x_U ≥ 1 and ṁ_r·(x_U − 1) = 0.
 //!
+//! A third keeps the liquid volume at or above the lower fill limit:
+//!
+//! * gas ingestion 0 ≤ ṁ_g ≤ ṁ_out carries ullage gas into the liquid
+//!   zone's outlets, ṁ_out being the zone's total outflow: ṁ_g = 0 while
+//!   V_L > V_min, V_L = V_min while 0 < ṁ_g < ṁ_out, and V_L ≤ V_min only
+//!   once the outlets take nothing but gas.  It is the box-constrained
+//!   form of the same complementarity, min(ṁ_g, max(ṁ_g − ṁ_out, gap)) = 0
+//!   (Facchinei & Pang 2003, §1.4.2, the mixed complementarity problem).
+//!
+//! While the surface rests on the limit the outlets of the liquid zone
+//! draw the ullage through it.  Each outlet carries the fraction
+//! φ = ṁ_g/ṁ_out of its flow as the ullage state (h, ρ, T, μ of the
+//! ullage) and the rest as the liquid zone's own outflow: the volume the
+//! outlets take beyond what the liquid can give is gas.  This is the rule
+//! of a phase-selective draw whose node has run out of the requested
+//! phase, which feeds its own state (`solver::draw`).  The ullage loses ṁ_g
+//! at h_U and the liquid zone gains it, so the gas passes through the
+//! liquid zone to its outlets and the pair conserves mass and energy.  The
+//! interface row keeps P_L = P_U on the limit.
+//!
 //! x = (h − h_f(P))/(h_g(P) − h_f(P)) is the *extended* quality, negative for
 //! subcooled liquid and above 1 for superheated vapor, so both conditions are
 //! continuous through the saturation lines.  Each is a row in the min form
@@ -42,10 +62,10 @@
 //! zone's vapor in one step.  The scale conditions the row and does not
 //! move its root.
 //!
-//! The ullage gains the mass ṁ_i + ṁ_b − ṁ_r and the energy
+//! The ullage gains the mass ṁ_i + ṁ_b − ṁ_r − ṁ_g and the energy
 //!
 //! ```text
-//!   E = ṁ_i·h_g,s − q_v + ṁ_b·h_g(P_L) − ṁ_r·h_f(P_U)
+//!   E = ṁ_i·h_g,s − q_v + ṁ_b·h_g(P_L) − ṁ_r·h_f(P_U) − ṁ_g·h_U
 //! ```
 //!
 //! and the liquid loses both.  With the surface balance E equals the
@@ -121,6 +141,8 @@ pub struct SolverTank {
     pub volume: f64,
     /// Liquid volume at t = 0 \[m³\].
     pub liquid_volume0: f64,
+    /// Interface displacement at the lower fill limit \[m³\].
+    pub x_lower: f64,
     pub shape: TankShapeData,
     /// Liquid-side and vapor-side surface coefficients \[W/(m²·K)\].
     pub h_liquid: f64,
@@ -233,7 +255,10 @@ pub fn build_tanks(
         let v_u = nodes[ullage].volume;
         let volume = v_l + v_u;
         let [lo, hi] = tank.fill_limits;
-        let x_min = lo * volume - v_l;
+        // The interface stops at the empty tank; gas ingestion holds the
+        // liquid volume at the lower fill limit above it.
+        let x_lower = lo * volume - v_l;
+        let x_min = -v_l;
         let x_max = hi * volume - v_l;
         let p_ref = CONTACT_PRESSURE_FLOOR.max(nodes[ullage].pressure.unwrap_or(0.0));
         let stiffness = zone_stiffness(&*node_fluid[liquid], &nodes[liquid])
@@ -268,6 +293,7 @@ pub fn build_tanks(
             iface: first_iface + k,
             volume,
             liquid_volume0: v_l,
+            x_lower,
             shape: TankShapeData::new(&tank.geometry, volume),
             h_liquid: coefficient(&tank.interface.liquid_side),
             h_vapor: coefficient(&tank.interface.vapor_side),
@@ -347,9 +373,10 @@ pub(crate) struct ZoneStates<S> {
     pub p_ullage: S,
     pub h_ullage: S,
     pub t_ullage: S,
-    /// Separation and rain-out flows \[kg/s\].
+    /// Separation, rain-out and gas-ingestion flows \[kg/s\].
     pub separation: S,
     pub rain_out: S,
+    pub ingestion: S,
 }
 
 /// The exchange of one tank at an iterate.
@@ -385,9 +412,10 @@ impl SolverTank {
         let q_vapor = (z.t_ullage - t_s) * (self.h_vapor * area);
         let q_liquid = (z.t_liquid - t_s) * (self.h_liquid * area);
         let evaporation = (q_vapor + q_liquid) / (sat_u.hg - sat_u.hf);
-        let mass = evaporation + z.separation - z.rain_out;
-        let energy =
-            evaporation * sat_u.hg - q_vapor + z.separation * sat_l.hg - z.rain_out * sat_u.hf;
+        let mass = evaporation + z.separation - z.rain_out - z.ingestion;
+        let energy = evaporation * sat_u.hg - q_vapor + z.separation * sat_l.hg
+            - z.rain_out * sat_u.hf
+            - z.ingestion * z.h_ullage;
         Ok(TankExchange {
             t_surface: t_s,
             q_liquid,
@@ -412,6 +440,23 @@ pub(crate) fn ncp_row<S: Scalar>(flow: S, gap: S, scale: f64) -> S {
     }
 }
 
+/// The box-constrained complementarity row min(flow, max(flow − upper,
+/// gap·scale)) \[kg/s\] for 0 ≤ flow ≤ upper, branches chosen by value.
+pub(crate) fn box_ncp_row<S: Scalar>(flow: S, upper: S, gap: S, scale: f64) -> S {
+    let other = gap * scale;
+    let above = flow - upper;
+    let inner = if above.value() >= other.value() {
+        above
+    } else {
+        other
+    };
+    if flow.value() <= inner.value() {
+        flow
+    } else {
+        inner
+    }
+}
+
 /// The reported state of every tank at `state`.
 pub fn tank_reports(
     ctx: &super::types::SolverContext,
@@ -422,7 +467,7 @@ pub fn tank_reports(
         .enumerate()
         .map(|(k, tank)| {
             let (l, u) = (tank.liquid, tank.ullage);
-            let [separation, rain_out] = state.tank_flows[k];
+            let [separation, rain_out, ingestion] = state.tank_flows[k];
             let zones = ZoneStates {
                 p_liquid: state.node_p[l],
                 h_liquid: state.h_or_nan(l),
@@ -432,14 +477,15 @@ pub fn tank_reports(
                 t_ullage: state.node_t[u],
                 separation,
                 rain_out,
+                ingestion,
             };
             let area = tank.interface_area(tank.fill(state));
             let exchange = tank.exchange(&*ctx.node_fluid[l], area, &zones)?;
             let itf = &ctx.interfaces[tank.iface];
-            let contact = stop_contact(itf, state.iface_x[tank.iface]);
+            let contact = tank.contact(itf, state.iface_x[tank.iface]);
             Ok((
                 tank.id.clone(),
-                tank_report(tank, state, &exchange, separation, rain_out, contact),
+                tank_report(tank, state, &exchange, state.tank_flows[k], contact),
             ))
         })
         .collect()
@@ -451,8 +497,7 @@ fn tank_report(
     tank: &SolverTank,
     state: &StepState,
     exchange: &TankExchange<f64>,
-    separation: f64,
-    rain_out: f64,
+    [separation, rain_out, ingestion]: [f64; super::dof_map::TANK_FLOWS],
     contact: StopContact,
 ) -> TankSteadyResult {
     let fill = tank.fill(state);
@@ -464,6 +509,7 @@ fn tank_report(
         evaporation_rate: exchange.evaporation,
         separation_rate: separation,
         rain_out_rate: rain_out,
+        gas_ingestion_rate: ingestion,
         q_liquid_side: exchange.q_liquid,
         q_vapor_side: exchange.q_vapor,
         liquid_depleted: contact == StopContact::Min,
@@ -471,14 +517,17 @@ fn tank_report(
     }
 }
 
-/// Whether the liquid surface of `tank` rests on a fill limit in `state`.
-pub(crate) fn stop_contact(itf: &SolverInterface, x: f64) -> StopContact {
-    let tol = STOP_TOLERANCE * itf.stroke();
-    if (x - itf.x_min).abs() <= tol {
-        StopContact::Min
-    } else if (x - itf.x_max).abs() <= tol {
-        StopContact::Max
-    } else {
-        StopContact::Free
+impl SolverTank {
+    /// Whether the liquid surface rests on a fill limit at interface
+    /// displacement `x`; `itf` is the tank's interface.
+    pub(crate) fn contact(&self, itf: &SolverInterface, x: f64) -> StopContact {
+        let tol = STOP_TOLERANCE * (itf.x_max - self.x_lower);
+        if x - self.x_lower <= tol {
+            StopContact::Min
+        } else if (x - itf.x_max).abs() <= tol {
+            StopContact::Max
+        } else {
+            StopContact::Free
+        }
     }
 }

@@ -405,9 +405,10 @@ fn surface_condensation_conserves_mass_and_energy() {
 
 /// Analytic (dual) Jacobian of the tank columns and the exchange terms in
 /// the zone rows against central/forward finite differences, at an
-/// iterate with both complementarity rows on their quality branch (liquid
-/// at x = 0.01, ullage at x = 0.99) and P_L ≠ P_U, so the surface heat
-/// fluxes are nonzero.  Tolerance as `interfaces.rs`: 1e-5 relative with
+/// iterate with the separation and rain-out rows on their quality branch
+/// (liquid at x = 0.01, ullage at x = 0.99), P_L ≠ P_U, so the surface heat
+/// fluxes are nonzero, and a gas-ingestion flow of a third of the outflow,
+/// so the outlet carries a blend of the two zones.  Tolerance as `interfaces.rs`: 1e-5 relative with
 /// a floor of 1e-8 of the row's largest entry.
 #[test]
 fn tank_jacobian_matches_finite_differences() {
@@ -421,7 +422,7 @@ fn tank_jacobian_matches_finite_differences() {
     state.node_p[0] = 4.79e6;
     state.node_p[1] = 4.795e6;
     state.iface_x[0] = -1e-5;
-    state.tank_flows[0] = [0.01, 0.002];
+    state.tank_flows[0] = [0.01, 0.002, 0.1];
     let probe = probe_jacobians(
         &ctx,
         &state,
@@ -434,8 +435,8 @@ fn tank_jacobian_matches_finite_differences() {
     )
     .unwrap();
     let n = probe.x.len();
-    // [P_L, P_U, ṁ, h_L, h_U, ṁ_b, ṁ_r, x]
-    assert_eq!(n, 8);
+    // [P_L, P_U, ṁ, h_L, h_U, ṁ_b, ṁ_r, ṁ_g, x]
+    assert_eq!(n, 9);
     let mut tank_entries = 0;
     for i in 0..n {
         let row_max = (0..n).map(|k| probe.fd[i][k].abs()).fold(0.0, f64::max);
@@ -446,13 +447,78 @@ fn tank_jacobian_matches_finite_differences() {
                 (a - f).abs() <= tol,
                 "J[{i}][{k}] analytic {a:e} vs FD {f:e}"
             );
-            if (i == 5 || i == 6 || k == 5 || k == 6) && a != 0.0 {
+            if ((5..8).contains(&i) || (5..8).contains(&k)) && a != 0.0 {
                 tank_entries += 1;
             }
         }
     }
     assert!((0..n).any(|i| (0..n).any(|k| probe.hybrid[i][k] != probe.fd[i][k])));
-    assert!(tank_entries >= 6, "{tank_entries}");
+    assert!(tank_entries >= 9, "{tank_entries}");
+}
+
+/// The liquid surface reaches the lower fill limit and the outlet ingests
+/// ullage gas: a tank at 10 % fill drained at 0.3 kg/s reaches 5 % at
+/// sample 14 (0.7 s).  From then on the tank reports `liquidDepleted` and a
+/// gas-ingestion rate between 0 and the outflow, the liquid volume stays at
+/// the limit (1e-9 of the fill range) while the outlet still takes liquid,
+/// and falls below it only once the outlet takes gas alone (ṁ_g = ṁ_out)
+/// and flashing shrinks the liquid.  The two zones share one pressure.
+/// Every step converges, and the tank's mass and energy close per step to
+/// 1e-9 of ṁ and of ṁ·h_fg with the outflow at the outlet's reported
+/// stream enthalpy.
+#[test]
+fn the_outlet_ingests_ullage_gas_at_the_lower_fill_limit() {
+    let (dt, mdot) = (0.05, 0.3);
+    let mut doc = tank(dt, 1.5, 0.1, mdot, 0.0, 100.0);
+    doc["tanks"][0]["fillLimits"] = json!([0.05, 0.98]);
+    let r = transient_json(doc);
+    assert!(r.converged);
+    assert!(r.step_converged.as_ref().unwrap().iter().all(|c| *c));
+    let t = tank_of(&r, "run");
+    let first = t
+        .liquid_depleted
+        .iter()
+        .position(|d| *d)
+        .expect("reaches the limit");
+    assert_eq!(first, 14, "{:?}", t.fill_fraction);
+    assert!(t.fill_fraction[..first].iter().all(|f| *f > 0.05));
+    assert!(t.gas_ingestion_rate[..first].iter().all(|g| *g == 0.0));
+    let range = 0.98 - 0.05;
+    let mut gas_only = 0;
+    for k in first..r.times.len() {
+        let g = t.gas_ingestion_rate[k];
+        assert!(t.liquid_depleted[k] && !t.liquid_full[k], "sample {k}");
+        assert!(g > 0.0 && g <= mdot * (1.0 + 1e-12), "sample {k}: {g}");
+        if g < mdot * (1.0 - 1e-9) {
+            assert!(
+                (t.fill_fraction[k] - 0.05).abs() < 1e-9 * range,
+                "sample {k}"
+            );
+        } else {
+            gas_only += 1;
+            assert!(t.fill_fraction[k] <= 0.05 + 1e-9 * range, "sample {k}");
+        }
+        let (pl, pu) = (r.nodes["liq"].pressure[k], r.nodes["ull"].pressure[k]);
+        assert!((pl / pu - 1.0).abs() < 1e-9, "sample {k}");
+    }
+    assert!(gas_only > 0, "{:?}", t.gas_ingestion_rate);
+    let f = n2o();
+    let h_out = r.branches["out"]
+        .flow
+        .drawn_enthalpy
+        .as_ref()
+        .expect("outlet stream");
+    for k in 1..r.times.len() {
+        let (m1, u1) = inventory(&r, k);
+        let (m0, u0) = inventory(&r, k - 1);
+        assert!(
+            ((m1 - m0) / dt / -mdot - 1.0).abs() < 1e-9,
+            "mass, sample {k}"
+        );
+        let s = f.saturation(r.nodes["ull"].pressure[k]).unwrap();
+        let e = ((u1 - u0) / dt + mdot * h_out[k]) / (mdot * (s.hg - s.hf));
+        assert!(e.abs() < 1e-9, "energy, sample {k}: {e:e}");
+    }
 }
 
 /// The liquid surface stops at the upper fill limit: subcooled liquid from

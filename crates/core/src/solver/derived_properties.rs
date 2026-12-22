@@ -235,6 +235,42 @@ pub fn branch_derived_properties(
         }
         drawn = Some(stream);
     }
+    // A tank's liquid zone resting on its lower fill limit feeds its outlets
+    // the share φ = ṁ_g/ṁ_out of ullage gas (`solver::tanks`).
+    if draw_basis.is_some()
+        && let Some(k) = ctx.tanks.iter().position(|tank| tank.liquid == up)
+    {
+        let mut stream = drawn.unwrap_or(DrawnStream {
+            enthalpy: state.h_or_nan(up),
+            quality: state.quality(up).unwrap_or(f64::NAN),
+        });
+        let gas = state.tank_flows[k][2];
+        let outflow: f64 = ctx.incident_branches[up]
+            .iter()
+            .map(|&i| {
+                let (bi, m) = (&ctx.branches[i], state.mdots[i]);
+                if (bi.from_idx == up && m > 0.0) || (bi.to_idx == up && m < 0.0) {
+                    m.abs()
+                } else {
+                    0.0
+                }
+            })
+            .sum();
+        if gas > 0.0 && outflow > 0.0 {
+            let phi = (gas / outflow).min(1.0);
+            let u = ctx.tanks[k].ullage;
+            stream.enthalpy += (state.h_or_nan(u) - stream.enthalpy) * phi;
+            rho = 1.0 / (phi / state.node_rho[u] + (1.0 - phi) / rho);
+            mu += (state.node_mu[u] - mu) * phi;
+            up_t += (state.node_t[u] - up_t) * phi;
+            stream.quality = ctx.node_fluid[up]
+                .state_ph(state.node_p[up], stream.enthalpy)
+                .ok()
+                .and_then(|s| s.quality)
+                .unwrap_or(f64::NAN);
+        }
+        drawn = Some(stream);
+    }
     if comp.elevation_change() != 0.0 {
         rho = 0.5 * (rho + state.node_rho[down]);
     }

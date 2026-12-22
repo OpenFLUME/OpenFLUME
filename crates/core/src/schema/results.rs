@@ -1021,6 +1021,9 @@ pub struct TankSteadyResult {
     pub separation_rate: f64,
     /// Condensate formed in the ullage that moves to the liquid \[kg/s\].
     pub rain_out_rate: f64,
+    /// Ullage gas drawn into the liquid outlets while the liquid rests on
+    /// the lower fill limit \[kg/s\].
+    pub gas_ingestion_rate: f64,
     /// Heat from the liquid to the surface \[W\].
     pub q_liquid_side: f64,
     /// Heat from the ullage to the surface \[W\].
@@ -1051,6 +1054,8 @@ pub struct TankTransientResult {
     #[serde(deserialize_with = "nan::vec")]
     pub rain_out_rate: Vec<f64>,
     #[serde(deserialize_with = "nan::vec")]
+    pub gas_ingestion_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
     pub q_liquid_side: Vec<f64>,
     #[serde(deserialize_with = "nan::vec")]
     pub q_vapor_side: Vec<f64>,
@@ -1068,6 +1073,7 @@ impl TankTransientResult {
         self.evaporation_rate.push(r.evaporation_rate);
         self.separation_rate.push(r.separation_rate);
         self.rain_out_rate.push(r.rain_out_rate);
+        self.gas_ingestion_rate.push(r.gas_ingestion_rate);
         self.q_liquid_side.push(r.q_liquid_side);
         self.q_vapor_side.push(r.q_vapor_side);
         self.liquid_depleted.push(r.liquid_depleted);
@@ -1086,6 +1092,7 @@ impl TankTransientResult {
             evaporation_rate: cut(&self.evaporation_rate),
             separation_rate: cut(&self.separation_rate),
             rain_out_rate: cut(&self.rain_out_rate),
+            gas_ingestion_rate: cut(&self.gas_ingestion_rate),
             q_liquid_side: cut(&self.q_liquid_side),
             q_vapor_side: cut(&self.q_vapor_side),
             liquid_depleted: cut_b(&self.liquid_depleted),
@@ -1273,7 +1280,9 @@ pub struct BranchFlowHistories {
     /// Specific enthalpy of the stream that leaves its node through a
     /// drawing end \[J/kg\]: h_f or h_g at the node pressure, or the node's h
     /// when the requested phase is absent; NaN when the flow leaves through
-    /// an end without a draw.  Branches with a `draw` only.
+    /// an end without a draw.  Out of a tank's liquid zone, the stream with
+    /// the ullage gas its outlet ingests.  Branches with a `draw` and
+    /// branches at a tank's liquid zone only.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

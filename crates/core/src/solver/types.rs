@@ -981,9 +981,9 @@ pub struct StepState {
     pub iface_x: Vec<f64>,
     /// Interface velocities at the end of the step \[m/s\] (0 on a stop).
     pub iface_v: Vec<f64>,
-    /// Separation and rain-out flow of every tank \[kg/s\], `tanks` order
-    /// (empty without tanks).
-    pub tank_flows: Vec<[f64; 2]>,
+    /// Separation, rain-out and gas-ingestion flow of every tank \[kg/s\],
+    /// `tanks` order (empty without tanks).
+    pub tank_flows: Vec<[f64; super::dof_map::TANK_FLOWS]>,
 }
 
 impl StepState {

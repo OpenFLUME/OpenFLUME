@@ -57,7 +57,7 @@ use super::matrix::Matrix;
 use super::mixture::MixturePh;
 use super::pressure_drop::{DropScalar, component_pressure_drop};
 use super::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
-use super::tanks::{TankExchange, ZoneStates, ncp_row};
+use super::tanks::{TankExchange, ZoneStates, box_ncp_row, ncp_row};
 use super::thermal::{ThermalOptions, WallResponse};
 use super::turbomachinery::{
     MachineIn, ideal_gas, pump_power_into_fluid, thermally_perfect, work_into_fluid,
@@ -830,8 +830,107 @@ impl NewtonKernel {
     /// The stream branch `j` draws from `node` when the flow leaves `node`
     /// through a drawing end, from → to (`forward`) or to → from: the
     /// saturated phase, or the share of it the node's step-start inventory
-    /// covers (`solver::draw`); `None` when the end carries the node state.
+    /// covers (`solver::draw`), and from a tank's liquid zone the share of
+    /// ullage gas it ingests (`solver::tanks`); `None` when the end carries
+    /// the node state.
     fn drawn_state<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        node: usize,
+        forward: bool,
+        x: &[S],
+    ) -> SolverResult<Option<DrawnState<S>>> {
+        let drawn = self.phase_drawn_state(io, mode, j, node, forward, x)?;
+        self.with_ingestion(io, mode, j, node, forward, x, drawn)
+    }
+
+    /// `drawn`, the stream branch `j` takes out of `node`, with the gas the
+    /// outlet ingests when `node` is the liquid zone of a tank whose
+    /// gas-ingestion flow is positive: the fraction φ = ṁ_g/ṁ_out (at most
+    /// 1) of the stream is the ullage state, the rest `drawn` (or the node
+    /// state), with ṁ_out the zone's total outflow.
+    #[allow(clippy::too_many_arguments)]
+    fn with_ingestion<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        j: usize,
+        node: usize,
+        forward: bool,
+        x: &[S],
+        drawn: Option<DrawnState<S>>,
+    ) -> SolverResult<Option<DrawnState<S>>> {
+        let ctx = io.ctx;
+        let Some((k, sign)) = self.tank_zone[node] else {
+            return Ok(drawn);
+        };
+        let b = &ctx.branches[j];
+        if sign > 0.0 || (if forward { b.from_idx } else { b.to_idx }) != node {
+            return Ok(drawn);
+        }
+        let gas = x[self.dof.tank_flow_cols(k)[2]];
+        if !(gas.value() > 0.0) {
+            return Ok(drawn);
+        }
+        let outflow = Self::outflow(io, node, x);
+        let phi = if outflow.value() > gas.value() {
+            gas / outflow
+        } else {
+            S::constant(1.0)
+        };
+        let own = match drawn {
+            Some(d) => d,
+            None => {
+                let p = self.pressure_at(io, node, x);
+                let h = self.node_h_from_x(io, node, x)?;
+                let st = mode.ph(io, node, p, h)?;
+                DrawnState {
+                    h,
+                    rho: st.rho,
+                    t: st.t,
+                    mu: st.mu,
+                    fraction: 0.0,
+                    phase_quality: 0.0,
+                }
+            }
+        };
+        let u = ctx.tanks[k].ullage;
+        let p_u = self.pressure_at(io, u, x);
+        let h_u = self.node_h_from_x(io, u, x)?;
+        let st = mode.ph(io, u, p_u, h_u)?;
+        let ullage = DrawnState {
+            h: h_u,
+            rho: st.rho,
+            t: st.t,
+            mu: st.mu,
+            fraction: 1.0,
+            phase_quality: 1.0,
+        };
+        let mut stream = ullage.limited(phi, own);
+        stream.fraction = 0.0;
+        Ok(Some(stream))
+    }
+
+    /// The total flow out of `node` through its branches at the iterate
+    /// \[kg/s\].
+    fn outflow<S: Scalar>(io: &KernelIo<'_>, node: usize, x: &[S]) -> S {
+        let ctx = io.ctx;
+        let mut out = S::constant(0.0);
+        for &i in &ctx.incident_branches[node] {
+            let (b, m) = (&ctx.branches[i], x[ctx.n_int + i]);
+            if b.from_idx == node && m.value() > 0.0 {
+                out += m;
+            } else if b.to_idx == node && m.value() < 0.0 {
+                out -= m;
+            }
+        }
+        out
+    }
+
+    /// The phase-selective part of [`drawn_state`](Self::drawn_state).
+    fn phase_drawn_state<S: DropScalar, M: Mode<S>>(
         &self,
         io: &KernelIo<'_>,
         mode: &mut M,
@@ -1358,8 +1457,8 @@ impl NewtonKernel {
                     ex.iter()
                         .enumerate()
                         .map(|(k, e)| {
-                            let [cb, cr] = self.dof.tank_flow_cols(k);
-                            e.evaporation.abs() + x[cb].abs() + x[cr].abs()
+                            let [cb, cr, cg] = self.dof.tank_flow_cols(k);
+                            e.evaporation.abs() + x[cb].abs() + x[cr].abs() + x[cg].abs()
                         })
                         .collect()
                 })
@@ -1513,7 +1612,7 @@ impl NewtonKernel {
             let h_ullage = self.node_h_from_x(io, u, x)?;
             let t_liquid = mode.ph(io, l, p_liquid, h_liquid)?.t;
             let t_ullage = mode.ph(io, u, p_ullage, h_ullage)?.t;
-            let [cb, cr] = self.dof.tank_flow_cols(k);
+            let [cb, cr, cg] = self.dof.tank_flow_cols(k);
             let zones = ZoneStates {
                 p_liquid,
                 h_liquid,
@@ -1523,6 +1622,7 @@ impl NewtonKernel {
                 t_ullage,
                 separation: x[cb],
                 rain_out: x[cr],
+                ingestion: x[cg],
             };
             let area = tank.interface_area(tank.fill(io.state));
             out.push(tank.exchange(&*ctx.node_fluid[l], area, &zones)?);
@@ -1530,10 +1630,12 @@ impl NewtonKernel {
         Ok(out)
     }
 
-    /// Tank rows (two per tank, opposite its separation and rain-out
-    /// columns): min(ṁ_b, −x_L·m_L/Δt) and min(ṁ_r, (x_U − 1)·m_U/Δt)
-    /// \[kg/s\], with m/Δt the zone's step-start mass over the step (over
-    /// [`SEALED_MASS_TIME`] without a step).
+    /// Tank rows (three per tank, opposite its separation, rain-out and
+    /// gas-ingestion columns): min(ṁ_b, −x_L·m_L/Δt),
+    /// min(ṁ_r, (x_U − 1)·m_U/Δt) and
+    /// min(ṁ_g, max(ṁ_g − ṁ_out, (V_L − V_min)·ρ_L/Δt)) \[kg/s\], with ṁ_out
+    /// the liquid zone's outflow and m/Δt the zone's step-start mass over the step (over
+    /// [`SEALED_MASS_TIME`] without a step) and ρ_L its step-start density.
     fn tank_rows<S: DropScalar>(
         &self,
         io: &KernelIo<'_>,
@@ -1552,13 +1654,17 @@ impl NewtonKernel {
                 .map_or(ctx.nodes[node].volume, |law| {
                     law.volume_of_state(state, node)
                 });
-            state.node_rho[node] * v / time
+            (state.node_rho[node] * v / time, state.node_rho[node] / time)
         };
         for (k, tank) in ctx.tanks.iter().enumerate() {
-            let [cb, cr] = self.dof.tank_flow_cols(k);
+            let [cb, cr, cg] = self.dof.tank_flow_cols(k);
             let ex = &tanks[k];
-            r[cb] = ncp_row(x[cb], -ex.x_liquid, rate(tank.liquid));
-            r[cr] = ncp_row(x[cr], ex.x_ullage - 1.0, rate(tank.ullage));
+            let (liquid, liquid_density) = rate(tank.liquid);
+            r[cb] = ncp_row(x[cb], -ex.x_liquid, liquid);
+            r[cr] = ncp_row(x[cr], ex.x_ullage - 1.0, rate(tank.ullage).0);
+            let gap = x[self.dof.position_col(tank.iface)] - tank.x_lower;
+            let outflow = Self::outflow(io, tank.liquid, x);
+            r[cg] = box_ncp_row(x[cg], outflow, gap, liquid_density);
         }
     }
 
