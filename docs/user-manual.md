@@ -414,12 +414,23 @@ Pumps are pump curves with a single efficiency: there is no cavitation,
 NPSH or efficiency map, and their shaft work enters the fluid as one
 lumped term (section 4.3.10).
 
-**No general junction mixing.** Unlike fluids cannot meet at a node. Couple them
-thermally through a solid wall or a `heatExchanger` (section 4.3.20). The one exception is a declared reacting
-junction: oxidizer and fuel inlet branches end at a chamber node, which produces
-one named ideal-gas stream under the CEA closure. Different EOS classes can
-share a network, for example an ideal-gas hot side and a real-fluid coolant,
-because the wall or the exchanger is their only coupling.
+**Unlike fluids mix only as a declared mixture.** Real fluids meet at a node
+whose fluid is a `realMixture` of them (section 3.9.3): helium entering a
+nitrous-oxide tank, or a purge into a nitrogen-filled line. The mixture is
+Dalton's law at partial density with no cross terms between components. At
+50–60 bar of helium over nitrous oxide the error of that rule cannot be
+bounded against a reference. A mixture of two analytic models, or of an
+analytic model and a real fluid, does not exist; couple those thermally through
+a solid wall or a `heatExchanger` (section 4.3.20). Helium solubility in the
+liquid is not modeled. Mixture nodes carry no kinetic energy or momentum flux,
+no phase draw, no convection correlation, and no pump, turbine, compressor,
+venturi, injector, nozzle, heated pipe, heat exchanger or capillary channel. A
+flow from a mixture into an internal node of one of its pure components stops
+the solve. The other exception is a declared reacting junction: oxidizer and
+fuel inlet branches end at a chamber node, which produces one named ideal-gas
+stream under the CEA closure. Different EOS classes can share a network, for
+example an ideal-gas hot side and a real-fluid coolant, because the wall or
+the exchanger is their only coupling.
 
 **Two-phase flow is homogeneous-equilibrium.** HEM suits dispersed, well-mixed
 or low-quality flow. At high void fraction it under-predicts pressure drop
@@ -762,12 +773,19 @@ the default applies. In a `.fn` file the key sits in the fluid line, for example
 | `temperatureSchedule` | `[[t,T],…]`             | s, K  | no                           | Boundary only                                          |
 | `gasCushion`          | object                  | m³, — | no                           | Trapped gas; transient liquid networks only            |
 | `compliance`          | number                  | m³/Pa | no                           | Internal only; wall compliance $dV/dP$ (section 4.5.3) |
-| `massFractions`       | map                     | —     | no                           | Species composition; omitted species are 0             |
+| `massFractions`       | map                     | —     | no                           | Species or mixture composition; omitted entries are 0  |
+| `partialPressures`    | map                     | Pa    | no                           | Internal `realMixture` node: initial composition       |
 | `fluidFrontInlet`     | number on [0,1]         | —     | no                           | Boundary only; cryogenic front inlet                   |
 | `initiallyWet`        | boolean                 | —     | no                           | Capillary networks: liquid present at $t=0$ (§4.3.19)  |
 
 A boundary node requires `pressure`, and either `temperature` or `quality` but
 not both. `quality` is accepted only when the node's fluid is `realFluid`.
+
+A node of a `realMixture` fluid gives its composition as `massFractions` keyed
+by component name, normalized to sum 1. An internal one may give
+`partialPressures` with `temperature` instead: its pressure is their sum, so
+`pressure` must be absent. A boundary of the mixture keeps its composition for
+the whole solve. Section 3.9.3 has the rules.
 
 An internal node in a transient requires a positive `volume`, plus `pressure`
 and either `temperature` or `quality` as its initial condition. In steady state
@@ -783,7 +801,9 @@ convection axial stations.
 
 Every branch carries `id`, an optional `label`, `from`, `to` and a `component`
 object whose `type` selects the momentum relation. Both ends must be fluid
-nodes of the same named fluid, and they must differ.
+nodes of the same named fluid, and they must differ. A branch may also join a
+`realMixture` node and a node of one of the mixture's components
+(section 3.9.3).
 
 The twenty-four component types are `pipe`, `orifice`, `cavitatingVenturi`,
 `resistance`, `valve`, `checkValve`, `dynamicCheckValve`, `reliefValve`,
@@ -979,8 +999,9 @@ settings directly. The full contract is in [`docs/usercode.md`](usercode.md).
 
 A network has one default `fluid` and may declare named extras in `fluids`. A
 node owns its fluid. A branch inherits it from its ends and is rejected unless
-both resolve to the same named fluid, so unlike fluids never mix at a junction.
-They couple only through heat across a solid wall, with convection conductors on
+both resolve to the same named fluid, or one end is a `realMixture` that lists
+the other end's fluid as a component (section 3.9.3). Other unlike fluids
+couple only through heat across a solid wall, with convection conductors on
 both faces. EOS classes may differ between continua, for example an `idealGas`
 hot side and a `realFluid` coolant in a regenerative cooling model.
 
@@ -1076,6 +1097,61 @@ than stoichiometric is held at stoichiometric and reported as `clampedOf`.
 A burner does not need `kineticEnergy`. The junction summary reports the
 air and fuel flows, the products' `fuelAirRatio` and their properties at the
 solved temperature.
+
+#### 3.9.3 Real-fluid mixtures
+
+A named fluid of model `realMixture` mixes named `realFluid` entries:
+
+```json
+"fluids": {
+  "he":      { "model": "realFluid", "params": { "fluidName": "Helium" } },
+  "n2o":     { "model": "realFluid", "params": { "fluidName": "NitrousOxide" } },
+  "tankMix": { "model": "realMixture", "params": { "components": ["he", "n2o"] } }
+}
+```
+
+| `params` field | Type       | Required | Meaning                                                     |
+| -------------- | ---------- | -------- | ----------------------------------------------------------- |
+| `components`   | `string[]` | yes      | Two or more named `realFluid` entries, each listed once      |
+| `mixingRule`   | string     | no       | `"dalton"`, the only rule and the default                   |
+
+A mixture is always a named fluid, never the default `fluid`. Its properties
+are Dalton's law at partial density on HEOS (section 4.2), whatever backend the
+component entries name. A pure node of a component keeps its own backend, so a
+tabular helium supply and the helium in a mixture differ by the tables' error,
+about 1e-7 relative in enthalpy.
+
+Every node of a mixture states its composition. `massFractions` is keyed by
+component name, and the fractions are normalized to sum 1. An internal node may
+give `partialPressures` and `temperature` instead, and no `pressure`: the
+pressure is their sum, and each mass fraction is the component's density at
+its partial pressure over the sum of those densities. A component inside its
+dome at the node's temperature is fog: its liquid share is reported, and it
+stays in the mixture's state.
+
+A branch may join two nodes of the same mixture, or a mixture node and a node
+of one of its components. Flow from a component into the mixture carries the
+pure component. A boundary of a component absorbs flow from the mixture. Flow
+from a mixture into an internal node of a pure component would lose the
+species the mixture carries, so the solve stops with an error naming the
+branch and the node. Give that node the mixture fluid instead.
+
+A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
+`dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
+`regulator`, `dpTable`, `customResistance`, `rectChannel` and `userComponent`
+branches. A user component sees the mixture at the upstream node's current
+composition. The other components, `kineticEnergy`, `momentumFlux`, phase
+draws, convection correlations, gas cushions, reacting junctions and `species`
+are refused at a mixture node with a validation message.
+
+A component with no viscosity model on HEOS, such as nitrous oxide, gives the
+mixture a viscosity of 0 while it is present at all. A pipe then takes its
+fully rough friction factor, and the mixture node reports no viscosity.
+
+Results of a mixture node add `massFractions`, `moleFractions`,
+`partialPressures` [Pa] and `condensateFractions` (the liquid share of each
+component's mass), keyed by component, in steady results and as transient
+series.
 
 ### 3.10 Formula-bound fields
 
@@ -1605,6 +1681,27 @@ first-order integrator handles small reaction sets but needs many small
 sub-steps at tight tolerances. Large detailed mechanisms call for a higher-order
 stiff method.
 
+A `realMixture` node of $N$ components (section 3.9.3) is solved differently.
+Its mass fractions $Y_1 \dots Y_{N-1}$ are Newton unknowns next to its
+pressure and enthalpy, and $Y_N = 1 - \sum_{k<N} Y_k$, so the fractions sum to
+1 by construction. Each free fraction has a species row, backward Euler in a
+transient:
+
+$$\sum_j q_j\,Y_{k,\text{up}(j)} - \frac{\rho V Y_k - \rho^n V^n Y_k^n}{\Delta t} = 0,$$
+
+with $q_j$ the signed inflow of branch $j$ and $Y_{k,\text{up}}$ the upwind
+composition: the node's own for an outflow, the upstream mixture node's, or 1
+for the component a pure upstream node holds and 0 for the others. The state
+$\rho(P, h, Y)$, $T(P, h, Y)$ comes from the mixture's $(P, h)$ flash at the
+iterate's composition, so the mass, energy and species rows are coupled and the
+Jacobian carries their exact derivatives with respect to $Y$. A Newton trial
+that leaves the simplex $Y_k \ge 0$, $\sum Y_k = 1$ is replaced by its
+Euclidean projection onto it (Held, Wolfe and Crowder 1974). A steady node
+with outflow balances the species fluxes; one without outflow keeps its given
+composition. A step converges only when every species of every mixture node
+balances to the tolerance of the node's mass row. The adaptive step's error
+estimate uses $P$ and $h$; the fractions enter it through them.
+
 #### 4.1.7 Phase-selective outflow (`draw`)
 
 A lumped two-phase node is a homogeneous mixture, and a branch leaving it
@@ -1668,6 +1765,7 @@ mass and energy closed at every step to 1e-11.
 | `realFluid`        | CoolProp $\rho(P,T)$                               | CoolProp $h(P,T)$, $u(P,T)$ | NIST-grade $\mu$, $c_p$, $c_v$; two-phase by HEM                                                                 |
 | `incompCoolant`    | CoolProp INCOMP fit $\rho(T, x)$                   | $h(T, P)$ of the fits       | Heat-transfer fluids and aqueous solutions (glycols, brines); $\mu$, $c_p$, $k$ fits in $T$; liquid only        |
 | `thermallyPerfectGas` | $\rho = P/(RT)$                                 | $h = \int_{298.15}^{T} c_p\,dT$ | $c_p(T)$ from the NASA polynomials; dry air or Jet-A lean products; Sutherland $\mu$, $k$                 |
+| `realMixture`      | $\rho = \sum_k \rho_k$, $P = \sum_k p_k(\rho_k, T)$ | $h = \sum_k Y_k h_k(\rho_k, T)$ | Dalton's law at partial density $\rho_k = Y_k\rho$ on HEOS; Wilke $\mu$; named fluids only (section 3.9.3) |
 
 A fluid spec is `{ model, preset?, params? }`. `preset` is a quick-select for
 the analytic models (`water`, `air` or `waterExpandable`) and is not used by
@@ -1685,10 +1783,25 @@ optional except the names and concentration of `realFluid` and
 | `realFluid`        | `fluidName`, `backend`           | Canonical CoolProp HEOS name or unambiguous alias; everything else comes from the equation of state. `backend`: `"tabular"` (default) or `"heos"`, see below |
 | `incompCoolant`    | `fluidName`, `concentration`     | CoolProp INCOMP library name (`MEG`, `MPG`, `T66`, …; `INCOMP::` prefix optional) and, for a solution, its fraction in the fluid's basis |
 | `thermallyPerfectGas` | `fuelAirRatio`, `fuel`        | Fuel–air mass ratio, 0 (dry air, default) to stoichiometric; `fuel`: `"jetA"` (default) |
+| `realMixture`      | `components`, `mixingRule`       | Named `realFluid` entries mixed; `"dalton"` (default, the only rule) |
 
 `fluidName` is the only way to select a real fluid; there is no `realFluid`
 preset. The name is resolved through the alias canonicalization of
 [`docs/fluid-catalogue.md`](fluid-catalogue.md).
+
+**Real-fluid mixtures (`realMixture`).** Each component $k$ occupies the
+whole volume at its partial density $\rho_k = Y_k\rho$ and the mixture
+temperature, and its HEOS Helmholtz energy gives its partial pressure $p_k$,
+enthalpy and entropy. Every property is the sum over components: no binary
+interaction terms, so the rule is exact in the ideal-gas limit and in the pure
+limit, and approximate where the components interact strongly, as dense
+helium over a liquid does. A component whose partial state lies inside its
+dome contributes its saturated mixture at that density (fog). The
+$(P, h)$ state comes from a Newton flash in $(\ln\rho, T)$, converged to
+1e-9 relative. Viscosity is Wilke's rule (Wilke, J. Chem. Phys. 18:517,
+1950), and 0 when a present component has no viscosity model. The sound
+speed is the frozen-composition value, which an `orifice` uses for its
+expansibility.
 
 **Incompressible coolants (`incompCoolant`).** The 120 non-example fluids
 of CoolProp's incompressible library (`openflume fluids list --incomp`):
@@ -5482,6 +5595,10 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
 | `compressor`        | Compressor          | `speed`, `map` (β lines: `speeds`, `betas`, `flow`, `pressureRatio`, `efficiency`, scalers)          | §4.3.24  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
 | `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas`, `thermallyPerfectGas` or `realFluid`; `areaRatio` ≥ 1; efficiencies on (0,1] |
+
+`cavitatingVenturi`, `pump`, `heatedPipe`, `capillaryChannel`, `injector`,
+`nozzle`, `heatExchanger`, `turbine` and `compressor` cannot touch a
+`realMixture` node (section 3.9.3).
 
 ## Appendix B. Conductor quick reference
 
