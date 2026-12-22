@@ -1463,6 +1463,29 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
                     ));
                 });
             });
+    } else if let Some(pick) = store.view.tank_pick.clone() {
+        let what = match pick.slot {
+            crate::state::tank_ui::BandSlot::Solid => "click the wall's solid node",
+            crate::state::tank_ui::BandSlot::LiquidConductor => {
+                "click the convection conductor to the liquid"
+            }
+            crate::state::tank_ui::BandSlot::UllageConductor => {
+                "click the convection conductor to the ullage"
+            }
+        };
+        Area::new(Id::unique("connect-hint"))
+            .order(Order::Foreground)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos)
+            .show(ui.ctx(), |ui| {
+                crate::ui::surface::floating(ui.style()).show(ui, |ui| {
+                    ui.label(format!(
+                        "Tank {}, wall band {}: {what} — Esc cancels",
+                        pick.tank,
+                        pick.band + 1
+                    ));
+                });
+            });
     } else if store.view.shaft_tool {
         let joining = match store.selection() {
             Selection::Shaft(id) => {

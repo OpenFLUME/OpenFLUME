@@ -474,3 +474,26 @@ fn a_repeated_unit_with_a_zone_leaves_the_tank_behind() {
     assert_eq!(tank.id, "tank");
     assert_eq!(tank.targets, ["tankLiq", "wall3", "wallVap3"]);
 }
+
+#[test]
+fn a_waiting_wall_band_pick_shows_its_hint_and_escape_cancels_it() {
+    let mut h = ready(example(LH2));
+    h.state_mut()
+        .store
+        .set_selection(Selection::Tank("tank".into()));
+    h.state_mut()
+        .store
+        .set_tank_pick(Some(openflume_app::state::tank_ui::BandPick {
+            tank: "tank".into(),
+            band: 0,
+            slot: BandSlot::Solid,
+        }));
+    h.run_steps(3);
+    assert!(
+        h.query_by_label_contains("Tank tank, wall band 1: click the wall's solid node")
+            .is_some()
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().store.view.tank_pick.is_none());
+}
