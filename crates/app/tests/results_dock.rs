@@ -480,4 +480,13 @@ fn more_colors_the_canvas_by_a_mixture_component() {
     let he = ColorQuantity::of_component(ChannelField::MassFraction, "he");
     assert_eq!(h.state().store.results().color_by, Some(he));
     assert!(!chip_on(&h, "Color by Pressure"));
+    // The More menu is named by its quantity, as a chip is, and selected.
+    assert!(h.query_by_label("More color quantities").is_none());
+    assert!(chip_on(&h, "Color by Mass fraction (he)"));
+    // Back on a chip it is the plain More menu again.
+    h.get_by_label("Color by Pressure").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Color by Mass fraction (he)").is_none());
+    let more = h.get_by_label("More color quantities");
+    assert_ne!(more.accesskit_node().is_selected(), Some(true));
 }
