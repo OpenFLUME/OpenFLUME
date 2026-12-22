@@ -74,6 +74,11 @@ fn heos_choked_flow() {
     cross_check_heos("choked-flow");
 }
 #[test]
+fn heos_mixture_tank() {
+    cross_check_heos("mixture-tank");
+}
+
+#[test]
 fn heos_tank_pressurization() {
     cross_check_heos("tank-pressurization");
 }
@@ -111,6 +116,7 @@ report_test!(engine_balance, "engine-balance");
 report_test!(fluid_transient, "fluid-transient");
 report_test!(hydraulics, "hydraulics");
 report_test!(microfluidics, "microfluidics");
+report_test!(mixture_tank, "mixture-tank");
 report_test!(tank_pressurization, "tank-pressurization");
 report_test!(tank_transient, "tank-transient");
 report_test!(thermal, "thermal");
@@ -131,6 +137,7 @@ fn every_registered_report_has_a_test_or_is_listed() {
                     | "fluid-transient"
                     | "hydraulics"
                     | "microfluidics"
+                    | "mixture-tank"
                     | "tank-pressurization"
                     | "tank-transient"
                     | "thermal"
