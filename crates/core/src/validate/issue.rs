@@ -228,6 +228,53 @@ pub enum ComponentProblem {
     TurbineVelocityRatio,
 }
 
+/// What is wrong with a `realMixture` spec: the text after its label.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MixtureSpecProblem {
+    #[error("params.{key} is not a realMixture parameter (expected components, mixingRule)")]
+    UnknownParam { key: String },
+    #[error("params.components must be a non-empty list of named realFluid fluids")]
+    Components,
+    #[error("component \"{component}\" is not a named realFluid fluid")]
+    UnknownComponent { component: String },
+    #[error("component \"{component}\" is listed twice")]
+    DuplicateComponent { component: String },
+    #[error("components \"{first}\" and \"{second}\" are the same substance ({substance})")]
+    SameSubstance {
+        first: String,
+        second: String,
+        substance: String,
+    },
+    #[error("params.mixingRule must be \"dalton\", got {got}")]
+    MixingRule { got: String },
+}
+
+/// What is wrong with the composition of a `realMixture` node: the text
+/// after the node.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MixtureCompositionProblem {
+    #[error("needs massFractions or partialPressures (keyed by component name)")]
+    Missing,
+    #[error("takes massFractions or partialPressures, not both")]
+    Both,
+    #[error("{field} key \"{key}\" is not a component of the mixture (components: {components})")]
+    UnknownKey {
+        field: &'static str,
+        key: String,
+        components: String,
+    },
+    #[error("{field}.{key} must be a finite non-negative number")]
+    Value { field: &'static str, key: String },
+    #[error("{field} needs a positive entry")]
+    AllZero { field: &'static str },
+    #[error("partialPressures needs a temperature")]
+    PartialPressuresNeedTemperature,
+    #[error("partialPressures sets the pressure (their sum); remove pressure")]
+    PartialPressuresWithPressure,
+    #[error("partialPressures applies to internal nodes; give a boundary its pressure and massFractions")]
+    PartialPressuresOnBoundary,
+}
+
 /// One semantic validation problem.  `Display` is the user-facing message.
 ///
 /// New variants may be added as more validators are typed.
@@ -465,6 +512,50 @@ pub enum ValidationIssue {
     )]
     VariableVolumeUnsupported,
 
+    // ---- real-fluid mixtures ----
+    #[error(
+        "The default fluid cannot be a realMixture; declare the mixture under fluids and assign it to nodes"
+    )]
+    MixtureAsDefaultFluid,
+    #[error("Named fluid \"{fluid}\": {problem}")]
+    MixtureSpec {
+        fluid: String,
+        problem: MixtureSpecProblem,
+    },
+    #[error("Node {node} (realMixture \"{fluid}\") {problem}")]
+    MixtureComposition {
+        node: NodeId,
+        fluid: String,
+        problem: MixtureCompositionProblem,
+    },
+    #[error("Node {node}: {field} does not apply to a realMixture node")]
+    MixtureNodeField { node: NodeId, field: &'static str },
+    #[error(
+        "Branch {id} connects \"{from}\" and \"{to}\"; a branch joins a realMixture node only to a node of the same mixture or of one of its components"
+    )]
+    MixtureBranchFluids {
+        id: BranchId,
+        from: String,
+        to: String,
+    },
+    #[error(
+        "{} {id} does not support a realMixture fluid: it needs single-substance saturation, liquid or isentrope physics",
+        .kind.issue_label()
+    )]
+    MixtureComponentUnsupported { id: BranchId, kind: ComponentKind },
+    #[error("Conductor {id}: {what} does not support a realMixture node ({node})")]
+    MixtureConductor {
+        id: ConductorId,
+        node: NodeId,
+        what: &'static str,
+    },
+    #[error("Junction {junction}: a reacting junction does not support a realMixture node ({node})")]
+    MixtureJunction { junction: String, node: NodeId },
+    #[error("settings.{setting} does not support realMixture fluids")]
+    MixtureSetting { setting: &'static str },
+    #[error("Species transport and realMixture fluids cannot be combined in one network")]
+    MixtureWithSpecies,
+
     // ---- controllers ----
     #[error(
         "Controllers require settings.mode \"transient\" (steady solves do not support controllers)"
@@ -620,8 +711,17 @@ impl ValidationIssue {
             }
             ValidationIssue::NodeComplianceValue { node }
             | ValidationIssue::NodeComplianceBoundary { node }
-            | ValidationIssue::NodeComplianceGasCushion { node } => {
+            | ValidationIssue::NodeComplianceGasCushion { node }
+            | ValidationIssue::MixtureComposition { node, .. }
+            | ValidationIssue::MixtureNodeField { node, .. } => {
                 Some((EntityKind::Node, node.as_str()))
+            }
+            ValidationIssue::MixtureBranchFluids { id, .. }
+            | ValidationIssue::MixtureComponentUnsupported { id, .. } => {
+                Some((EntityKind::Branch, id.as_str()))
+            }
+            ValidationIssue::MixtureConductor { id, .. } => {
+                Some((EntityKind::Conductor, id.as_str()))
             }
             _ => None,
         }
@@ -651,7 +751,12 @@ impl ValidationIssue {
             | ValidationIssue::ControllerPumpCanStopWithoutLockedRotor { .. } => {
                 Some(IssueField::Controllers)
             }
-            ValidationIssue::ToleranceBelowRealFluidRounding { .. } => Some(IssueField::Settings),
+            ValidationIssue::ToleranceBelowRealFluidRounding { .. }
+            | ValidationIssue::MixtureSetting { .. } => Some(IssueField::Settings),
+            ValidationIssue::MixtureAsDefaultFluid
+            | ValidationIssue::MixtureSpec { .. }
+            | ValidationIssue::MixtureWithSpecies => Some(IssueField::Fluids),
+            ValidationIssue::MixtureJunction { .. } => Some(IssueField::Junctions),
             ValidationIssue::Field { field, .. } => Some(*field),
             _ => None,
         }

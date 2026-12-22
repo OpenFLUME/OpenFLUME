@@ -169,6 +169,33 @@ pub fn resolve_named_fluid_spec<'a>(
         .unwrap_or(&config.fluid)
 }
 
+/// The component names of the named fluid `name` when it is a
+/// `realMixture` (as listed; validation checks them).
+pub fn mixture_components<'a>(config: &'a NetworkConfig, name: &str) -> Option<&'a [String]> {
+    let spec = config.fluids.as_ref()?.get(name)?;
+    if spec.model != FluidModelKind::RealMixture {
+        return None;
+    }
+    Some(
+        crate::fluids::RealMixtureParams::read(spec.params.as_ref())
+            .components()
+            .unwrap_or(&[]),
+    )
+}
+
+/// Whether a branch may join a node of fluid `a` to a node of fluid `b`
+/// (named keys, `""` for the default): the same fluid, or a `realMixture`
+/// and one of its components.
+pub fn fluids_may_join(config: &NetworkConfig, a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let lists = |mix: &str, pure: &str| {
+        !pure.is_empty() && mixture_components(config, mix).is_some_and(|c| c.iter().any(|n| n == pure))
+    };
+    lists(a, b) || lists(b, a)
+}
+
 /// Default plus every named extra, in map-iteration order.
 pub fn each_fluid_spec(config: &NetworkConfig) -> Vec<(Option<&str>, &FluidSpec)> {
     let mut out = vec![(None, &config.fluid)];

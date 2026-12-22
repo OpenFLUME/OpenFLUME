@@ -8,6 +8,7 @@
 //! | module                | concern                                                   |
 //! | --------------------- | --------------------------------------------------------- |
 //! | [`fluid_spec`]        | default + named fluid model / catalogue checks            |
+//! | [`mixtures`]          | `realMixture` specs, node compositions, unsupported uses  |
 //! | [`nodes`]             | fluid-node ids, groups, boundary completeness             |
 //! | [`incomp`]            | `incompCoolant` spec and node states inside the fits      |
 //! | [`solid_nodes`]       | solid/ambient node ids and transient requirements         |
@@ -61,6 +62,7 @@ pub mod interfaces;
 pub mod issue;
 pub mod junctions;
 pub mod logic;
+pub mod mixtures;
 pub mod nodes;
 pub mod references;
 pub mod shafts;
@@ -78,7 +80,9 @@ use crate::schema::{NetworkConfig, ResolvedNetworkConfig};
 use crate::topology::create_topology_model;
 
 use crate::schema::NodeId;
-pub use issue::{EntityKind, IssueField, ValidationIssue};
+pub use issue::{
+    EntityKind, IssueField, MixtureCompositionProblem, MixtureSpecProblem, ValidationIssue,
+};
 
 /// Semantically validate a decoded network configuration: "can the solver
 /// run this?".  Returns one message per problem; empty means runnable.
@@ -137,6 +141,7 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
     }
 
     errors.extend(fluid_spec::validate_fluids(config));
+    errors.extend(mixtures::validate_mixtures(config));
 
     let nodes::NodeValidation {
         errors: node_errors,

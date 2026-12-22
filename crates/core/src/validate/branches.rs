@@ -9,7 +9,9 @@ use super::issue::{ComponentProblem, EntityKind, ParamRule, ValidationIssue};
 use super::junctions::junction_inlet_branch_nodes;
 use super::times_non_decreasing;
 use crate::components::heat_exchanger::MAX_SEGMENTS;
-use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
+use crate::fluid_assignment::{
+    fluids_may_join, mixture_components, resolve_fluid_spec, resolved_fluid_name,
+};
 use crate::schema::BranchId;
 use crate::schema::{
     BranchComponent, ComponentKind, DrawEnd, FluidModelKind, FluidNode, NodeKind, Param,
@@ -231,12 +233,22 @@ pub fn validate_branches(
             let from_key = resolved_fluid_name(from_node).unwrap_or("");
             let to_key = resolved_fluid_name(to_node).unwrap_or("");
             let is_junction_inlet = junction_inlets.get(id.as_str()) == Some(&branch.to.as_str());
-            if from_key != to_key && !is_junction_inlet {
-                errors.push(ValidationIssue::BranchFluidMismatch {
-                    id: id.clone(),
-                    from: shown(from_key).to_string(),
-                    to: shown(to_key).to_string(),
-                });
+            let mixture_end = mixture_components(config, from_key).is_some()
+                || mixture_components(config, to_key).is_some();
+            if !fluids_may_join(config, from_key, to_key) && !is_junction_inlet {
+                if mixture_end {
+                    errors.push(ValidationIssue::MixtureBranchFluids {
+                        id: id.clone(),
+                        from: shown(from_key).to_string(),
+                        to: shown(to_key).to_string(),
+                    });
+                } else {
+                    errors.push(ValidationIssue::BranchFluidMismatch {
+                        id: id.clone(),
+                        from: shown(from_key).to_string(),
+                        to: shown(to_key).to_string(),
+                    });
+                }
             }
         }
         let branch_fluid_model = match from_node {
