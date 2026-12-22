@@ -172,9 +172,10 @@ const fn noise(tol: f64, noise: f64) -> Expect {
 }
 
 /// The fields of [`Expect::dome_edge`].
-const DOME_EDGE_FIELDS: [&str; 8] = [
+const DOME_EDGE_FIELDS: [&str; 9] = [
     "phase",
     "quality",
+    "condensateFractions",
     "specificHeat",
     "cv",
     "speedOfSound",
@@ -364,6 +365,7 @@ const CASES: &[&str] = &[
     "examples/ln2-cooled-gas-precooler",
     "examples/n2o-self-pressurizing-feed",
     "examples/n2o-self-pressurizing-feed-two-zone-tank",
+    "examples/n2o-helium-pressurized-feed-two-zone-tank",
     "examples/lh2-tank-no-vent-fill-two-zone-tank",
     "examples/messenger-dual-mode-propulsion-mercury-orbit-insertion",
     "builders/chilldown2p-default",
@@ -518,6 +520,32 @@ case!(
             tol: 4e-9,
         }),
         ..tol(1.2e-6)
+    }
+);
+// Measured 8.37e-8 (.tanks.runTank.qLiquidSide[1]); rain-out 9.8e-8 of its
+// peak (/tanks/runTank/rainOutRate[6]); Newton 1349 → 1349.  The ullage
+// mixture is helium over N₂O vapor that rain-out holds on its saturation
+// line, and the liquid sits on its saturated-liquid line once it flashes, so
+// both zones are dome edges as in the two-zone tank of one fluid; for the
+// mixture the edge fields include its N₂O condensate fraction, which is
+// rounding-level fog (at most 6.4e-15 on HEOS, 3.4e-13 on tabular).  The helium is HEOS in both
+// runs (mixture components always are).
+case!(
+    n2o_helium_pressurized_feed_two_zone_tank,
+    "examples",
+    "n2o-helium-pressurized-feed-two-zone-tank",
+    Expect {
+        dome_edge: &["/nodes/runLiquid", "/nodes/runUllage", "/branches/feedLine"],
+        peak_scaled: Some(PeakScaled {
+            paths: &[
+                "/tanks/*/separationRate",
+                "/tanks/*/rainOutRate",
+                "/tanks/*/gasIngestionRate",
+                "/tanks/*/evaporationRate",
+            ],
+            tol: 2e-7,
+        }),
+        ..tol(2e-7)
     }
 );
 // Measured 1.55e-5 (.tanks.tank.wallCondensationRate[18], as the first
