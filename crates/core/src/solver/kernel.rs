@@ -593,6 +593,15 @@ pub const MDOT_FD_FLOOR: f64 = 1e-6;
 /// range).
 const MASS_FRACTION_FD_STEP: f64 = 1e-6;
 
+/// Smallest finite-difference step of a mixture node's P, h or
+/// mass-fraction column that keeps clear of a component's saturation
+/// boundary, relative to the column's scale max(|x_k|, 1).  The mixture
+/// flash converges to 1e-13 relative (`real_mixture::FLASH_TOLERANCE`), so
+/// at this step its noise is about 1e-4 of the difference; one-sided
+/// differences at 5e-9 relative in h and 1e-9 in Y agree with the analytic
+/// entries to 1e-6 at the N₂O edges of `tests/real_mixture_network.rs`.
+const MIXTURE_FD_STEP_FLOOR: f64 = 1e-9;
+
 #[inline]
 fn sign_abs<S: Scalar>(m: S) -> S {
     // `Math.abs` on the scalar path; `mul(constant(sign), m)` on the dual path
@@ -2229,7 +2238,12 @@ impl NewtonKernel {
             (b.to_idx, p_to, p_from)
         };
         let sign = if from_is_high { 1.0 } else { -1.0 };
-        let fluid = &ctx.node_fluid[hi];
+        // A mixture chamber at the iterate's composition.
+        let fluid = &self.fluid_at_iterate(io, mode, hi)?;
+        let mixture_y: Option<Vec<f64>> = ctx.node_mixture[hi].and(
+            mode.mixture_y(hi)
+                .map(|y| y.iter().map(|v| v.value()).collect()),
+        );
         if b.closure == MomentumClosure::Nozzle
             && let (Some(gas_r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma())
         {
@@ -2255,8 +2269,10 @@ impl NewtonKernel {
         if S::HAS_DERIVATIVE {
             // The real-fluid nozzle on the statePH path is differentiated
             // exactly (`Nozzle::real_mass_flow_with_partials`, the scalar
-            // path's value); the injector's closures are value-only.
-            if b.closure == MomentumClosure::Nozzle && self.use_ph[hi] {
+            // path's value); the injector's closures are value-only, and so
+            // is a mixture chamber's flow, whose composition partial the
+            // nozzle does not carry.
+            if b.closure == MomentumClosure::Nozzle && self.use_ph[hi] && mixture_y.is_none() {
                 let h = match self.drawn_state(io, mode, j, hi, from_is_high, x)? {
                     Some(d) => d.h,
                     None => self.node_h_from_x(io, hi, x)?,
@@ -2307,9 +2323,12 @@ impl NewtonKernel {
             })?
         } else {
             let nozzle = b.nozzle()?;
-            memo.value(j, &[p1, h1, p_out], || {
-                nozzle.real_mass_flow(&**fluid, p1, h1, p_out)
-            })?
+            // A mixture chamber's flow also depends on its composition.
+            let mut key = vec![p1, h1, p_out];
+            if let Some(y) = &mixture_y {
+                key.extend_from_slice(y);
+            }
+            memo.value(j, &key, || nozzle.real_mass_flow(&**fluid, p1, h1, p_out))?
         };
         r[row] = mdot - S::constant(law * sign);
         Ok(())
@@ -2864,7 +2883,7 @@ impl NewtonKernel {
                 has_energy_coupling = true;
             }
             h_sum = self.add_branch_heat(io, mode, i, energy_idx, h_sum, x, sc)?;
-            h_sum = self.add_exchanger_duty(io, i, &hx_q, h_sum, x);
+            h_sum = self.add_exchanger_duty(io, mode, i, energy_idx, &hx_q, h_sum, x, sc);
             if !turbo_w.is_empty() {
                 h_sum = self.add_turbomachine_work(io, mode, i, energy_idx, &turbo_w, h_sum, sc);
             }
@@ -3043,12 +3062,16 @@ impl NewtonKernel {
         for (k, hx) in ctx.heat_exchangers.iter().enumerate() {
             let (this, up_this, rev_this) = self.stream_inlet(io, mode, hx.branch, x)?;
             let (other, up_other, rev_other) = self.stream_inlet(io, mode, hx.other, x)?;
+            // A mixture stream's zone temperatures (segmented mode) are read
+            // at the iterate's composition.
+            let fluid_this = self.fluid_at_iterate(io, mode, up_this)?;
+            let fluid_other = self.fluid_at_iterate(io, mode, up_other)?;
             let duty = ctx.heat_exchanger(k).duty(
                 rev_this != rev_other,
                 &this,
                 &other,
-                &*ctx.node_fluid[up_this],
-                &*ctx.node_fluid[up_other],
+                &*fluid_this,
+                &*fluid_other,
             )?;
             out.push(duty.q);
         }
@@ -3087,16 +3110,34 @@ impl NewtonKernel {
 
     /// Add the heat-exchanger duties delivered into internal node `i`: `+Q`
     /// at the outlet of "this" stream, `−Q` at the outlet of the other.
-    fn add_exchanger_duty<S: DropScalar>(
+    ///
+    /// A duty with a mixture stream inlet carries no c_p derivative (the
+    /// mixture's c_p is frozen on the dual path) and, segmented, no
+    /// composition derivative of its zone temperatures; on the dual path its
+    /// entries in the energy row `energy_idx` are FD-patched over both
+    /// streams' flows and inlet-node columns.
+    #[allow(clippy::too_many_arguments)]
+    fn add_exchanger_duty<S: DropScalar, M: Mode<S>>(
         &self,
         io: &KernelIo<'_>,
+        mode: &mut M,
         i: usize,
+        energy_idx: usize,
         hx_q: &[S],
         mut h_sum: S,
         x: &[S],
+        sc: &mut FaceScratch<S>,
     ) -> S {
         let ctx = io.ctx;
         let node = ctx.internal_nodes[i];
+        let upstream = |j: usize| {
+            let b = &ctx.branches[j];
+            if x[ctx.n_int + j].value() >= 0.0 {
+                b.from_idx
+            } else {
+                b.to_idx
+            }
+        };
         for &(k, this) in &self.hx_incident[i] {
             let hx = &ctx.heat_exchangers[k];
             let j = if this { hx.branch } else { hx.other };
@@ -3113,6 +3154,17 @@ impl NewtonKernel {
                 h_sum += hx_q[k];
             } else {
                 h_sum -= hx_q[k];
+            }
+            if S::HAS_DERIVATIVE {
+                let (up_a, up_b) = (upstream(hx.branch), upstream(hx.other));
+                if ctx.node_mixture[up_a].is_some() || ctx.node_mixture[up_b].is_some() {
+                    sc.cols.clear();
+                    sc.cols.push(ctx.n_int + hx.branch);
+                    sc.cols.push(ctx.n_int + hx.other);
+                    self.dof.cols_for_node(up_a, true, &mut sc.cols);
+                    self.dof.cols_for_node(up_b, true, &mut sc.cols);
+                    mode.mark_fd(energy_idx, &sc.cols);
+                }
             }
         }
         h_sum
@@ -3343,6 +3395,102 @@ impl NewtonKernel {
         self.mdot_fd_floor = floor;
     }
 
+    /// The internal mixture node whose P, h or mass-fraction column is `k`.
+    fn mixture_column_node(&self, io: &KernelIo<'_>, k: usize) -> Option<usize> {
+        let ctx = io.ctx;
+        if ctx.mixtures.is_empty() {
+            return None;
+        }
+        let node = match self.dof.kind_of(k) {
+            DofKind::P => ctx
+                .internal_nodes
+                .iter()
+                .copied()
+                .find(|&n| self.dof.pressure_col(n) == Some(k))?,
+            DofKind::H => self.dof.energy_node_of(k)?,
+            DofKind::MassFraction => self.dof.y_node_of(k)?.0,
+            _ => return None,
+        };
+        ctx.node_mixture[node].is_some().then_some(node)
+    }
+
+    /// The phase of each component of mixture node `node` at the iterate `x`
+    /// (`None` for an absent one); `None` when the state cannot be evaluated
+    /// (a composition off the simplex, a pressure out of range).
+    fn mixture_phases(
+        &self,
+        io: &KernelIo<'_>,
+        node: usize,
+        x: &[f64],
+    ) -> Option<Vec<Option<FluidPhase>>> {
+        let ctx = io.ctx;
+        let m = ctx.node_mixture[node]?;
+        let p = x[self.dof.pressure_col(node)?];
+        let h = self.node_h_from_x(io, node, x).ok()?;
+        let (c0, n) = self.dof.y_cols(node)?;
+        let y = super::mixture::full_composition(&x[c0..c0 + n]);
+        if y.iter().any(|&v| !(v >= 0.0)) {
+            return None;
+        }
+        let st = mixture_ph_state(io, node, m, p, h, &y).ok()?;
+        Some(
+            st.st
+                .components
+                .iter()
+                .map(|c| c.map(|c| c.phase))
+                .collect(),
+        )
+    }
+
+    /// Step, direction and whether a central difference is allowed for the
+    /// finite-difference column `k` of mixture node `node`, from the legacy
+    /// step `h` in direction `dir`.
+    ///
+    /// A condensable component crossing its own saturation boundary (the
+    /// dew point at fog onset, the bubble point of a nearly all-liquid
+    /// component) puts a kink in ρ, T and u of the node and a jump in its
+    /// equilibrium sound speed, hence in a compressible orifice's κ and in
+    /// the choice of its flow law.  A difference across it is neither
+    /// one-sided derivative: at a He–N₂O state 3e-5 in quality from either
+    /// N₂O edge the legacy steps (1 % of h, 1e-4 of P) cross it and miss the
+    /// analytic entries by up to 160× (`tests/real_mixture_network.rs`).  The
+    /// step therefore keeps every component's phase of the base state: the
+    /// central difference when both sides do, else the one side that does
+    /// (the pure-fluid two-phase rule above, steps away from the edge), and
+    /// the step is cut by 10 until one side does or it reaches
+    /// [`MIXTURE_FD_STEP_FLOOR`].  A state too close to the edge for any of
+    /// them keeps the legacy step.
+    fn mixture_fd_step(
+        &self,
+        io: &KernelIo<'_>,
+        x: &[f64],
+        k: usize,
+        node: usize,
+        h: f64,
+        dir: f64,
+    ) -> (f64, f64, bool) {
+        let Some(base) = self.mixture_phases(io, node, x) else {
+            return (h, dir, true);
+        };
+        let floor = MIXTURE_FD_STEP_FLOOR * js_max(x[k].abs(), 1.0);
+        let mut xp = x.to_vec();
+        let mut step = h;
+        while step >= floor {
+            let mut keeps = |d: f64| {
+                xp[k] = x[k] + d * step;
+                self.mixture_phases(io, node, &xp).as_ref() == Some(&base)
+            };
+            let (fwd, bwd) = (keeps(dir), keeps(-dir));
+            match (fwd, bwd) {
+                (true, true) => return (step, dir, true),
+                (true, false) => return (step, dir, false),
+                (false, true) => return (step, -dir, false),
+                (false, false) => step *= 0.1,
+            }
+        }
+        (h, dir, true)
+    }
+
     /// One finite-difference Jacobian column with the legacy step heuristics
     /// (`fdJacobianColumn`).  Leaves the column untouched (zero) when every
     /// perturbation attempt fails.
@@ -3367,9 +3515,14 @@ impl NewtonKernel {
             let h_node = self.dof.energy_node_of(k).expect("energy column");
             let p_node = x[self.dof.pressure_col(h_node).expect("internal")];
             // A mixture node has no dome of its own (a fogged component sits
-            // inside the single-phase-like mixture state): the single-phase
-            // step.
-            let two_phase = if ctx.node_mixture[h_node].is_some() {
+            // inside the single-phase-like mixture state).  It takes the
+            // small two-phase step: its flash converges to 1e-13 relative,
+            // so 100 J/kg is a measurable change, and the 1 % step's
+            // truncation (about 1 % of the entry, ρ ∝ 1/h in a gas) misses
+            // the curvature near a component's saturation boundary by more;
+            // `mixture_fd_step` keeps the step on one side of that boundary.
+            let is_mixture = ctx.node_mixture[h_node].is_some();
+            let two_phase = if is_mixture {
                 false
             } else {
                 // A base state whose properties cannot be evaluated (a node
@@ -3409,6 +3562,8 @@ impl NewtonKernel {
                 if step_dir == -1.0 && h_val - h < hf {
                     step_dir = 1.0;
                 }
+            } else if is_mixture {
+                h = js_max(h_val.abs() * 1e-5, 100.0);
             } else {
                 h = js_max(h_val.abs() * 0.01, 1000.0);
             }
@@ -3445,6 +3600,10 @@ impl NewtonKernel {
             // legacy variables
             h = js_max(x[k].abs() * 1e-6, 1e-6);
         }
+        let (h, step_dir, central_ok) = match self.mixture_column_node(io, k) {
+            Some(node) => self.mixture_fd_step(io, x, k, node, h, step_dir),
+            None => (h, step_dir, true),
+        };
         let mut x_pert = std::mem::take(&mut self.x_pert);
         x_pert.clear();
         x_pert.extend_from_slice(x);
@@ -3472,7 +3631,7 @@ impl NewtonKernel {
         }
         // Central differences for real-fluid pressure columns — but only when
         // the forward evaluation actually sits at +h.
-        if ctx.is_real_fluid && k < ctx.n_int && !shrunk {
+        if ctx.is_real_fluid && k < ctx.n_int && !shrunk && central_ok {
             let mut x_minus = std::mem::take(&mut self.x_minus);
             x_minus.clear();
             x_minus.extend_from_slice(x);

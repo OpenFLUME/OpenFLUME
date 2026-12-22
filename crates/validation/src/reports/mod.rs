@@ -51,6 +51,7 @@ pub mod engine_balance;
 pub mod fluid_transient;
 pub mod hydraulics;
 pub mod microfluidics;
+pub mod mixture_tank;
 pub mod mrs;
 pub mod tank_pressurization;
 pub mod tank_transient;
@@ -61,7 +62,8 @@ pub mod thermal;
 pub struct ReportInfo {
     /// CLI name (`openflume-report run <name>`).
     pub name: &'static str,
-    /// The TypeScript reference script of the report.
+    /// The TypeScript reference script of the report, or the generator
+    /// itself for a report with no TypeScript original.
     pub script: &'static str,
     /// Markdown file under the output directory.
     pub output: &'static str,
@@ -166,6 +168,17 @@ pub const REPORTS: &[ReportInfo] = &[
         slow: false,
         real_fluids: &[],
         heos_references: None,
+    },
+    ReportInfo {
+        name: "mixture-tank",
+        script: "crates/validation/src/reports/mixture_tank.rs",
+        output: "mixture-tank-report.md",
+        figures: Some("mixture-tank"),
+        slow: false,
+        real_fluids: &["Helium"],
+        heos_references: Some(
+            "the RK4 reference of the lumped ullage equations and its inflow enthalpy",
+        ),
     },
     ReportInfo {
         name: "mrs",
@@ -332,6 +345,7 @@ pub fn run(name: &str, opts: &Options) -> Result<RunSummary> {
         "fluid-transient" => fluid_transient::generate(&ctx)?,
         "hydraulics" => hydraulics::generate(&ctx)?,
         "microfluidics" => microfluidics::generate(&ctx)?,
+        "mixture-tank" => mixture_tank::generate(&ctx)?,
         "mrs" => mrs::generate(&ctx)?,
         "tank-pressurization" => tank_pressurization::generate(&ctx)?,
         "tank-transient" => tank_transient::generate(&ctx)?,

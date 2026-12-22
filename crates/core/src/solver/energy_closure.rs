@@ -198,11 +198,17 @@ impl ClosureReader<'_> {
                     ctx.node_fluid[node].clone()
                 };
                 let ph_up = safe_state_ph(&*fluid, p_up, h_up)?;
+                // As the kernel: a mixture stream at its own composition.
+                let branch_fluid = if ctx.node_mixture[up].is_some() {
+                    &fluid
+                } else {
+                    &ctx.branch_fluid[j]
+                };
                 b.component.branch_heat(
                     mdot,
                     ph_up.t,
                     ph_up.cp.unwrap_or(0.0),
-                    Some(&ctx.branch_fluid[j]),
+                    Some(branch_fluid),
                     Some(p_up),
                     Some(h_up),
                 )?

@@ -46,9 +46,9 @@ lumped equilibrium model would not test the physics that governs them:
   of most receivers;
 - pressurized expulsion with gas injectors (DeWitt et al. 1966) and with
   submerged helium injection (Johnson 1967): the first depends on ullage
-  stratification and gas-to-wall heat transfer, the second on a
-  helium–hydrogen mixture with interphase mass transfer, which OpenFLUME's
-  single-component two-phase model does not represent;
+  stratification and gas-to-wall heat transfer, the second on the hydrogen
+  vapor that helium bubbles take up as they rise through the liquid, an
+  interphase mass transfer that OpenFLUME's tank models do not represent;
 - the multilayer-insulation heat-leak tests (Martin & Hastings 2001) and the
   spray-bar thermodynamic vent system tests (Hastings et al. 2003): the
   first measures a heat leak, which a network model takes as an input, and

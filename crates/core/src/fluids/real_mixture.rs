@@ -52,13 +52,13 @@
 //!   component values at `(ρ_k, T)` ([`DaltonMixture::transport`]).
 
 use std::any::Any;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use openflume_heos::{Fluid, HeosState, InputPair, Param, Phase};
 
 use super::real_fluid::{LruMap, key_bits};
 use super::{
-    FluidCapabilities, FluidError, FluidMetadata, FluidModel, FluidPhase, FluidResult,
+    FluidCapabilities, FluidError, FluidLimits, FluidMetadata, FluidModel, FluidPhase, FluidResult,
     PHDerivatives, PHState, PSState, PTState, PropertyBackend, ReportingPropertiesPH,
     ReportingProperty, TransportProps, canonicalize_fluid_name, fluid_has_conductivity_model,
     fluid_has_viscosity_model,
@@ -191,6 +191,9 @@ struct Component {
     probe_rho: f64,
     has_viscosity: bool,
     has_conductivity: bool,
+    /// The component's lowest valid pressure \[Pa\], read on first use
+    /// ([`Component::p_min`]).
+    p_min: OnceLock<f64>,
     pool: Mutex<Vec<HeosState>>,
 }
 
@@ -269,6 +272,7 @@ impl Component {
             has_viscosity: fluid_has_viscosity_model(name),
             has_conductivity: fluid_has_conductivity_model(name),
             fluid,
+            p_min: OnceLock::new(),
             pool: Mutex::new(Vec::new()),
         })
     }
@@ -409,6 +413,27 @@ impl Component {
             phase: FluidPhase::TwoPhase,
             mu: mcadams(f.mu, g.mu),
             k: mcadams(f.k, g.k),
+        })
+    }
+
+    /// The lowest valid pressure of the component alone \[Pa\]: its
+    /// saturated-liquid pressure at the triple-point temperature, at least
+    /// 1 Pa, as the pure real fluid's box (`clamp::compute_fluid_limits`);
+    /// 1 Pa when HEOS cannot evaluate it.
+    fn p_min(&self) -> f64 {
+        *self.p_min.get_or_init(|| {
+            let mut st = self.take();
+            let t = self.fluid.t_triple();
+            let p = if t.is_finite() && t > 0.0 && st.get().update(InputPair::QT, 0.0, t).is_ok() {
+                st.get().p()
+            } else {
+                f64::INFINITY
+            };
+            if p.is_finite() && p > 0.0 {
+                js_max(1.0, p)
+            } else {
+                1.0
+            }
         })
     }
 
@@ -1339,6 +1364,32 @@ impl FluidModel for MixtureAtComposition {
 
     fn capabilities(&self) -> FluidCapabilities {
         MIXTURE_FLUID_CAPABILITIES
+    }
+
+    /// The box the critical-flow searches start from (`isentrope::search_floor`,
+    /// the nozzle's exit search): the highest lowest-valid pressure and the
+    /// temperature range of the present components, so a single present
+    /// component has the pure real fluid's floor.  The mixture is not
+    /// [`bounded`](FluidCapabilities::bounded): no `(P, h)` clamp reads it,
+    /// and its enthalpy and upper pressure bounds are open.
+    fn limits(&self) -> Option<FluidLimits> {
+        let mut pmin: f64 = 1.0;
+        let (mut tmin, mut tmax) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (c, &y) in self.mixture.components.iter().zip(&self.y) {
+            if y > 0.0 {
+                pmin = js_max(pmin, c.p_min());
+                tmin = js_max(tmin, c.t_min);
+                tmax = js_min(tmax, c.t_max);
+            }
+        }
+        Some(FluidLimits {
+            pmin,
+            pmax: f64::INFINITY,
+            hmin: f64::NEG_INFINITY,
+            hmax: f64::INFINITY,
+            tmin,
+            tmax,
+        })
     }
 
     fn state_pt(&self, p: f64, t: f64) -> FluidResult<PTState> {

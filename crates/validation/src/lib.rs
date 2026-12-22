@@ -29,6 +29,7 @@ pub mod compare_transient;
 pub mod data;
 pub mod error;
 pub mod microfluidics;
+pub mod mixture_tank;
 pub mod mrs_data;
 pub mod mrs_radiator;
 pub mod nbs_chilldown;

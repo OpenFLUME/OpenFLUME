@@ -1138,11 +1138,20 @@ branch and the node. Give that node the mixture fluid instead.
 
 A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
 `dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
-`regulator`, `dpTable`, `customResistance`, `rectChannel` and `userComponent`
-branches. A user component sees the mixture at the upstream node's current
-composition. The other components, `kineticEnergy`, `momentumFlux`, phase
-draws, convection correlations, gas cushions, reacting junctions and `species`
-are refused at a mixture node with a validation message.
+`regulator`, `dpTable`, `customResistance`, `rectChannel`, `userComponent`,
+`heatedPipe`, `heatExchanger` and `nozzle` branches. Each reads the mixture at
+the upstream node's current composition. A heated pipe and a heat exchanger
+heat the stream by its own $c_p$ and outlet temperature at that composition.
+A heated pipe at a mixture node takes no `boilingModel`: a mixture state is
+never a two-phase state of one substance. A heated pipe whose upstream
+mixture has a single component present, inside its dome, has no finite $c_p$
+and transfers no heat. A nozzle expands the chamber mixture on its isentrope
+at frozen composition, with each condensable component in phase equilibrium
+at its partial density, as a pure real fluid expands inside its dome; fog
+that forms in the expansion is not reported. The other components,
+`kineticEnergy`, `momentumFlux`, phase draws, convection correlations, gas
+cushions, reacting junctions and `species` are refused at a mixture node with
+a validation message.
 
 A component with no viscosity model on HEOS, such as nitrous oxide, gives the
 mixture a viscosity of 0 while it is present at all. A pipe then takes its
@@ -1152,6 +1161,14 @@ Results of a mixture node add `massFractions`, `moleFractions`,
 `partialPressures` [Pa] and `condensateFractions` (the liquid share of each
 component's mass), keyed by component, in steady results and as transient
 series.
+In the editor each component of a mixture node has the channels
+**Mass fraction (*name*)**, **Mole fraction (*name*)**, **Partial pressure
+(*name*)** and **Condensate fraction (*name*)** for plots, the inspector's
+**Results** and CSV export.
+
+`openflume fluids props --mixture Helium:0.005,NitrousOxide:0.995 -P 6e6 -T 293`
+evaluates a mixture state outside a model, from mass fractions, mole
+fractions or partial pressures ([Command line](cli.md#fluids)).
 
 ### 3.10 Formula-bound fields
 
@@ -1795,8 +1812,15 @@ temperature, and its HEOS Helmholtz energy gives its partial pressure $p_k$,
 enthalpy and entropy. Every property is the sum over components: no binary
 interaction terms, so the rule is exact in the ideal-gas limit and in the pure
 limit, and approximate where the components interact strongly, as dense
-helium over a liquid does. A component whose partial state lies inside its
-dome contributes its saturated mixture at that density (fog). The
+helium over a liquid does. Against GERG-2008 [67] on CoolProp's mixture
+backend [13], over the same pure-fluid equations, the Dalton density deviates
+by at most 2.8 % (He–N₂), 3.0 % (He–O₂) and 1.6 % (He–H₂, normal hydrogen) up to 50 bar, and
+by 12 %, 14 % and 5.9 % at 200 bar, 250–350 K. In ullage over LN₂, LOX and
+LH₂ up to 10 bar the deviation is at most 2.8 %, 1.3 % and 1.6 %. Dalton's
+density is high where GERG-2008's cross second virial coefficient is
+positive, which for these pairs holds above about 45 K, and low in He–H₂ at
+20–40 K. A component whose partial state lies inside its dome contributes
+its saturated mixture at that density (fog). The
 $(P, h)$ state comes from a Newton flash in $(\ln\rho, T)$, converged to
 1e-9 relative. Viscosity is Wilke's rule (Wilke, J. Chem. Phys. 18:517,
 1950), and 0 when a present component has no viscosity model. The sound
@@ -5877,6 +5901,10 @@ the active one first. Runs are filed under the variant that produced them.
     One-Component Mixtures in Nozzles, Orifices, and Short Tubes," _Journal
     of Heat Transfer_ 93(2), 1971, pp. 179–187.
     [https://doi.org/10.1115/1.3449782](https://doi.org/10.1115/1.3449782)
+67. Kunz, O., and Wagner, W., "The GERG-2008 Wide-Range Equation of State
+    for Natural Gases and Other Mixtures: An Expansion of GERG-2004,"
+    _Journal of Chemical & Engineering Data_ 57(11), 2012, pp. 3032–3091.
+    [https://doi.org/10.1021/je300655b](https://doi.org/10.1021/je300655b)
 
 ## Companion documentation
 

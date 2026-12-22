@@ -453,6 +453,79 @@ fn ph_flash_through_the_condensation_point() {
     assert!(fogged, "the sweep must enter the N₂O dome");
 }
 
+/// On the N₂O saturation boundary at 293 K: He–N₂O states 3e-5 inside the
+/// dome at the dew point (Y_He = 0.05, condensate 3e-5) and the bubble point
+/// (Y_He = 0.002, vapor quality 3e-5).  The (ρ, T) partials of the dome
+/// (`dome_partials`, Clapeyron and the saturation-line slopes) are the
+/// in-dome limits: central differences at steps that stay inside on both
+/// sides (1e-7 ρ and 1e-4 K, checked) agree to 1e-7 of the natural scale,
+/// as in `rho_t_y_partials_match_finite_differences` (measured ≤ 1.1e-8).
+/// Across the boundary the state is only C⁰: the equilibrium sound speed
+/// jumps (measured 261 → 291 m/s at the dew point, 64.5 → 403 m/s at the
+/// bubble point, the single-phase side at the mirrored partial density).
+#[test]
+fn dome_edge_partials_are_the_in_dome_limits() {
+    let m = mix(&["Helium", "NitrousOxide"]);
+    let t = 293.0;
+    let in_dome = |s: &MixtureState| s.components[1].unwrap().quality.is_some();
+    for (label, dew, y_he, eps) in [
+        ("dew point", true, 0.05, 2.4e-5),
+        ("bubble point", false, 0.002, -1.2e-4),
+    ] {
+        let (mut out, mut inside) = if dew { (100.0, 300.0) } else { (900.0, 500.0) };
+        for _ in 0..200 {
+            let mid = 0.5 * (out + inside);
+            if in_dome(&m.state_rho_t(mid, t, &[0.0, 1.0], false).unwrap()) {
+                inside = mid;
+            } else {
+                out = mid;
+            }
+        }
+        let y = [y_he, 1.0 - y_he];
+        let rho = inside / (1.0 - y_he) * (1.0 + eps);
+        let at = |r: f64, tt: f64| m.state_rho_t(r, tt, &y, false).unwrap();
+        let st = at(rho, t);
+        let q = st.components[1].unwrap().quality.unwrap();
+        let frac = if dew { 1.0 - q } else { q };
+        assert!((frac - 3e-5).abs() < 3e-6, "{label}: {frac:e}");
+        let (hr, ht) = (1e-7 * rho, 1e-4);
+        for s in [
+            at(rho + hr, t),
+            at(rho - hr, t),
+            at(rho, t + ht),
+            at(rho, t - ht),
+        ] {
+            assert!(in_dome(&s), "{label}: a step left the dome");
+        }
+        let e_scale = st.p / st.rho + st.cv * t;
+        let fd_r = |f: &dyn Fn(&MixtureState) -> f64| {
+            (f(&at(rho + hr, t)) - f(&at(rho - hr, t))) / (2.0 * hr)
+        };
+        let fd_t = |f: &dyn Fn(&MixtureState) -> f64| {
+            (f(&at(rho, t + ht)) - f(&at(rho, t - ht))) / (2.0 * ht)
+        };
+        check(label, "dp/dρ", st.dp_drho, fd_r(&|s| s.p), st.p / rho, 1e-7);
+        check(
+            label,
+            "dh/dρ",
+            st.dh_drho,
+            fd_r(&|s| s.h),
+            e_scale / rho,
+            1e-7,
+        );
+        check(label, "dp/dT", st.dp_dt, fd_t(&|s| s.p), st.p / t, 1e-7);
+        check(label, "dh/dT", st.dh_dt, fd_t(&|s| s.h), e_scale / t, 1e-7);
+        check(label, "cv", st.cv, fd_t(&|s| s.u), e_scale / t, 1e-7);
+        let outside = at(inside / (1.0 - y_he) * (1.0 - eps), t);
+        assert!(!in_dome(&outside));
+        let (a_in, a_out) = (st.sound_speed.unwrap(), outside.sound_speed.unwrap());
+        assert!(
+            a_out > 1.1 * a_in,
+            "{label}: a {a_in} in the dome, {a_out} outside"
+        );
+    }
+}
+
 fn ph_fd(m: &DaltonMixture, st: &MixtureState, y: [f64; 2], label: &str) {
     let d = st.ph.as_ref().unwrap();
     let flash =

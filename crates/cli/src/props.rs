@@ -1,5 +1,6 @@
 //! Fluid-property evaluation by name: the EOS models the solver uses, exposed
-//! for `openflume fluids props` and the Python `Fluid` class.
+//! for `openflume fluids props` and the Python `Fluid` class, and Dalton
+//! mixtures of real fluids for `fluids props --mixture`.
 //!
 //! Method names are the camelCase names of the fluid-model interface; each
 //! takes SI inputs: pressure `P` \[Pa\], temperature `T` \[K\], enthalpy `h`
@@ -9,8 +10,8 @@ use std::sync::Arc;
 
 use openflume_core::fluids::incompressible::incomp_coolant_catalogue;
 use openflume_core::fluids::{
-    FLUID_CATALOGUE, FluidError, FluidModel, FluidModelExt, PHState, Transport, create_fluid_model,
-    is_curated_real_fluid,
+    DaltonMixture, FLUID_CATALOGUE, FluidError, FluidModel, FluidModelExt, MixtureState,
+    MixtureTransport, PHState, Transport, create_fluid_model, is_curated_real_fluid,
 };
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidPreset, FluidSpec};
 use serde_json::{Value, json};
@@ -261,6 +262,163 @@ pub fn analytic_spec(
         model,
         preset,
         params,
+    })
+}
+
+/// What the numbers of `--mixture NAME:VALUE,...` are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MixtureBasis {
+    /// Mass fractions \[-\], summing to 1.
+    MassFractions,
+    /// Mole fractions \[-\], summing to 1.
+    MoleFractions,
+    /// Partial pressures \[Pa\]; the pressure is their sum.
+    PartialPressures,
+}
+
+impl MixtureBasis {
+    pub const ALL: &'static [MixtureBasis] = &[
+        MixtureBasis::MassFractions,
+        MixtureBasis::MoleFractions,
+        MixtureBasis::PartialPressures,
+    ];
+
+    /// The quantity as it appears in messages.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MixtureBasis::MassFractions => "mass fractions",
+            MixtureBasis::MoleFractions => "mole fractions",
+            MixtureBasis::PartialPressures => "partial pressures",
+        }
+    }
+}
+
+/// The state a mixture is evaluated at, besides its composition.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MixtureInput {
+    /// Pressure \[Pa\] and temperature \[K\].
+    PT { p: f64, t: f64 },
+    /// Pressure \[Pa\] and specific enthalpy \[J/kg\].
+    PH { p: f64, h: f64 },
+    /// Temperature \[K\]; the pressure is the sum of the partial pressures.
+    T { t: f64 },
+}
+
+/// Fractions that sum to 1 within this are accepted (and normalized); the
+/// same tolerance as the `species` mass-fraction check of model validation.
+pub const MIXTURE_FRACTION_SUM_TOLERANCE: f64 = 1e-6;
+
+/// Why a `--mixture` evaluation was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum MixtureArgError {
+    #[error("--mixture: expected NAME:VALUE[,NAME:VALUE...], got \"{0}\"")]
+    Syntax(String),
+    #[error("--mixture {component}: \"{value}\" is not a number")]
+    NotANumber { component: String, value: String },
+    #[error("--mixture {component}: {value} must be finite and not negative")]
+    Negative { component: String, value: f64 },
+    #[error(
+        "--mixture: the {} sum to {sum}; they must sum to 1",
+        basis.as_str()
+    )]
+    Sum { basis: MixtureBasis, sum: f64 },
+    #[error("--mixture with {} takes -T and no -P or -H", basis.as_str())]
+    PartialPressureInput { basis: MixtureBasis },
+    #[error("--mixture with {} needs -P and -T or -H", basis.as_str())]
+    FractionInput { basis: MixtureBasis },
+    #[error(
+        "a mixture is evaluated on HEOS (Dalton's law at partial density); --backend tabular does not apply"
+    )]
+    TabularBackend,
+    #[error(transparent)]
+    Fluid(#[from] FluidError),
+}
+
+/// A `--mixture` state: the components in the order given, the state and
+/// its viscosity and conductivity.
+#[derive(Debug)]
+pub struct MixtureEvaluation {
+    pub mixture: DaltonMixture,
+    pub state: MixtureState,
+    pub transport: MixtureTransport,
+}
+
+/// Parse `NAME:VALUE[,NAME:VALUE...]` into `(name, value)` pairs, refusing
+/// negative and non-finite values.
+pub fn parse_mixture(spec: &str) -> Result<Vec<(String, f64)>, MixtureArgError> {
+    let mut out = Vec::new();
+    for entry in spec.split(',') {
+        let (name, value) = entry
+            .rsplit_once(':')
+            .map(|(n, v)| (n.trim(), v.trim()))
+            .filter(|(n, v)| !n.is_empty() && !v.is_empty())
+            .ok_or_else(|| MixtureArgError::Syntax(spec.to_string()))?;
+        let v: f64 = value.parse().map_err(|_| MixtureArgError::NotANumber {
+            component: name.to_string(),
+            value: value.to_string(),
+        })?;
+        if !v.is_finite() || v < 0.0 {
+            return Err(MixtureArgError::Negative {
+                component: name.to_string(),
+                value: v,
+            });
+        }
+        out.push((name.to_string(), v));
+    }
+    Ok(out)
+}
+
+/// Evaluate a Dalton mixture of HEOS components (with transport) from the
+/// components and values of `--mixture` in `basis`.  Fractions must sum to 1
+/// within [`MIXTURE_FRACTION_SUM_TOLERANCE`]; mole fractions convert to mass
+/// fractions by `Y_k = x_k M_k / Σ x_j M_j`.
+pub fn evaluate_mixture(
+    components: &[(String, f64)],
+    basis: MixtureBasis,
+    input: MixtureInput,
+) -> Result<MixtureEvaluation, MixtureArgError> {
+    let names: Vec<&str> = components.iter().map(|(n, _)| n.as_str()).collect();
+    let values: Vec<f64> = components.iter().map(|(_, v)| *v).collect();
+    let mixture = DaltonMixture::new(&names)?;
+    let fractions = |values: &[f64]| -> Result<Vec<f64>, MixtureArgError> {
+        let sum: f64 = values.iter().sum();
+        if (sum - 1.0).abs() > MIXTURE_FRACTION_SUM_TOLERANCE {
+            return Err(MixtureArgError::Sum { basis, sum });
+        }
+        Ok(values.iter().map(|v| v / sum).collect())
+    };
+    let y = match basis {
+        MixtureBasis::MassFractions => fractions(&values)?,
+        MixtureBasis::MoleFractions => {
+            let x = fractions(&values)?;
+            let m: Vec<f64> = x
+                .iter()
+                .zip(mixture.molar_masses())
+                .map(|(x, m)| x * m)
+                .collect();
+            let total: f64 = m.iter().sum();
+            m.iter().map(|v| v / total).collect()
+        }
+        MixtureBasis::PartialPressures => Vec::new(),
+    };
+    let state = match (basis, input) {
+        (MixtureBasis::PartialPressures, MixtureInput::T { t }) => {
+            let (rho, y) = mixture.from_partial_pressures(&values, t)?;
+            mixture.state_rho_t(rho, t, &y, true)?
+        }
+        (MixtureBasis::PartialPressures, _) => {
+            return Err(MixtureArgError::PartialPressureInput { basis });
+        }
+        (_, MixtureInput::PT { p, t }) => mixture.state_pt(p, t, &y, true)?,
+        (_, MixtureInput::PH { p, h }) => mixture.state_ph(p, h, &y, None, true)?,
+        (_, MixtureInput::T { .. }) => return Err(MixtureArgError::FractionInput { basis }),
+    };
+    let transport = mixture.transport(&state);
+    Ok(MixtureEvaluation {
+        mixture,
+        state,
+        transport,
     })
 }
 

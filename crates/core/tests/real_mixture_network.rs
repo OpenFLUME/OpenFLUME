@@ -4,7 +4,7 @@
 
 mod support;
 
-use openflume_core::fluids::{FluidModelExt, RealFluid};
+use openflume_core::fluids::{DaltonMixture, FluidModelExt, FluidPhase, RealFluid};
 use openflume_core::schema::{NetworkConfig, TransientResult};
 use openflume_core::solver::{
     ProbeOptions, SolveStepOptions, SolverContext, SolverError, StepState, build_solver_context,
@@ -335,11 +335,20 @@ fn a_steady_mixing_junction_takes_the_flow_weighted_composition_and_closes_energ
 /// Entry-by-entry comparison of the hybrid (analytic + FD-patched) Jacobian
 /// with the pure finite-difference one at the same state, as
 /// `analytic_jacobian.rs` does: per entry
-/// tol = max(ABS_FLOOR·rowScale, REL·max(|hybrid|, |fd|)) with REL = 1e-4
-/// for the P, ṁ and Y columns (the forward-difference truncation of a
-/// smooth state is ≈1e-6 relative) and 5e-2 for the h columns (the
-/// production FD step on h is coarse, the reason that file gives).
-fn assert_jacobians_agree(ctx: &SolverContext, state: &StepState, dt: f64) {
+/// tol = max(ABS_FLOOR·rowScale, REL·max(|hybrid|, |fd|)), ABS_FLOOR = 1e-9.
+/// REL = 1e-4 for every column of a smooth state: the forward-difference
+/// truncation measured there is ≤ 7e-6 relative.  The h columns of a
+/// mixture node take the small step max(1e-5·|h|, 100 J/kg), not the 1 %
+/// single-phase step whose ≈1 % truncation (ρ ∝ 1/h in a gas) the pure-fluid
+/// tests allow 5e-2 for.  `rel_h` and `rel_y` override REL for the h and
+/// mass-fraction columns (the states on a component's saturation boundary).
+fn assert_jacobians_agree_within(
+    ctx: &SolverContext,
+    state: &StepState,
+    dt: f64,
+    rel_h: f64,
+    rel_y: f64,
+) {
     let prev = state.clone();
     let p = probe_jacobians(
         ctx,
@@ -353,14 +362,19 @@ fn assert_jacobians_agree(ctx: &SolverContext, state: &StepState, dt: f64) {
     )
     .unwrap();
     let n = p.x.len();
-    let dof_h: Vec<bool> = (0..n).map(|k| is_h_col(ctx, k)).collect();
     for i in 0..n {
         let row_scale = (0..n)
             .map(|k| p.hybrid[i][k].abs().max(p.fd[i][k].abs()))
             .fold(0.0, f64::max);
         for k in 0..n {
             let (a, b) = (p.hybrid[i][k], p.fd[i][k]);
-            let rel = if dof_h[k] { 5e-2 } else { 1e-4 };
+            let rel = if is_h_col(ctx, k) {
+                rel_h
+            } else if is_y_col(ctx, k) {
+                rel_y
+            } else {
+                1e-4
+            };
             let tol = (1e-9 * row_scale).max(rel * a.abs().max(b.abs()));
             assert!(
                 (a - b).abs() <= tol,
@@ -370,11 +384,21 @@ fn assert_jacobians_agree(ctx: &SolverContext, state: &StepState, dt: f64) {
     }
 }
 
+fn assert_jacobians_agree(ctx: &SolverContext, state: &StepState, dt: f64) {
+    assert_jacobians_agree_within(ctx, state, dt, 1e-4, 1e-4);
+}
+
 /// Whether column `k` is an enthalpy column: the energy block follows the
 /// internal-node P and branch ṁ columns, one column per internal node here.
 fn is_h_col(ctx: &SolverContext, k: usize) -> bool {
     let start = ctx.n_int + ctx.n_branch;
     k >= start && k < start + ctx.n_int
+}
+
+/// Whether column `k` is a mass-fraction column: one per two-component
+/// mixture node, after the energy block (no interfaces here).
+fn is_y_col(ctx: &SolverContext, k: usize) -> bool {
+    k >= ctx.n_int + ctx.n_branch + ctx.n_int
 }
 
 #[test]
@@ -391,6 +415,145 @@ fn the_hybrid_jacobian_matches_finite_differences_with_a_dense_vapor() {
     let config = cfg(he_into_n2o(2e6, 0.05));
     let (ctx, state) = advance(&config, 0.01, 2);
     assert_jacobians_agree(&ctx, &state, 0.01);
+}
+
+/// The tank pressure at which the He–N₂O mixture of [`he_into_n2o`]
+/// (293 K, helium mass fraction `y_he`) has its N₂O at partial density
+/// `(1 + eps)` times N₂O's own saturated-vapor (`dew`) or saturated-liquid
+/// density at 293 K, found by bisection on the phase HEOS reports.
+fn n2o_edge_pressure(dew: bool, y_he: f64, eps: f64) -> f64 {
+    let mix = DaltonMixture::new(&["Helium", "NitrousOxide"]).unwrap();
+    let t = 293.0;
+    let in_dome = |rho: f64| {
+        mix.state_rho_t(rho, t, &[0.0, 1.0], false)
+            .unwrap()
+            .components[1]
+            .unwrap()
+            .quality
+            .is_some()
+    };
+    // `out` outside the dome, `inside` in it.
+    let (mut out, mut inside) = if dew { (100.0, 300.0) } else { (900.0, 500.0) };
+    for _ in 0..200 {
+        let mid = 0.5 * (out + inside);
+        if in_dome(mid) {
+            inside = mid;
+        } else {
+            out = mid;
+        }
+    }
+    let rho = inside / (1.0 - y_he) * (1.0 + eps);
+    mix.state_rho_t(rho, t, &[y_he, 1.0 - y_he], false)
+        .unwrap()
+        .p
+}
+
+#[test]
+fn the_hybrid_jacobian_is_exact_on_either_nitrous_oxide_saturation_boundary() {
+    // The driving case sits on N₂O's dome: a He-pressurized ullage at fog
+    // onset (dew side, condensate 3e-5 of the N₂O) and the nearly all-liquid
+    // N₂O of `he_into_n2o` (bubble side, vapor quality 3e-5).  There the
+    // equilibrium sound speed of the mixture jumps (261 → 291 m/s at the dew
+    // point; 64 → 403 m/s at the bubble point, where the outlet orifice also
+    // changes from the Bernoulli to the compressible law) and ρ, T and u
+    // have a kink.  With the legacy FD steps (1 % of h, 1e-4 of P, central)
+    // the FD Jacobian crossed the boundary: energy row / h column 1.415e2
+    // vs 1.286 at the dew point, outlet momentum row / P column −1.06e3 vs
+    // 6.74 at the bubble point.
+    let cases = [
+        // (dew side, Y_He, ε of the N₂O partial density, condensate or
+        // quality of the N₂O, its tolerance)
+        (true, 0.05, 2.4e-5, 3.0e-5, 0.1),
+        (false, 0.002, -1.2e-4, 3.0e-5, 0.1),
+    ];
+    for (dew, y_he, eps, frac, frac_tol) in cases {
+        let config = cfg(he_into_n2o(n2o_edge_pressure(dew, y_he, eps), y_he));
+        let ctx = build_solver_context(&config).unwrap();
+        let state = create_initial_state(&ctx, &config).unwrap();
+        let mix = DaltonMixture::new(&["Helium", "NitrousOxide"]).unwrap();
+        let tank = ctx.internal_nodes[0];
+        let phases = |p: f64, h: f64, yh: f64| -> Vec<Option<FluidPhase>> {
+            mix.state_ph(p, h, &[yh, 1.0 - yh], None, false)
+                .unwrap()
+                .components
+                .iter()
+                .map(|c| c.map(|c| c.phase))
+                .collect()
+        };
+        // The state is the one intended: 3e-5 from the boundary (±10 %).
+        let st = mix
+            .state_ph(
+                state.node_p[tank],
+                state.h(tank).unwrap(),
+                &[y_he, 1.0 - y_he],
+                None,
+                false,
+            )
+            .unwrap();
+        let q = st.components[1].unwrap().quality.expect("N₂O in its dome");
+        let got = if dew { 1.0 - q } else { q };
+        assert!((got - frac).abs() <= frac_tol * frac, "dew {dew}: {got:e}");
+
+        let prev = state.clone();
+        let opts = || ProbeOptions {
+            dt: Some(0.01),
+            t: Some(0.01),
+            prev_state: Some(&prev),
+        };
+        let base = probe_jacobians(&ctx, &state, opts(), None).unwrap();
+        let n = base.x.len();
+        assert_eq!(n, 5, "P, two ṁ, h and Y_He");
+        let phases_at = |x: &[f64]| phases(x[0], x[3], x[4]);
+        let base_phases = phases_at(&base.x);
+        // Reference (arbitration, as in `analytic_jacobian.rs`): central
+        // differences of the base residual at steps that stay in the base
+        // state's phases on both sides (checked): 1 Pa, 1e-7 kg/s, 0.1 J/kg
+        // and 1e-8 in Y.  Their truncation and flash noise are ≤ 1e-7
+        // relative (one-sided differences at 1e-3 J/kg … 1 J/kg agree to
+        // 1e-6).  The analytic rows (mass, energy, species) must match to
+        // 1e-5 relative.  The momentum rows of compressible orifices are
+        // FD-patched with the production steps, held to that class (below).
+        let deltas = [1.0, 1e-7, 1e-7, 0.1, 1e-8];
+        let mut reference = vec![vec![0.0; n]; n];
+        for (k, &d) in deltas.iter().enumerate() {
+            let (mut xp, mut xm) = (base.x.clone(), base.x.clone());
+            xp[k] += d;
+            xm[k] -= d;
+            assert_eq!(phases_at(&xp), base_phases, "dew {dew}: +δ on column {k}");
+            assert_eq!(phases_at(&xm), base_phases, "dew {dew}: −δ on column {k}");
+            let rp = probe_jacobians(&ctx, &state, opts(), Some(&xp))
+                .unwrap()
+                .r0
+                .unwrap();
+            let rm = probe_jacobians(&ctx, &state, opts(), Some(&xm))
+                .unwrap()
+                .r0
+                .unwrap();
+            for i in 0..n {
+                reference[i][k] = (rp[i] - rm[i]) / (2.0 * d);
+            }
+        }
+        let momentum = |i: usize| i >= ctx.n_int && i < ctx.n_int + ctx.n_branch;
+        for i in (0..n).filter(|&i| !momentum(i)) {
+            let row_scale = (0..n)
+                .map(|k| base.hybrid[i][k].abs().max(reference[i][k].abs()))
+                .fold(0.0, f64::max);
+            for k in 0..n {
+                let (a, b) = (base.hybrid[i][k], reference[i][k]);
+                let tol = (1e-9 * row_scale).max(1e-5 * a.abs().max(b.abs()));
+                assert!(
+                    (a - b).abs() <= tol,
+                    "dew {dew}: J[{i}][{k}] hybrid {a:e} vs reference {b:e}"
+                );
+            }
+        }
+        // The production FD against the analytic Jacobian, on the
+        // boundary.  P and ṁ columns 1e-4 as everywhere.  The h and Y
+        // columns step one-sided away from the boundary, where the state
+        // curves strongly: measured 2.5e-3 (h, dew) and 2.0e-4 (Y, bubble,
+        // where the 1e-6 step is 5e-4 of Y_He); tolerances 5e-3 and 1e-3.
+        assert_jacobians_agree_within(&ctx, &state, 0.01, 5e-3, 1e-3);
+    }
 }
 
 #[test]
