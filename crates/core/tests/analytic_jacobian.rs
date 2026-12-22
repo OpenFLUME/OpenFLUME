@@ -582,17 +582,22 @@ mod analytic_real_fluid_jacobian_vs_fd {
         // The patch provably FIRED.  The analytic-alone derivative of the nB
         // energy row w.r.t. h:nA is exactly the advection term ṁ = 0.05 (the
         // dual path adds the branch heat as a VALUE and patches); the patched FD
-        // entry additionally carries the wall-heat derivative (TS measured
-        // 0.277 = 0.05 + 0.227; the 2×ṁ threshold carries >2× margin).
+        // entry additionally carries the wall-heat derivative.  At this state
+        // the Miropolskii dome coefficient (138 W/(m²·K) over πDL = 0.50 m²,
+        // 14 kW at ΔT = 208 K) dries the 0.05 kg/s stream out (6.2 kW) within
+        // the first half of the pipe, and UA = 2000 W/K then takes the vapor
+        // to within e^{−18} of the wall: the outlet enthalpy is independent
+        // of h:nA, so ∂Q/∂h:nA = −ṁ and the patched entry is ṁ + ∂Q/∂h ≈ 0.
+        // Bar: |entry| < 1e-3·ṁ, far below the unpatched ṁ (the vapor term
+        // leaves ṁ·e^{−18}·(c_p ratio) ≈ 1e-8·ṁ).
         let energy_b = ctx.n_int + ctx.n_branch + ctx.internal_index("nB").unwrap();
         let h_a_col = ctx.n_int + ctx.n_branch + ctx.internal_index("nA").unwrap();
         let mdot_hp = probe.x[ctx.n_int + 1];
         assert_eq!(mdot_hp, 0.05);
-        let dev = (probe.hybrid[energy_b][h_a_col] - mdot_hp).abs();
+        let entry = probe.hybrid[energy_b][h_a_col];
         assert!(
-            dev > 2.0 * mdot_hp,
-            "patch fired: |{} − {mdot_hp}| must exceed 2×mdot",
-            probe.hybrid[energy_b][h_a_col]
+            entry.abs() < 1e-3 * mdot_hp,
+            "patch fired: the outlet is pinned at the wall, so the entry {entry} must be ≈ 0, not ṁ = {mdot_hp}"
         );
         expect_jacobians_agree("LN2 heatedPipe FD-patch", &ctx, &probe);
     }
