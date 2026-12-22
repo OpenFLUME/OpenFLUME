@@ -1146,10 +1146,12 @@ A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
 the upstream node's current composition. A heated pipe and a heat exchanger
 heat the stream by its own $c_p$ and outlet temperature at that composition.
 A heated pipe at a mixture node takes no `boilingModel`: a mixture state is
-never a two-phase state of one substance. An upstream mixture whose present
-components all lie inside their domes has no finite $c_p$, and its heated pipe
-transfers $UA\,(T_\text{wall} - T_\text{in})$, as for a real fluid in its dome
-(section 4.3.15). A nozzle expands the chamber mixture on its isentrope
+never a two-phase state of one substance. A heated pipe whose upstream mixture
+has a single present component follows that component's saturation dome, as
+the pure real fluid does: the stream boils, dries out or condenses along the
+pipe (section 4.3.15). With several present components the path has one
+region, and a stream whose components all lie inside their domes has no
+finite $c_p$ and transfers $UA\,(T_\text{wall} - T_\text{in})$. A nozzle expands the chamber mixture on its isentrope
 at frozen composition, with each condensable component in phase equilibrium
 at its partial density, as a pure real fluid expands inside its dome; fog
 that forms in the expansion is not reported. The other components,
@@ -2444,20 +2446,53 @@ effectiveness-NTU form against a specified wall temperature:
 
 $$\dot Q = \dot m c_p\varepsilon\left(T_\text{wall} - T_\text{in}\right), \qquad \varepsilon = 1 - \exp\left(-\frac{UA}{\dot m c_p}\right)$$
 
-The law integrates $\dot m\,\mathrm{d}h/\mathrm{d}x = (UA/L)(T_\text{wall} - T)$
-along the pipe with $T$ linear in $h$ at the inlet slope
-$(\partial T/\partial h)_P = 1/c_p$ (Incropera and DeWitt, _Fundamentals of Heat
-and Mass Transfer_, section 8.3.3). An inlet inside the saturation dome has
-$(\partial T/\partial h)_P = 0$: the stream stays at $T_\text{sat}$ while the heat
-changes its quality, $c_p$ has no finite value, and the law takes its
-$c_p \to \infty$ limit
+The law is the exact integral of
+$\dot m\,\mathrm{d}h/\mathrm{d}x = (UA/L)(T_\text{wall} - T)$ along the pipe at the
+inlet pressure (Incropera and DeWitt, _Fundamentals of Heat and Mass Transfer_,
+section 8.3.3), with $T(h)$ taken piecewise:
+
+- In a single-phase region $T$ is linear in $h$ at the slope
+  $(\partial T/\partial h)_P = 1/c_p$ of the state the region starts from: the
+  inlet, or the saturated liquid or vapor where the stream leaves the dome.
+  Over that region the heat is the effectiveness-NTU law above. A stream that
+  stays in its inlet region takes exactly that law.
+- Inside the saturation dome the stream stays at $T_\text{sat}$ while the heat
+  changes its quality, so $\mathrm{d}h/\mathrm{d}x$ is constant at
+  $UA\,(T_\text{wall} - T_\text{sat})/(\dot m L)$ until the stream reaches the
+  saturated vapor (or the saturated liquid when the wall is colder) or the pipe
+  ends.
+- A region ends where $h$ reaches the dome edge, and the next region continues
+  from that saturated state over the rest of the length.
+
+A subcooled liquid heated above $T_\text{sat}$ thus boils at the point where its
+enthalpy reaches the saturated liquid, and can dry out and superheat. A
+two-phase inlet that stays in the dome takes
 
 $$\dot Q = UA\left(T_\text{wall} - T_\text{sat}\right)$$
 
-With `boilingModel: "miropolskii"` a real fluid in its dome takes
-$\dot Q = h_c \pi D L\,(T_\text{wall} - T_\text{sat})$ with the Miropolskii
-coefficient $h_c$ of section 4.4 instead. A `realMixture` stream whose present components all lie inside their domes
-takes the same limit.
+and one that dries out within the pipe takes
+$\dot m\,(h_g - h_\text{in})$ plus the vapor law from $T_\text{sat}$ at
+$c_{p,g}$ over the remaining length. The heat is continuous where the inlet
+crosses a dome edge, and it vanishes with the flow from any inlet: as
+$\dot m \to 0$ the stream reaches the wall temperature within a vanishing
+length, and $\dot Q \to \dot m\,(h_\infty - h_\text{in})$ with $h_\infty$ the
+enthalpy where the last region's line meets $T_\text{wall}$. A stream whose
+line reaches the dome edge below a wall colder than $T_\text{sat}$ would be
+cooled back across the edge by the dome, and stays at the edge. At or above
+the critical pressure the path has one region.
+
+With `boilingModel: "miropolskii"` a real fluid whose inlet lies in its dome
+takes the Miropolskii coefficient $h_c$ of section 4.4 at the inlet state in
+place of $UA$, as $h_c \pi D L$, over the dome part of its path. The
+single-phase parts, and a dome part entered from the liquid or the vapor, keep
+$UA$. A heated pipe with a boiling model therefore still changes its heat
+where a subcooled inlet becomes two-phase, by
+$(h_c \pi D L - UA)(T_\text{wall} - T_\text{sat})$.
+
+A `realMixture` stream with a single present component follows that
+component's dome. A mixture of several present components has no dome edges:
+its path has one region, and a stream whose components all lie inside their
+domes, with no finite $c_p$, takes $UA\,(T_\text{wall} - T_\text{in})$.
 
 The heat is delivered to the downstream node's energy balance. This is the
 lightweight alternative to building an explicit solid node and conductor when the
