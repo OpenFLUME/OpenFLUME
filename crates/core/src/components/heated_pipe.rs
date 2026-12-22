@@ -1,12 +1,16 @@
-use crate::math::DetMath;
 use std::any::Any;
 use std::f64::consts::PI;
+use std::sync::{Arc, Mutex};
 
 use super::pipe::Pipe;
 use super::{BranchComponent, ComponentResult, DropContext, SharedFluid};
 use crate::closure_params::{DEFAULT_CLOSURE_PARAMS, ResolvedClosureParams};
 use crate::dual::Dual;
-use crate::fluids::{FluidError, FluidModel, FluidModelExt, FluidPhase, FluidResult};
+use crate::fluids::{
+    FluidError, FluidModel, FluidModelExt, FluidPhase, FluidResult, MixtureAtComposition,
+    RealFluid, SatProps,
+};
+use crate::scalar::Scalar;
 use crate::schema::BoilingModel;
 
 /// Seam for the Miropolskii film-boiling pipe heat-transfer coefficient
@@ -40,25 +44,234 @@ pub fn miropolskii_pipe_h_stub(
     ))
 }
 
+/// The region of a heated pipe's path at the pipe's pressure: below,
+/// inside or above the saturation dome.  A state at or above the critical
+/// pressure, and any state of a fluid without a saturation curve, lies in
+/// one single-phase region (`Liquid` or `Vapor` as the fluid reports it)
+/// with no dome edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PathRegion {
+    /// Subcooled liquid, `h < h_f`.
+    Liquid,
+    /// Inside the dome, `h_f ≤ h ≤ h_g`, at `T = T_sat(P)`.
+    Dome,
+    /// Superheated vapor or gas, `h > h_g`.
+    Vapor,
+}
+
+impl PathRegion {
+    pub const ALL: &'static [PathRegion] =
+        &[PathRegion::Liquid, PathRegion::Dome, PathRegion::Vapor];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PathRegion::Liquid => "liquid",
+            PathRegion::Dome => "dome",
+            PathRegion::Vapor => "vapor",
+        }
+    }
+}
+
+/// The saturation states that bound the dome at the pipe's pressure:
+/// `T_sat` \[K\], the saturated-liquid and saturated-vapor enthalpies `h_f`,
+/// `h_g` \[J/kg\] and isobaric specific heats `c_p,f`, `c_p,g`
+/// [J/(kg·K)].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DomeEdges<S> {
+    pub t_sat: S,
+    pub h_f: S,
+    pub h_g: S,
+    pub cp_f: S,
+    pub cp_g: S,
+}
+
+impl DomeEdges<f64> {
+    fn from_saturation(sat: &SatProps) -> Self {
+        DomeEdges {
+            t_sat: sat.tsat,
+            h_f: sat.hf,
+            h_g: sat.hg,
+            cp_f: sat.cpf,
+            cp_g: sat.cpg,
+        }
+    }
+}
+
+/// The stream entering a heated pipe: its region, enthalpy `h` \[J/kg\],
+/// temperature `t` \[K\] and isobaric specific heat `cp` [J/(kg·K)]
+/// (unused in the dome).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PathInlet<S> {
+    pub region: PathRegion,
+    pub h: S,
+    pub t: S,
+    pub cp: S,
+}
+
+/// Heat \[W\] a constant-temperature wall delivers to a stream along a pipe
+/// of conductance `ua` \[W/K\]: the exact solution of
+/// `ṁ dh/dx = (UA/L)(T_wall − T(h))` at constant pressure with a piecewise
+/// `T(h)` (see [`HeatedPipe`]).  `mdot` is the flow magnitude \[kg/s\] and
+/// must be positive; `ua_dome` is the conductance of a dome piece the
+/// stream starts in, `ua` that of every other piece.  `edges` are the
+/// dome's bounds at the pipe's pressure, `None` for a path with no known
+/// edge: a single-phase inlet then keeps its region along the whole pipe,
+/// and a dome inlet stays in the dome.
+///
+/// Generic over [`Scalar`]: every input may carry a derivative, and the
+/// result's is exact inside each region and along each region boundary that
+/// the path crosses.  The derivative is one-sided where the outlet lies on a
+/// dome edge.
+pub fn path_heat<S: Scalar>(
+    mdot: S,
+    ua: S,
+    ua_dome: S,
+    t_wall: S,
+    inlet: PathInlet<S>,
+    edges: Option<&DomeEdges<S>>,
+) -> S {
+    let Some(e) = edges else {
+        return match inlet.region {
+            PathRegion::Dome => ua_dome * (t_wall - inlet.t),
+            PathRegion::Liquid | PathRegion::Vapor => {
+                linear_piece(mdot, ua, t_wall, inlet.t, inlet.cp, S::constant(1.0))
+            }
+        };
+    };
+    // q: heat picked up so far; r: the fraction of the length left.  A
+    // single-phase region is anchored at the state it starts from (h0, t0)
+    // with that state's slope 1/cp0; `from` is the region the stream left
+    // to enter the current one.
+    let mut q = S::constant(0.0);
+    let mut r = S::constant(1.0);
+    let (mut region, mut h0, mut t0, mut cp0) = (inlet.region, inlet.h, inlet.t, inlet.cp);
+    let mut from: Option<PathRegion> = None;
+    loop {
+        match region {
+            PathRegion::Liquid | PathRegion::Vapor => {
+                let dt0 = t_wall - t0;
+                // Heat moves the state toward the dome from the liquid
+                // side, cooling from the vapor side.
+                let toward_dome = match region {
+                    PathRegion::Liquid => dt0.value() > 0.0,
+                    _ => dt0.value() < 0.0,
+                };
+                if toward_dome {
+                    let h_edge = if region == PathRegion::Liquid {
+                        e.h_f
+                    } else {
+                        e.h_g
+                    };
+                    let dh = h_edge - h0;
+                    if dh.value() * dt0.value() <= 0.0 {
+                        // Already at the edge (or past it by rounding).
+                        from = Some(region);
+                        region = PathRegion::Dome;
+                        h0 = h_edge;
+                        continue;
+                    }
+                    // T − T_wall decays as e^{−N x/L} with T linear in h,
+                    // N = UA/(ṁ c_p): the edge, where that line gives
+                    // T_wall − T_e = dt0 − Δh/c_p, is reached at
+                    // x/L = ln(dt0/(T_wall − T_e))/N when the ratio is
+                    // positive, never when the line meets T_wall first.
+                    let ratio = (dt0 - dh / cp0) / dt0;
+                    if ratio.value() > 0.0 {
+                        let ntu = ua / (mdot * cp0);
+                        let r_edge = -ratio.ln() / ntu;
+                        if r_edge.value() < r.value() {
+                            q += mdot * dh;
+                            r -= r_edge;
+                            from = Some(region);
+                            region = PathRegion::Dome;
+                            h0 = h_edge;
+                            continue;
+                        }
+                    }
+                }
+                return q + linear_piece(mdot, ua, t_wall, t0, cp0, r);
+            }
+            PathRegion::Dome => {
+                let ua_d = if from.is_none() { ua_dome } else { ua };
+                let dts = t_wall - e.t_sat;
+                let s = dts.value();
+                // At T_wall = T_sat, or where the dome would push the
+                // stream back across the edge it entered by, the state
+                // stays on that edge for the rest of the pipe.
+                let stays = s == 0.0
+                    || (from == Some(PathRegion::Liquid) && s < 0.0)
+                    || (from == Some(PathRegion::Vapor) && s > 0.0);
+                if stays {
+                    return q;
+                }
+                let (h_edge, next, cp_next) = if s > 0.0 {
+                    (e.h_g, PathRegion::Vapor, e.cp_g)
+                } else {
+                    (e.h_f, PathRegion::Liquid, e.cp_f)
+                };
+                let mut dh = h_edge - h0;
+                if dh.value() * s < 0.0 {
+                    dh = S::constant(0.0);
+                }
+                // T = T_sat: dh/dx is constant, ṁ Δh = UA (T_wall − T_sat) Δx/L.
+                let g = ua_d * dts;
+                if (g * r).value().abs() <= (mdot * dh).value().abs() {
+                    return q + g * r;
+                }
+                q += mdot * dh;
+                r -= mdot * dh / g;
+                from = Some(PathRegion::Dome);
+                region = next;
+                h0 = h_edge;
+                t0 = e.t_sat;
+                cp0 = cp_next;
+            }
+        }
+    }
+}
+
+/// `ṁ c_p ε (T_wall − T_0)` over the fraction `r` of the length,
+/// `ε = 1 − e^{−N r}`, `N = UA/(ṁ c_p)`: the single-phase law.  At `r = 1`
+/// the arithmetic is the whole-pipe ε-NTU law's, operation for operation.
+fn linear_piece<S: Scalar>(mdot: S, ua: S, t_wall: S, t0: S, cp0: S, r: S) -> S {
+    let ntu = ua / (mdot * cp0) * r;
+    let epsilon = (-ntu).exp().rsub(1.0);
+    mdot * cp0 * epsilon * (t_wall - t0)
+}
+
 /// Heated pipe: identical hydraulics to [`Pipe`] plus heat transfer to the
 /// stream.
 ///
-/// `Q = ṁ·cp·(T_out − T_in)` with `T_out = T_wall − (T_wall − T_in)·exp(−UA/(ṁ·cp))`.
-/// At ṁ→0, Q→0 smoothly.  Optional `boilingModel: 'miropolskii'` replaces the
-/// crude UA·ΔT two-phase fallback with the Miropolskii film-boiling
-/// correlation.
-///
 /// The law is the constant-wall-temperature solution of the stream's energy
-/// balance in enthalpy, `ṁ dh/dx = (UA/L)(T_wall − T)`, with `T` linear in
-/// `h` at the inlet slope `(∂T/∂h)_P = 1/c_p` (Incropera and DeWitt,
-/// _Fundamentals of Heat and Mass Transfer_, §8.3.3):
-/// `Q = UA·(T_wall − T_in)·(1 − e^{−N})/N` with `N = UA·(∂T/∂h)_P/ṁ`.  Inside
-/// a saturation dome `T` is fixed by `P` while heat changes the quality, so
-/// `(∂T/∂h)_P = 0`, c_p has no finite value, and the law takes its `N → 0`
-/// value `Q = UA·(T_wall − T_sat)`: the limit of `ṁ c_p ε` as c_p → ∞.  This
-/// holds for a real fluid in its dome and for a `realMixture` whose present
-/// components all lie inside their domes, which reports a vapor phase but no
-/// c_p (`PHState::cp` is `None` only in a dome).
+/// balance in enthalpy at the inlet pressure, `ṁ dh/dx = (UA/L)(T_wall − T)`
+/// (Incropera and DeWitt, _Fundamentals of Heat and Mass Transfer_, §8.3.3),
+/// integrated exactly along the pipe with a piecewise `T(h)`:
+///
+/// * In a single-phase region `T` is linear in `h` at the slope
+///   `(∂T/∂h)_P = 1/c_p` of the state the region starts from (the inlet, or
+///   the saturated state where the stream leaves the dome), and
+///   `Q = ṁ c_p ε (T_wall − T_0)` with `ε = 1 − e^{−N}`, `N = UA/(ṁ c_p)`.
+///   A path that stays in its inlet region takes exactly this law.
+/// * Inside the dome `T = T_sat(P)` while heat changes the quality:
+///   `dh/dx` is constant until the stream reaches `h_g` (or `h_f` when the
+///   wall cools it) or the pipe ends.
+/// * A region ends where `h` reaches the dome edge, and the next region
+///   continues from that saturated state over the rest of the length.  A
+///   stream that the dome would push back across the edge it entered by
+///   stays on that edge.
+///
+/// `Q` is continuous across the dome edges, and `Q → 0` with ṁ from any
+/// inlet: the stream approaches `T_wall` within a vanishing length.  The
+/// inlet region of a `realMixture` stream with one present component is
+/// that component's; with several present components the mixture has no
+/// dome edges, and a stream whose components all lie inside their domes
+/// (no finite c_p) takes `UA·(T_wall − T_in)`.
+///
+/// Optional `boilingModel: 'miropolskii'` replaces `UA` by the
+/// film-boiling coefficient `h·πDL` of the Miropolskii correlation for a
+/// stream that enters the pipe inside the dome, evaluated at the inlet
+/// state, over the dome piece of its path; the single-phase pieces and a
+/// dome piece entered from the liquid or the vapor keep `UA`.
 ///
 /// A `HeatedPipe` wraps a [`Pipe`]; `as_pipe` exposes the inner pipe wherever
 /// the solver special-cases pipes.
@@ -72,6 +285,9 @@ pub struct HeatedPipe {
     /// (friction comes via the inner pipe; default = published values).
     pub closure_params: ResolvedClosureParams,
     miropolskii_pipe_h: MiropolskiiPipeH,
+    /// The HEOS fluid of a `realMixture` stream's single present component,
+    /// built on first use: its saturation curve bounds the stream's dome.
+    component: Arc<Mutex<Option<(&'static str, SharedFluid)>>>,
 }
 
 impl HeatedPipe {
@@ -99,7 +315,57 @@ impl HeatedPipe {
             boiling_model,
             closure_params: closure_params.copied().unwrap_or(DEFAULT_CLOSURE_PARAMS),
             miropolskii_pipe_h,
+            component: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// The fluid whose saturation curve bounds the stream's dome: the
+    /// stream's own fluid when it has one, the single present component of
+    /// a `realMixture` stream, else `None`.
+    fn saturation_fluid(&self, fluid: &SharedFluid) -> FluidResult<Option<SharedFluid>> {
+        if fluid.capabilities().saturation {
+            return Ok(Some(fluid.clone()));
+        }
+        let Some(mix) = fluid.as_any().downcast_ref::<MixtureAtComposition>() else {
+            return Ok(None);
+        };
+        let names = mix.mixture().component_names();
+        let mut present = names
+            .iter()
+            .zip(mix.mass_fractions())
+            .filter(|(_, y)| **y > 0.0)
+            .map(|(n, _)| *n);
+        let (Some(name), None) = (present.next(), present.next()) else {
+            return Ok(None);
+        };
+        let mut slot = self
+            .component
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((n, f)) = slot.as_ref()
+            && *n == name
+        {
+            return Ok(Some(f.clone()));
+        }
+        let f: SharedFluid = Arc::new(RealFluid::new(name)?);
+        *slot = Some((name, f.clone()));
+        Ok(Some(f))
+    }
+
+    /// The dome's bounds at `p`, `None` at or above the critical pressure,
+    /// for a fluid without a saturation curve, or where the fluid gives no
+    /// saturation state at `p`.
+    fn dome_edges(&self, fluid: &SharedFluid, p: f64) -> FluidResult<Option<DomeEdges<f64>>> {
+        let Some(sat_fluid) = self.saturation_fluid(fluid)? else {
+            return Ok(None);
+        };
+        if !(p < sat_fluid.critical_pressure()) {
+            return Ok(None);
+        }
+        Ok(sat_fluid
+            .saturation(p)
+            .ok()
+            .map(|sat| DomeEdges::from_saturation(&sat)))
     }
 }
 
@@ -170,17 +436,31 @@ impl BranchComponent for HeatedPipe {
         h: Option<f64>,
     ) -> ComponentResult<f64> {
         let mdot_abs = mdot.abs();
+        // The heat pickup vanishes with the flow: at mdot = 0 the transferred
+        // heat is 0 for ANY ua (the stream reaches T_wall within a vanishing
+        // length), and computing NTU there would be 0/0 = NaN when ua = 0 as
+        // well.
+        if !(mdot_abs > 0.0) {
+            return Ok(0.0);
+        }
+        let t_wall = self.wall_temperature;
         if let (Some(fluid), Some(p), Some(h)) = (fluid, p, h) {
             let ph = match fluid.state_ph(p, h) {
                 Ok(ph) => ph,
                 Err(_) => return Ok(0.0),
             };
-            let dome = ph.phase == FluidPhase::TwoPhase;
-            if dome || ph.cp.is_none() {
-                if dome
+            let region = if ph.phase == FluidPhase::TwoPhase || ph.cp.is_none() {
+                PathRegion::Dome
+            } else if ph.phase == FluidPhase::Liquid {
+                PathRegion::Liquid
+            } else {
+                PathRegion::Vapor
+            };
+            if region == PathRegion::Dome {
+                let miropolskii = ph.phase == FluidPhase::TwoPhase
                     && self.boiling_model == Some(BoilingModel::Miropolskii)
-                    && fluid.capabilities().saturation
-                {
+                    && fluid.capabilities().saturation;
+                let (ua_dome, edges) = if miropolskii {
                     let h_miro = (self.miropolskii_pipe_h)(
                         mdot,
                         self.pipe.diameter,
@@ -190,22 +470,55 @@ impl BranchComponent for HeatedPipe {
                         &self.closure_params,
                     )?;
                     let a_inner = PI * self.pipe.diameter * self.pipe.length;
-                    let t_sat = fluid.saturation_temperature(p)?;
-                    return Ok(h_miro * a_inner * (self.wall_temperature - t_sat));
-                }
-                // N = 0: the stream stays at T_sat while the heat changes
-                // its quality.
-                return Ok(self.ua * (self.wall_temperature - t_up));
+                    let sat = fluid.saturation(p)?;
+                    (h_miro * a_inner, Some(DomeEdges::from_saturation(&sat)))
+                } else {
+                    (self.ua, self.dome_edges(fluid, p)?)
+                };
+                let inlet = PathInlet {
+                    region,
+                    h,
+                    t: t_up,
+                    cp: 0.0,
+                };
+                return Ok(path_heat(
+                    mdot_abs,
+                    self.ua,
+                    ua_dome,
+                    t_wall,
+                    inlet,
+                    edges.as_ref(),
+                ));
+            }
+            // Only a liquid that the wall heats, or a vapor that it cools,
+            // can reach the dome.
+            let toward_dome = match region {
+                PathRegion::Liquid => t_wall > t_up,
+                _ => t_wall < t_up,
+            };
+            if toward_dome
+                && cp > 0.0
+                && let Some(edges) = self.dome_edges(fluid, p)?
+            {
+                let inlet = PathInlet {
+                    region,
+                    h,
+                    t: t_up,
+                    cp,
+                };
+                return Ok(path_heat(
+                    mdot_abs,
+                    self.ua,
+                    self.ua,
+                    t_wall,
+                    inlet,
+                    Some(&edges),
+                ));
             }
         }
-        // ε-NTU heat pickup vanishes with the flow: at mdot = 0 the
-        // transferred heat is 0 for ANY ua (lim ṁ·cp·ε → 0), and computing NTU
-        // there would be 0/0 = NaN when ua = 0 as well.
-        if !(mdot_abs > 0.0) || !(cp > 0.0) {
+        if !(cp > 0.0) {
             return Ok(0.0);
         }
-        let ntu = self.ua / (mdot_abs * cp);
-        let epsilon = 1.0 - (-ntu).dexp();
-        Ok(mdot_abs * cp * epsilon * (self.wall_temperature - t_up))
+        Ok(linear_piece(mdot_abs, self.ua, t_wall, t_up, cp, 1.0))
     }
 }
