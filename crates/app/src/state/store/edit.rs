@@ -8,7 +8,7 @@
 
 use openflume_core::schema::{
     Branch, Conductor, FluidNode, FluidSpec, Group, Interface, JunctionConfig, NetworkConfig, Note,
-    ShaftConfig, SolidNode, SpeciesConfig, UserComponentLibraryEntry,
+    ShaftConfig, SolidNode, SpeciesConfig, Tank, UserComponentLibraryEntry,
 };
 
 use std::sync::Arc;
@@ -17,6 +17,7 @@ use super::{SaveSnapshot, Store, resolve_active};
 use crate::state::hx_ui::prune_hx_partners;
 use crate::state::selection::{MultiItem, Selection};
 use crate::state::shaft_ui::prune_shafts;
+use crate::state::tank_ui::prune_tanks;
 
 impl Store {
     /// The edit primitive: apply `f` to a clone of the resolved config and, if
@@ -308,8 +309,8 @@ impl Store {
     }
 
     /// Removing a node cascades to the branches, conductors, interfaces (and
-    /// reacting junction) that touch it, and to the shaft membership of those
-    /// branches.
+    /// reacting junction) that touch it, to the shaft membership of those
+    /// branches and to the tank it is a zone of.
     pub fn remove_node(&mut self, id: &str) -> bool {
         if !self.config.nodes.iter().any(|n| n.id == id) {
             return false;
@@ -331,6 +332,7 @@ impl Store {
             }
             prune_shafts(c);
             prune_hx_partners(c);
+            prune_tanks(c);
         })
     }
 
@@ -419,7 +421,8 @@ impl Store {
         })
     }
 
-    /// Removing a solid node cascades to its conductors.
+    /// Removing a solid node cascades to its conductors and to the tank
+    /// wall bands it is the solid of.
     pub fn remove_solid_node(&mut self, id: &str) -> bool {
         if !self.config.solid_nodes.iter().flatten().any(|n| n.id == id) {
             return false;
@@ -431,6 +434,7 @@ impl Store {
             if let Some(k) = c.conductors.as_mut() {
                 k.retain(|k| k.from != id && k.to != id);
             }
+            prune_tanks(c);
         })
     }
 
@@ -446,11 +450,13 @@ impl Store {
         })
     }
 
+    /// Removing a conductor clears it from a tank wall band that names it.
     pub fn remove_conductor(&mut self, id: &str) -> bool {
         self.edit(|c| {
             if let Some(k) = c.conductors.as_mut() {
                 k.retain(|k| k.id != id);
             }
+            prune_tanks(c);
         })
     }
 
@@ -497,6 +503,32 @@ impl Store {
                 s.retain(|s| s.id != id);
                 if s.is_empty() {
                     c.shafts = None;
+                }
+            }
+        })
+    }
+
+    // ── tanks ───────────────────────────────────────────────────────────
+
+    pub fn add_tank(&mut self, tank: Tank) -> bool {
+        self.edit(|c| c.tanks.get_or_insert_with(Vec::new).push(tank))
+    }
+
+    pub fn update_tank(&mut self, id: &str, f: impl FnOnce(&mut Tank)) -> bool {
+        self.edit(|c| {
+            if let Some(t) = c.tanks.iter_mut().flatten().find(|t| t.id == id) {
+                f(t);
+            }
+        })
+    }
+
+    /// Remove a tank record; its two zones stay as ordinary internal nodes.
+    pub fn remove_tank(&mut self, id: &str) -> bool {
+        self.edit(|c| {
+            if let Some(t) = c.tanks.as_mut() {
+                t.retain(|t| t.id != id);
+                if t.is_empty() {
+                    c.tanks = None;
                 }
             }
         })

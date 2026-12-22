@@ -32,12 +32,16 @@ pub type ColorBy = Option<ChannelField>;
 /// Transient-only quantities are included: a steady result simply has no values
 /// for them and the diagram greys out.
 pub fn color_by_options() -> Vec<ChannelFieldInfo> {
-    // Interfaces and shafts are drawn without a colour of their own.
+    // Interfaces, shafts and tanks are drawn without a colour of their own.
     list_channel_fields()
         .into_iter()
         .filter_map(|mut info| {
-            info.entities
-                .retain(|e| !matches!(e, ChannelEntity::Interface | ChannelEntity::Shaft));
+            info.entities.retain(|e| {
+                !matches!(
+                    e,
+                    ChannelEntity::Interface | ChannelEntity::Shaft | ChannelEntity::Tank
+                )
+            });
             (!info.entities.is_empty()).then_some(info)
         })
         .collect()
@@ -183,7 +187,7 @@ impl ColorData {
             ChannelEntity::Branch => self.branch_values.get(id),
             ChannelEntity::SolidNode => self.solid_values.get(id),
             ChannelEntity::Conductor => self.conductor_values.get(id),
-            ChannelEntity::Interface | ChannelEntity::Shaft => None,
+            ChannelEntity::Interface | ChannelEntity::Shaft | ChannelEntity::Tank => None,
         }
         .copied()
     }
@@ -694,6 +698,8 @@ pub struct Snapshot {
     /// Heat-exchanger duty \[W\], keyed by the exchanger branch (steady
     /// results only).
     pub heat_exchangers: HashMap<String, f64>,
+    /// Tank liquid fill fraction and level \[m\] (transient results only).
+    pub tanks: HashMap<String, (f64, f64)>,
 }
 
 pub fn resolve_snapshot(
@@ -801,6 +807,12 @@ pub fn resolve_snapshot(
             }
             for (id, sh) in t.shafts.iter().flatten() {
                 s.shafts.insert(id.clone(), at(&sh.speed));
+            }
+            for (id, tk) in t.tanks.iter().flatten() {
+                if let Some(fill) = at(&tk.fill_fraction).filter(|f| f.is_finite()) {
+                    let level = at(&tk.level).unwrap_or(f64::NAN);
+                    s.tanks.insert(id.to_string(), (fill, level));
+                }
             }
         }
         _ => {}
