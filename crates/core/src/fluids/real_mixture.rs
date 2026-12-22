@@ -963,7 +963,8 @@ impl DaltonMixture {
     /// it; without one the seed is the ideal-gas density at 300 K, clamped
     /// into the components' temperature range.  When the Newton from that
     /// seed does not converge, the flash is solved along the isobar
-    /// ([`Self::isobar_flash`]), whose bracket does not depend on a seed.
+    /// as the root in T of `e(P, T, Y) = target`, whose bracket does not
+    /// depend on a seed.
     /// The result depends on the seed only at the level of the convergence
     /// tolerance: pass a seed that is itself deterministic (the previous
     /// iterate of the same solve), never one taken from a shared cache.
