@@ -282,10 +282,23 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         }
     }
 
-    if let Some(species) = ctx.config.species.as_ref().filter(|s| !s.names.is_empty()) {
+    // The composition names: the ideal-gas species, or the components of the
+    // node's realMixture fluid.
+    let composition: Option<Vec<String>> =
+        openflume_core::fluid_assignment::resolved_fluid_name(&node)
+            .and_then(|f| openflume_core::fluid_assignment::mixture_components(ctx.config, f))
+            .map(<[String]>::to_vec)
+            .or_else(|| {
+                ctx.config
+                    .species
+                    .as_ref()
+                    .filter(|s| !s.names.is_empty())
+                    .map(|s| s.names.clone())
+            });
+    if let Some(names) = composition.filter(|n| !n.is_empty()) {
         section(ui, "Composition");
         let fractions = node.mass_fractions.clone().unwrap_or_default();
-        for name in &species.names {
+        for name in &names {
             let cur = fractions.get(name).copied();
             if let Some(v) = widgets::plain_number(
                 ui,
@@ -311,7 +324,7 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
                 });
             }
         }
-        let sum: f64 = species.names.iter().filter_map(|n| fractions.get(n)).sum();
+        let sum: f64 = names.iter().filter_map(|n| fractions.get(n)).sum();
         ui.horizontal(|ui| {
             let ok = (sum - 1.0).abs() < 1e-9;
             ui.label(RichText::new(format!("Σ = {sum:.6}")).small().color(if ok {
