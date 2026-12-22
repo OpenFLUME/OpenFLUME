@@ -118,12 +118,12 @@ fn single_component_rho_t_state_is_bit_identical_to_the_pure_fluid() {
             s.smass().unwrap().to_bits(),
             "s at {rho}, {t}"
         );
+        let mu = m.transport(&st).mu.unwrap();
+        assert!(mu.is_finite() && mu > 0.0, "mu at {rho}, {t}");
         if st.components[1].unwrap().quality.is_none() {
             assert_eq!(st.cv.to_bits(), s.cvmass().unwrap().to_bits());
+            assert_eq!(mu.to_bits(), s.viscosity().unwrap().to_bits());
         }
-        // CoolProp has no transport model for N₂O, so neither has the
-        // mixture (the pure real fluid reports μ = 0 likewise).
-        assert_eq!(m.transport(&st).mu, None);
     }
 }
 
@@ -660,8 +660,9 @@ fn adapter_at_frozen_composition() {
     assert_eq!(a, b);
     assert!(rel(a.rho, 155.9) < 1e-10 && rel(a.t, 293.0) < 1e-12);
     assert!(a.cp.is_some());
-    // No N₂O viscosity model: μ = 0, the pure real fluid's convention.
-    assert_eq!(a.mu, 0.0);
+    // Wilke's rule between the two components' viscosities.
+    let mu = m.transport(&st).mu.unwrap();
+    assert!(rel(a.mu, mu) < 1e-12, "{} vs {mu}", a.mu);
     let d = f.derivatives_ph(st.p, st.h).unwrap();
     let dual = f
         .state_ph_dual(Dual::new(st.p, 1.0), Dual::new(st.h, 0.0))
@@ -686,15 +687,23 @@ fn adapter_at_frozen_composition() {
 /// pure limit, the binary closed form μ = x₁μ₁/(x₁ + x₂Φ₁₂) +
 /// x₂μ₂/(x₂ + x₁Φ₂₁) with the components' own HEOS values (1e-14 relative),
 /// Wilke's reciprocity Φ₂₁ = Φ₁₂ (μ₂/μ₁)(M₁/M₂), and a mixture value
-/// between the component values for He–N₂ at 300 K.
+/// between the component values, for He–N₂ and He–N₂O at 300 K.
 #[test]
 fn wilke_and_mason_saxena_transport() {
-    let m = mix(&["Helium", "Nitrogen"]);
-    let (p, t) = (5.0e6, 300.0);
-    let pure_n2 = m.state_pt(p, t, &[0.0, 1.0], true).unwrap();
-    let mut s = HeosState::by_name("Nitrogen").unwrap();
-    s.update(InputPair::DmassT, pure_n2.rho, t).unwrap();
-    let tr = m.transport(&pure_n2);
+    // Helium with nitrogen, and with nitrous oxide in the gas (1 MPa, below
+    // its 300 K vapor pressure of 5.9 MPa) on the NISTIR 8209 models.
+    for (gas, p) in [("Nitrogen", 5.0e6), ("NitrousOxide", 1.0e6)] {
+        wilke_and_mason_saxena_transport_of(gas, p);
+    }
+}
+
+fn wilke_and_mason_saxena_transport_of(gas: &str, p: f64) {
+    let m = mix(&["Helium", gas]);
+    let t = 300.0;
+    let pure = m.state_pt(p, t, &[0.0, 1.0], true).unwrap();
+    let mut s = HeosState::by_name(gas).unwrap();
+    s.update(InputPair::DmassT, pure.rho, t).unwrap();
+    let tr = m.transport(&pure);
     assert_eq!(tr.mu.unwrap().to_bits(), s.viscosity().unwrap().to_bits());
     assert_eq!(tr.k.unwrap().to_bits(), s.conductivity().unwrap().to_bits());
 

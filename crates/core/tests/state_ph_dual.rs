@@ -407,7 +407,6 @@ fn frozen_mu_decision_mu_d_is_zero_for_every_fluid_regime_and_seed_while_mu_v_eq
     // per call (+97 %…+201 % of the property-layer cost) vs sub-µs for an
     // analytic partial, and the dropped term is 4–7 orders of magnitude below
     // the ρ-carried terms at the same states (turbulent Darcy ∂f/∂μ is weak).
-    // For N₂O μ ≡ 0 in state_ph, so frozen is exact.
     for f in fixtures() {
         for (regime, ps, hs, _) in states_for(&f) {
             let st = f.fluid.state_ph(ps, hs).unwrap();
@@ -566,6 +565,5 @@ fn soak_survives_2000_interleaved_calls_then_revalidates_against_fd() {
         dh,
     );
     assert!(rel_err(sd.rho.d, fd) < 1e-6);
-    assert_eq!(sd.mu.v, 0.0); // N₂O safeViscosity ⇒ frozen μ is exact
-    assert_eq!(sd.mu.d, 0.0);
+    assert_eq!(sd.mu.d, 0.0); // frozen μ
 }

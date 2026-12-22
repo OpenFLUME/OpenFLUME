@@ -49,8 +49,8 @@ impl MixturePh {
 /// flash tolerance, and an evaluation and the publication of the same
 /// `(P, h, Y)` from the same state are bit-identical.  Viscosity by Wilke's
 /// rule at the converged state (`DaltonMixture::transport`); a present
-/// component without a viscosity model (N₂O on HEOS) gives μ = 0, as a pure
-/// node of it does.
+/// component without a viscosity model gives μ = 0, as a pure node of it
+/// does.
 pub fn mixture_state_ph(
     ctx: &SolverContext,
     seed: &StepState,

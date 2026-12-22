@@ -258,33 +258,55 @@ fn solve_refuses_an_invalid_model_with_exit_2() {
 /// A real fluid without a viscosity model runs on the μ = 0 fallback; the
 /// model is valid, but `validate` and `solve` say so when an element reads μ.
 #[test]
-fn a_fluid_without_a_viscosity_model_is_valid_with_a_warning() {
+fn a_fluid_without_a_transport_model_is_valid_with_a_warning() {
     let venturi = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../core/tests/golden/builders/nitrous-oxide-cavitating-venturi-steady.fn"
     );
-    // The venturi law does not read μ: no warning.
-    let quiet_venturi = run(&["validate", venturi]);
-    assert_eq!(quiet_venturi.code, 0, "stderr: {}", quiet_venturi.stderr);
-    assert!(
-        !quiet_venturi.stderr.contains("no viscosity model"),
-        "stderr: {}",
-        quiet_venturi.stderr
-    );
-    // A Colebrook pipe in its place reads μ.
     let tmp = TempDir::new().unwrap();
-    let path = tmp.path().join("n2o-pipe.fn");
+    // Nitrous oxide has the NISTIR 8209 transport models: a Colebrook pipe
+    // in place of the venturi reads μ and draws no warning.
+    let n2o_pipe = tmp.path().join("n2o-pipe.fn");
     let text = std::fs::read_to_string(venturi).unwrap().replace(
         r#"cavitatingVenturi data: {"label":"Cavitating venturi","throatArea":0.0000049087,"cd":0.84,"recoveryFactor":0.55}"#,
         r#"pipe data: {"label":"Line","length":1,"diameter":0.002,"roughness":0.0000015}"#,
     );
     assert!(text.contains("pipe data"));
-    std::fs::write(&path, text).unwrap();
+    std::fs::write(&n2o_pipe, text).unwrap();
+    let out = run(&["validate", n2o_pipe.to_str().unwrap()]);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert!(!out.stderr.contains("warning:"), "stderr: {}", out.stderr);
+
+    // Hydrogen sulfide has no conductivity model: the correlation on `conv`
+    // reads k = 0.
+    let path = tmp.path().join("h2s-convection.json");
+    let model_json = serde_json::json!({
+        "meta": { "name": "h2s", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "realFluid", "params": { "fluidName": "HydrogenSulfide" } },
+        "nodes": [
+            { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+            { "id": "M", "type": "internal", "x": 100, "y": 0, "pressure": 1.5e5, "temperature": 300 },
+            { "id": "B", "type": "boundary", "x": 200, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ],
+        "solidNodes": [
+            { "id": "W", "type": "solid", "x": 100, "y": 100, "temperature": 350, "mass": 1, "cp": 500 }
+        ],
+        "branches": [
+            { "id": "b1", "from": "A", "to": "M", "component": { "type": "orifice", "area": 1e-5, "cd": 0.6 } },
+            { "id": "b2", "from": "M", "to": "B", "component": { "type": "orifice", "area": 1e-5, "cd": 0.6 } }
+        ],
+        "conductors": [
+            { "id": "conv", "from": "M", "to": "W", "type": { "kind": "convection", "area": 0.01,
+                "correlation": { "model": "dittusBoelter", "diameter": 0.02, "flowArea": 3e-4 } } }
+        ]
+    });
+    std::fs::write(&path, model_json.to_string()).unwrap();
     let model = path.to_str().unwrap();
     let out = run(&["validate", model]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     assert!(
-        out.stderr.contains("warning:") && out.stderr.contains("no viscosity model"),
+        out.stderr.contains("warning:") && out.stderr.contains("no thermal-conductivity model"),
         "stderr: {}",
         out.stderr
     );
@@ -301,7 +323,7 @@ fn a_fluid_without_a_viscosity_model_is_valid_with_a_warning() {
 
     let solved = run(&["solve", model]);
     assert!(
-        solved.stderr.contains("no viscosity model"),
+        solved.stderr.contains("no thermal-conductivity model"),
         "stderr: {}",
         solved.stderr
     );
@@ -1079,22 +1101,22 @@ fn a_fogged_mixture_reports_its_condensate() {
     assert!(v["Helium.condensateFraction"].is_null());
     let p_n2o = f(&v["NitrousOxide.partialPressure"]);
     assert!((p_n2o - 5.04e6).abs() < 0.01e6, "{p_n2o}");
-    // Nitrous oxide has no HEOS viscosity model: unavailable, never 0.
-    assert!(v["viscosity"].is_null(), "{v}");
+    // Wilke's rule over helium and the NISTIR 8209 N2O viscosity.
+    assert!(f(&v["viscosity"]) > 0.0, "{v}");
+    // Xenon has no HEOS viscosity model: unavailable, never 0.
     let text = run(&[
         "fluids",
         "props",
         "--mixture",
-        "Helium:0.005,NitrousOxide:0.995",
+        "Helium:0.5,Xenon:0.5",
         "-P",
-        "6e6",
+        "1e5",
         "-T",
-        "293",
+        "300",
     ]);
     assert_eq!(text.code, 0);
     assert!(
-        text.stdout
-            .contains("n/a (no viscosity model for NitrousOxide)"),
+        text.stdout.contains("n/a (no viscosity model for Xenon)"),
         "{}",
         text.stdout
     );

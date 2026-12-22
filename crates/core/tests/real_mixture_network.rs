@@ -220,9 +220,9 @@ fn helium_pressurization_of_nitrous_oxide_conserves_each_species() {
     assert!(p.last().unwrap() > &p[0], "helium raises the tank pressure");
     let he = series(&r, "tank", "he");
     assert!(he.last().unwrap() > &he[0]);
-    // N₂O has no HEOS viscosity model: the mixture reports none, as a pure
-    // N₂O node does (the rows use μ = 0).
-    assert!(n.properties.viscosity.is_none());
+    // Wilke's rule between helium and the NISTIR 8209 N₂O viscosity.
+    let mu = n.properties.viscosity.as_ref().unwrap();
+    assert!(mu.iter().all(|m| m.is_finite() && *m > 0.0), "{mu:?}");
     // Nearly all of the N₂O is condensed at 60 bar, 293 K.
     let cond = n.condensate_fractions.as_ref().unwrap();
     assert!(cond["n2o"][0] > 0.99, "{}", cond["n2o"][0]);

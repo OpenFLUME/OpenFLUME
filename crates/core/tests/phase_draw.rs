@@ -479,10 +479,11 @@ fn draw_round_trips_through_the_text_format() {
 /// the saturated-vapor isentrope).  Tolerances as in
 /// `analytic_jacobian.rs`: 1e-4 relative on P and ṁ columns, 5e-2 on h
 /// columns (the production FD is the inaccurate side there), 1e-9 of the
-/// row scale absolute.  N₂O has no viscosity model, so frozen μ drops no
-/// friction term.  The third case starts the tank at x = 0.995 with a step
-/// of 0.05 s, so the liquid draw exceeds the step-start inventory and the
-/// stream is the inventory-limited blend.
+/// row scale absolute.  The analytic pipe row holds μ frozen (see
+/// `state_ph_dual`); the friction factor's μ dependence it drops is inside
+/// these tolerances.  The third case starts the tank at x = 0.995 with a
+/// step of 0.05 s, so the liquid draw exceeds the step-start inventory and
+/// the stream is the inventory-limited blend.
 #[test]
 fn the_draw_jacobian_matches_finite_differences() {
     for (momentum_flux, quality, dt) in [

@@ -791,8 +791,8 @@ pub struct TransportWarning {
 /// viscosity unless it is on the curated list or declares `params.transport =
 /// "external"`; this reports the cases it lets through:
 ///
-/// * a curated fluid without viscosity (NitrousOxide in the current build),
-///   when a branch or conductor that reads μ ([`branch_reads_viscosity`],
+/// * a curated fluid without viscosity (none in the shipped catalog), when
+///   a branch or conductor that reads μ ([`branch_reads_viscosity`],
 ///   [`conductor_reads_viscosity`]) touches one of its nodes;
 /// * a fluid without thermal conductivity, when a convection conductor that
 ///   evaluates a correlation touches one of its nodes (fixed-`h` convection
