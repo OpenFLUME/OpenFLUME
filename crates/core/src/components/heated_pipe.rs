@@ -496,23 +496,24 @@ impl BranchComponent for HeatedPipe {
                 PathRegion::Liquid => t_wall > t_up,
                 _ => t_wall < t_up,
             };
-            if toward_dome && cp > 0.0 {
-                if let Some(edges) = self.dome_edges(fluid, p)? {
-                    let inlet = PathInlet {
-                        region,
-                        h,
-                        t: t_up,
-                        cp,
-                    };
-                    return Ok(path_heat(
-                        mdot_abs,
-                        self.ua,
-                        self.ua,
-                        t_wall,
-                        inlet,
-                        Some(&edges),
-                    ));
-                }
+            if toward_dome
+                && cp > 0.0
+                && let Some(edges) = self.dome_edges(fluid, p)?
+            {
+                let inlet = PathInlet {
+                    region,
+                    h,
+                    t: t_up,
+                    cp,
+                };
+                return Ok(path_heat(
+                    mdot_abs,
+                    self.ua,
+                    self.ua,
+                    t_wall,
+                    inlet,
+                    Some(&edges),
+                ));
             }
         }
         if !(cp > 0.0) {
