@@ -76,6 +76,17 @@ pub fn solve_steady(
     // invalid model, and solve the resolved clone.
     let resolved = resolve_valid_config(input, "solveSteady")?;
     let config: &NetworkConfig = &resolved;
+    // Validation follows `settings.mode`, so a transient model solved steady
+    // passes it; a tank has no steady form (its zones balance storage).
+    let tanks = config.tanks.as_deref().unwrap_or(&[]);
+    if !tanks.is_empty() {
+        return Err(SolverError::InvalidModel {
+            issues: tanks
+                .iter()
+                .map(|t| crate::validate::ValidationIssue::TankNeedsTransient { id: t.id.clone() })
+                .collect(),
+        });
+    }
     let mut ctx = build_solver_context_resolved(&resolved)?;
     refuse_isolated_nodes(&ctx)?;
     let mut state = create_initial_state(&ctx, config)?;

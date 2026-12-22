@@ -1004,3 +1004,20 @@ fn the_two_zone_feed_example_is_independent_of_the_surface_coefficient() {
             .all(|q| q.abs() < 1e-6)
     );
 }
+
+/// A steady solve of a transient model with a tank (the command line's
+/// `--mode steady`) is refused with the validation issue of a steady tank,
+/// since validation follows `settings.mode`.
+#[test]
+fn a_steady_solve_of_a_tank_model_is_refused() {
+    use openflume_core::solver::{SolverError, solve_steady};
+    use openflume_core::validate::ValidationIssue;
+    let c = cfg(tank(0.1, 1.0, 0.8, 0.3, 0.0, 100.0));
+    match solve_steady(&c, Default::default()) {
+        Err(SolverError::InvalidModel { issues }) => assert!(matches!(
+            issues.as_slice(),
+            [ValidationIssue::TankNeedsTransient { id }] if id.as_str() == "run"
+        )),
+        other => panic!("{:?}", other.map(|r| r.converged)),
+    }
+}
