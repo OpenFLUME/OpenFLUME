@@ -932,3 +932,42 @@ fn a_dry_band_without_a_film_law_convects_to_the_ullage() {
         );
     }
 }
+
+/// A band spanning the whole sphere, half wetted: its conductors carry
+/// h·w·A·(T_w − T_L) to the liquid and h·(1 − w)·A·(T_w − T_U) to the
+/// ullage, with w = z/D the wetted height fraction at the reported level,
+/// which for a sphere zone is also the wetted area fraction (Archimedes'
+/// hat-box theorem).  To 1e-9 per sample.
+#[test]
+fn a_partly_wetted_band_splits_its_conductance_by_the_wetted_fraction() {
+    let pi = std::f64::consts::PI;
+    let d = openflume_core::math::cbrt(6.0 * V_TANK / pi);
+    let area = pi * d * d;
+    let t_s = n2o().saturation(4.8e6).unwrap().tsat;
+    let mut doc = banded(0.05, 0.5, None);
+    doc["tanks"][0]["wallBands"][0]["z"] = json!([0.0, d]);
+    doc["solidNodes"][0]["temperature"] = json!(t_s + 10.0);
+    doc["conductors"][0]["type"]["area"] = json!(area);
+    doc["conductors"][1]["type"]["area"] = json!(area);
+    let r = transient_json(doc);
+    assert!(r.converged);
+    let t = tank_of(&r, "run");
+    let wall = &r.solid_nodes.as_ref().unwrap()["wall"].temperature;
+    let c = r.conductors.as_ref().unwrap();
+    for k in 1..r.times.len() {
+        let w = t.level[k] / d;
+        assert!(w > 0.45 && w < 0.55, "sample {k}: w = {w}");
+        let ql = 50.0 * w * area * (wall[k] - r.nodes["liq"].temperature[k]);
+        let qv = 20.0 * (1.0 - w) * area * (wall[k] - r.nodes["ull"].temperature[k]);
+        assert!(
+            (c["wl"].heat_rate[k] / ql - 1.0).abs() < 1e-9,
+            "sample {k}: {} vs {ql}",
+            c["wl"].heat_rate[k]
+        );
+        assert!(
+            (c["wv"].heat_rate[k] / qv - 1.0).abs() < 1e-9,
+            "sample {k}: {} vs {qv}",
+            c["wv"].heat_rate[k]
+        );
+    }
+}
