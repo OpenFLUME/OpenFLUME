@@ -211,6 +211,20 @@ pub struct CompositionReport {
     pub condensate_fractions: IndexMap<String, f64>,
 }
 
+/// The liquid share of a component's mass: 1 − q inside its dome, 1 for a
+/// component that is liquid at its partial density, 0 for a vapor or
+/// supercritical one and for an absent one.
+fn condensate_fraction(c: &Option<crate::fluids::ComponentState>) -> f64 {
+    match c {
+        Some(c) => match (c.quality, c.phase) {
+            (Some(q), _) => 1.0 - q,
+            (None, FluidPhase::Liquid) => 1.0,
+            (None, _) => 0.0,
+        },
+        None => 0.0,
+    }
+}
+
 /// The composition results of mixture node `node` at its published state
 /// (ρ, T, Y); `None` for a node of a pure fluid, or when the state cannot
 /// be evaluated (the fractions are then NaN, as other failed reporting
@@ -236,10 +250,7 @@ pub fn composition_report(
         mole_fractions: keyed(st.as_ref().map_or_else(nan, |s| s.mole_fractions.clone())),
         partial_pressures: keyed(st.as_ref().map_or_else(nan, MixtureState::partial_pressures)),
         condensate_fractions: keyed(st.as_ref().map_or_else(nan, |s| {
-            s.condensate_fractions()
-                .into_iter()
-                .map(|c| c.unwrap_or(0.0))
-                .collect()
+            s.components.iter().map(condensate_fraction).collect()
         })),
     })
 }

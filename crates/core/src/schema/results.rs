@@ -462,9 +462,9 @@ pub struct SteadyNodeResult {
         deserialize_with = "nan::opt_map"
     )]
     pub partial_pressures: Option<IndexMap<String, f64>>,
-    /// Condensate mass fraction of each component of a realMixture node (the
-    /// share of the component's mass that is liquid fog; 0 outside its dome
-    /// or when absent).
+    /// Condensate mass fraction of each component of a realMixture node: the
+    /// liquid share of the component's mass (1 − quality inside its dome, 1
+    /// for a liquid component, 0 for a vapor, supercritical or absent one).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

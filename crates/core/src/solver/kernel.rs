@@ -3725,6 +3725,7 @@ pub fn probe_jacobians(
             for k in 0..dof.n_iface {
                 xv[dof.position_col(k)] = state.iface_x[k];
             }
+            super::mixture::fill_mass_fractions(ctx, state, dof, &mut xv);
             xv
         }
     };

@@ -248,8 +248,11 @@ impl Newton<'_> {
     pub(super) fn bound_orifice_pressure_drop(&self, io: &KernelIo<'_>, xt: &mut [f64]) {
         for &node in self.orifice_nodes {
             let f = &io.ctx.node_fluid[node];
+            // A mixture node is compressible as a pure two-phase one is:
+            // anything but an all-liquid state.
             let gas = f.metadata().ideal_gas.is_some()
-                || (f.capabilities().two_phase && io.state.phase(node) != Some(FluidPhase::Liquid));
+                || ((f.capabilities().two_phase || io.ctx.node_mixture[node].is_some())
+                    && io.state.phase(node) != Some(FluidPhase::Liquid));
             if !gas {
                 continue;
             }
