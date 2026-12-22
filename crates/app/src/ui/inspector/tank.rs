@@ -1,5 +1,5 @@
 //! Two-zone tank panel: identity and the two zones, the geometry, the fill
-//! limits, the heat-transfer laws of the liquid surface, separation, the
+//! limits, the heat- and mass-transfer laws of the liquid surface, separation, the
 //! acceleration and its schedule, the wall bands (with a pick on the canvas
 //! for their solid and conductors), and the model's validation messages for
 //! the tank.
@@ -7,10 +7,11 @@
 //! Also the "Tank" section of a zone node's panel.
 
 use egui::{Id, Ui};
+use openflume_core::fluid_assignment::resolve_fluid_spec;
 use openflume_core::param_bindings::resolve_network_parameters_typed;
 use openflume_core::schema::{
-    ConductorType, CylinderHeads, SolidKind, SurfaceHeatTransfer, SurfaceLaw, Tank, TankGeometry,
-    TankSeparation, TankShape, WallCondensation,
+    ConductorType, CylinderHeads, FluidModelKind, SolidKind, SurfaceHeatTransfer, SurfaceLaw,
+    SurfaceMassTransfer, Tank, TankGeometry, TankSeparation, TankShape, WallCondensation,
 };
 use openflume_core::validate::issue::EntityKind;
 use openflume_core::validate::tanks::validate_tanks;
@@ -378,9 +379,11 @@ fn surface(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &Ta
     }
     hint(
         ui,
-        "The surface is at the saturation temperature of the ullage pressure. Interfacial \
-         coefficients are empirical: enter the values for your case.",
+        "The surface is at the saturation temperature of the vapor pressure over it: the \
+         ullage pressure, or the vapor's partial pressure with a gas in the ullage. \
+         Interfacial coefficients are empirical: enter the values for your case.",
     );
+    mass_transfer(ui, store, ctx, salt, tank);
     let separations: Vec<(TankSeparation, &str)> = TankSeparation::ALL
         .iter()
         .map(|s| (*s, separation_label(*s)))
@@ -394,6 +397,79 @@ fn surface(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &Ta
     ) {
         store.update_tank(id, |t| t.separation = s);
     }
+}
+
+/// The diffusion of the vapor through the gas of a `realMixture` ullage,
+/// shown when the ullage is one or the tank has the fields.  Entering one
+/// field before the other leaves the other at 0, which validation refuses
+/// until it is set; clearing either removes both.
+fn mass_transfer(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &Tank) {
+    let id = tank.id.as_str();
+    let mixture = ctx
+        .config
+        .nodes
+        .iter()
+        .find(|n| n.id == tank.ullage)
+        .is_some_and(|n| resolve_fluid_spec(ctx.config, n).model == FluidModelKind::RealMixture);
+    let mt = tank.interface.mass_transfer.as_ref();
+    if !mixture && mt.is_none() {
+        return;
+    }
+    for (diffusion, label, quantity, unit) in [
+        (
+            true,
+            "Diffusion coefficient",
+            Q::Dimensionless,
+            Some("m²/s"),
+        ),
+        (false, "Film thickness", Q::Length, None),
+    ] {
+        let value = mt.map(|m| {
+            if diffusion {
+                m.diffusion_coefficient
+            } else {
+                m.film_thickness
+            }
+        });
+        match set_number(unit_number(
+            ui,
+            Id::unique((salt, label)),
+            ctx,
+            label,
+            quantity,
+            unit,
+            value,
+            true,
+        )) {
+            Some(Some(v)) => {
+                store.update_tank(id, |t| {
+                    let m = t
+                        .interface
+                        .mass_transfer
+                        .get_or_insert(SurfaceMassTransfer {
+                            diffusion_coefficient: 0.0,
+                            film_thickness: 0.0,
+                        });
+                    if diffusion {
+                        m.diffusion_coefficient = v;
+                    } else {
+                        m.film_thickness = v;
+                    }
+                });
+            }
+            Some(None) => {
+                store.update_tank(id, |t| t.interface.mass_transfer = None);
+            }
+            None => {}
+        }
+    }
+    hint(
+        ui,
+        "The vapor diffuses through a stagnant film of the ullage gas: the binary \
+         diffusion coefficient of the pair at the tank's pressure and temperature, and the \
+         film thickness. The evaporation rate scales with their ratio. Neither has a \
+         default.",
+    );
 }
 
 fn acceleration(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &Tank) {

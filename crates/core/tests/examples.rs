@@ -1044,7 +1044,7 @@ fn no_shipped_example_or_variant_sets_a_tolerance_below_real_fluid_rounding() {
         .iter()
         .map(|e| e["slug"].as_str().unwrap())
         .collect();
-    assert_eq!(slugs.len(), 30);
+    assert_eq!(slugs.len(), 31);
     for slug in slugs {
         let base = example(slug);
         assert!(solver_settings_warnings(&base).is_empty(), "{slug}");

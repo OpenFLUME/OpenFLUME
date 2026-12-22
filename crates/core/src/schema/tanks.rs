@@ -179,8 +179,8 @@ impl SurfaceHeatTransfer {
 /// thickness `film_thickness` \[m\] over the surface, across which the
 /// vapor diffuses with the binary diffusion coefficient
 /// `diffusion_coefficient` \[m²/s\] and the gas does not move.  Neither has
-/// a default: no measured diffusion coefficient exists for most
-/// propellant–pressurant pairs, and the film thickness is empirical.
+/// a default: the diffusion coefficient depends on the gas pair, the
+/// pressure and the temperature, and the film thickness is empirical.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SurfaceMassTransfer {
