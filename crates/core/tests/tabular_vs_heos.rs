@@ -78,8 +78,9 @@ struct Expect {
     /// Elements held on a saturation line by a tank (JSON pointers, e.g.
     /// `/nodes/runLiquid`): their phase label and the properties that are
     /// undefined or switch branch at the line (quality, c_p, c_v, sound
-    /// speed, and the Reynolds and Mach numbers and drawn quality of the
-    /// branches that carry the stream) are dropped from both results, since
+    /// speed, thermal conductivity, and the Reynolds and Mach numbers and
+    /// drawn quality of the branches that carry the stream) are dropped from
+    /// both results, since
     /// which side of the line the last bit of h falls on differs between
     /// the backends.  Every other field is compared.
     dome_edge: &'static [&'static str],
@@ -172,13 +173,14 @@ const fn noise(tol: f64, noise: f64) -> Expect {
 }
 
 /// The fields of [`Expect::dome_edge`].
-const DOME_EDGE_FIELDS: [&str; 9] = [
+const DOME_EDGE_FIELDS: [&str; 10] = [
     "phase",
     "quality",
     "condensateFractions",
     "specificHeat",
     "cv",
     "speedOfSound",
+    "thermalConductivity",
     "reynolds",
     "mach",
     "drawnQuality",
