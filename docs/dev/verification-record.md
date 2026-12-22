@@ -77,7 +77,11 @@ with the same comparison code: 16,329 near-critical cells, 0 failures, worst
 4.5e-10. Both CoolProp and `openflume-heos` refuse the same 20 of those 919
 states. Accepted deviations and their evidence are in
 `crates/heos/tests/common/mod.rs`. The incompressible backend agrees with
-native CoolProp 7.2.0 to 1e-12 relative or better.
+native CoolProp 7.2.0 to 1e-12 relative or better. CoolProp has no nitrous
+oxide transport models, so the 982 N₂O viscosity and conductivity cells of
+the coolprop-wasm tables and the 132 of the near-critical tables are not
+compared; the port's values there must be finite and positive, and
+`crates/heos/tests/n2o_transport.rs` checks them (section 2).
 
 ### Tabular → HEOS
 
@@ -371,6 +375,48 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   moves. The N₂O self-pressurizing feed example draws liquid into its feed
   line, and its injector flow at 4 s moves from 0.254 to 0.320 kg/s on both
   backends; every other example is bit-identical on both backends.
+- **Nitrous oxide transport** (0.5.3). 0.4.1 to 0.5.2 had no N₂O viscosity
+  or conductivity, as CoolProp has none: μ = 0, k absent, Re = ∞.
+  `openflume-heos` adds the extended corresponding-states models of
+  REFPROP 10 (Huber, NISTIR 8209, 2018, doi:10.6028/NIST.IR.8209, §6.11.2;
+  nitrogen reference fluid; stated uncertainty, k = 2, 5 % in the gas, 10 %
+  for the saturated-liquid viscosity, 5 % for the liquid conductivity above
+  277 K below 35 MPa) on CoolProp's ECS code (`TransportData::nitrous_oxide`,
+  `fluids.bin` unchanged). They give the NISTIR 8209 check values,
+  η* = 13.86694 µPa·s and λ = 100.6284 mW/(m·K) to the printed digits, and
+  η = 90.969471 against the printed 90.96945 µPa·s (2.3e-7; cause not
+  identified). Against REFPROP 10 in the NIST Chemistry WebBook they agree
+  to 1.6e-6 over 2927 states, with two rules that reproduce NIST REFPROP
+  10's implementation of the published model and are not stated in NISTIR
+  8209. (1) θ = φ = 1 where ρ < ρc and p ρc0 Tc0/(ρc Tc) < 1.1 pc0, which
+  also avoids the conformal solver's failures in the dilute gas: WebBook
+  values agree with the exact conformal state to 1e-7 on the liquid side
+  and with θ = φ = 1 to 1e-7 on the vapor side, and the switch brackets to
+  ρc within 0.1 % and to 8.4130–8.4135 MPa on the 318–500 K isotherms,
+  where 1.1 pc0 ρc Tc/(ρc0 Tc0) = 8.4132 MPa. (2) λc ≤ λ_background: the
+  WebBook's near-critical conductivities equal twice the background to
+  within 7e-4. NISTIR 6650 (Chichester and Huber, 2008,
+  doi:10.6028/NIST.IR.6650) does not state them either; Bell and Laesecke
+  (2016, Purdue Refrigeration Conference paper 2287, §1.1) write that the
+  conformal-state algorithm "is not adequately described in the existing
+  literature". Huber et al. 2003 (doi:10.1021/ie0300880), Klein et al.
+  1997 (doi:10.1016/S0140-7007(96)00073-4) and McLinden et al. 2000
+  (doi:10.1016/S0140-7007(99)00024-9) are closed access and unchecked for
+  either rule. Known limitation, user manual §5.4: rule (1) makes μ jump by
+  5.22 % and k by 4.29 % across ρc above Tc, and by 4.90 % and 1.38 %
+  across 8.41 MPa, on 1 mK steps; bounded at 5.3 %, 4.3 %, 5.0 % and 1.4 %
+  by `the_conformal_switch_steps_are_bounded`
+  (`crates/heos/tests/n2o_transport.rs`).
+  Moved goldens: `nitrous-oxide-cavitating-venturi` and its steady variant
+  gain node `viscosity` and `thermalConductivity` and finite Reynolds
+  numbers, every other field within `REAL_TOL_FLOOR` (6.8e-12 and 0;
+  exemption `N2O_TRANSPORT` in `crates/core/tests/examples_golden.rs`);
+  the N₂O μ and k fields of `golden/real_fluid_cases.json` are held to
+  finite and positive (`transport_added` in
+  `crates/core/tests/real_fluid_golden.rs`). Of the shipped examples only
+  the N₂O self-pressurizing feed moves, on both backends and in both
+  modes: it gains the same fields and no other value changes, since its
+  feed line has a fixed friction factor and the injector does not read μ.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

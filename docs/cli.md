@@ -213,7 +213,7 @@ fluid NAME do not apply. The listing gives `pressure`, `temperature`,
 `NAME.massFraction`, `NAME.moleFraction`, `NAME.partialPressure` and
 `NAME.condensateFraction` for each component. The condensate fraction is the
 liquid share of a component inside its dome and `—` (`null`) outside it. A
-component with no viscosity model, such as nitrous oxide, makes the mixture
+component with no viscosity model, such as xenon, makes the mixture
 viscosity and conductivity `n/a`.
 
 ## sweep

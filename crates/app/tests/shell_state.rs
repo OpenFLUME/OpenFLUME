@@ -107,9 +107,11 @@ fn errors_win_over_warnings_on_the_same_element() {
 
 #[test]
 fn a_flagged_row_tooltip_names_the_readiness_check_and_its_detail() {
+    // Hydrogen sulfide has a viscosity model and no thermal-conductivity
+    // model, so the convection correlation `cv` reads k = 0.
     let mut c = cfg("x");
     c.fluid = serde_json::from_value(
-        json!({ "model": "realFluid", "params": { "fluidName": "NitrousOxide" } }),
+        json!({ "model": "realFluid", "params": { "fluidName": "HydrogenSulfide" } }),
     )
     .unwrap();
     c.nodes.push(
@@ -118,17 +120,31 @@ fn a_flagged_row_tooltip_names_the_readiness_check_and_its_detail() {
         ))
         .unwrap(),
     );
+    c.solid_nodes = Some(vec![
+        serde_json::from_value(json!(
+            { "id": "W", "type": "solid", "x": 100, "y": 200, "temperature": 300, "mass": 1, "cp": 500 }
+        ))
+        .unwrap(),
+    ]);
+    c.conductors = Some(vec![
+        serde_json::from_value(json!(
+            { "id": "cv", "from": "A", "to": "W",
+              "type": { "kind": "convection", "area": 0.01,
+                "correlation": { "model": "dittusBoelter", "diameter": 0.02, "flowArea": 3e-4 } } }
+        ))
+        .unwrap(),
+    ]);
     let (errors, warns) = flagged_elements(&c, &[]);
-    let (status, tip) = element_status("b1", &errors, &warns);
+    let (status, tip) = element_status("cv", &errors, &warns);
     assert_eq!(status, RowStatus::Warn);
     let tip = tip.unwrap();
     assert!(
         tip.starts_with(
-            "Check fluid transport properties: Real fluid \"NitrousOxide\" has no viscosity model"
+            "Check fluid transport properties: Real fluid \"HydrogenSulfide\" has no thermal-conductivity model"
         ),
         "{tip}"
     );
-    assert!(tip.contains("(b1)"), "{tip}");
+    assert!(tip.contains("on cv"), "{tip}");
     assert_eq!(
         element_status("C", &errors, &warns),
         (
@@ -139,7 +155,8 @@ fn a_flagged_row_tooltip_names_the_readiness_check_and_its_detail() {
             )
         )
     );
-    // The boundary nodes carry no μ-reading closure of their own.
+    // The pipe and the boundary nodes carry no k-reading closure.
+    assert_eq!(element_status("b1", &errors, &warns).0, RowStatus::None);
     assert_eq!(element_status("A", &errors, &warns).0, RowStatus::None);
 }
 

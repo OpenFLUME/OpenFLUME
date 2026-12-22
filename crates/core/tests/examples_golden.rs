@@ -260,6 +260,16 @@ fn with_the_0_4_1_closed_valve_leak(config: &mut NetworkConfig) {
     assert!(patched > 0, "no valve without leakage");
 }
 
+/// Exemption: the 0.4.1 goldens solve nitrous oxide with μ = 0 (CoolProp has
+/// no N₂O transport models); `openflume-heos` adds the NISTIR 8209 ones. The
+/// nodes gain `viscosity` and `thermalConductivity` and the Reynolds numbers
+/// turn finite. No other field moves: the venturi and area-change models do
+/// not read μ, so the cases keep `REAL_TOL_FLOOR`.
+const N2O_TRANSPORT: Expect = Expect {
+    allowed_structural: &[".viscosity", ".thermalConductivity", ".reynolds"],
+    ..real(REAL_TOL_FLOOR)
+};
+
 /// [`ANALYTIC`] on the 0.4.1 closed-valve leak.
 const ANALYTIC_041_LEAK: Expect = Expect {
     config_patch: Some(with_the_0_4_1_closed_valve_leak),
@@ -1298,20 +1308,25 @@ golden!(
     "cryogenic-line-chilldown-two-phase",
     moved(real(REAL_TOL_FLOOR), 2e-2)
 );
-// Measured 6.8e-12.
-golden!(
-    n2o_venturi,
-    "builders",
-    "nitrous-oxide-cavitating-venturi",
-    real(REAL_TOL_FLOOR)
-);
-// Bit identical (measured 0).
-golden!(
-    n2o_venturi_steady,
-    "builders",
-    "nitrous-oxide-cavitating-venturi-steady",
-    real(REAL_TOL_FLOOR)
-);
+// Measured 6.8e-12 (`N2O_TRANSPORT`).
+#[test]
+fn n2o_venturi() {
+    check_with(
+        "builders",
+        "nitrous-oxide-cavitating-venturi",
+        N2O_TRANSPORT,
+    );
+}
+
+// Bit identical (measured 0; `N2O_TRANSPORT`).
+#[test]
+fn n2o_venturi_steady() {
+    check_with(
+        "builders",
+        "nitrous-oxide-cavitating-venturi-steady",
+        N2O_TRANSPORT,
+    );
+}
 
 /// The comparator tells null, NaN, +∞ and −∞ apart (the goldens spell each
 /// one; `support::js_value` encodes the Rust side the same way).  The only

@@ -55,13 +55,12 @@ pub fn darcy_friction_factor<S: Scalar>(
     po: f64,
 ) -> S {
     // Re = NaN arises at mdot = 0 with a zero-viscosity fluid (0/0), and
-    // Re = ±∞ when the viscosity model returns exactly 0 (NitrousOxide's HEOS
-    // backend ships no viscosity model — mu ≡ 0): the dual div guard yields
-    // Re.v = ±∞ with Re.d = 0.  The scalar path evaluates
-    // swameeJain(∞) = 0.25/log10(ε/3.7D)² — the fully-rough limit, constant
-    // in Re — so both paths return that constant (derivative 0).  Letting the
-    // ∞ flow through pow/log10 turns 0·∞ into NaN downstream, which poisoned
-    // every Pipe/Bend momentum row for NitrousOxide networks.
+    // Re = ±∞ when the viscosity is exactly 0 (a fluid without a viscosity
+    // model, mu ≡ 0): the dual div guard yields Re.v = ±∞ with Re.d = 0.
+    // The scalar path evaluates swameeJain(∞) = 0.25/log10(ε/3.7D)² — the
+    // fully-rough limit, constant in Re — so both paths return that constant
+    // (derivative 0).  Letting the ∞ flow through pow/log10 would turn 0·∞
+    // into NaN downstream in every Pipe/Bend momentum row of such a fluid.
     if !re.value().is_finite() {
         return S::constant(swamee_jain_f64(f64::INFINITY, eps_over_d, sj));
     }

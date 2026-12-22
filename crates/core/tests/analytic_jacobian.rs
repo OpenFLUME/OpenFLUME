@@ -25,7 +25,7 @@
 //!  * `muBound` — momentum-row (P, h)-of-upstream-node entries ONLY: the
 //!    analytic path deliberately freezes viscosity (μ.d ≡ 0), dropping the
 //!    ∂dP/∂μ·∂μ/∂seed friction term FD sees.  Computed from first principles
-//!    and multiplied by `MU_MARGIN = 1.5`; exactly zero for NitrousOxide.
+//!    and multiplied by `MU_MARGIN = 1.5`.
 
 mod support;
 
@@ -251,8 +251,8 @@ fn row_label(ctx: &SolverContext, i: usize) -> String {
 
 /// First-principles bound on the frozen-μ gap for momentum rows:
 /// |(∂dP/∂μ)·(∂μ/∂seed)| with ∂dP/∂μ from the branch component and ∂μ/∂seed
-/// from `state_ph` FDs.  Zero where μ ≡ 0 (NitrousOxide) or the row has no
-/// internal upstream node.
+/// from `state_ph` FDs.  Zero where μ ≡ 0 or the row has no internal
+/// upstream node.
 fn compute_mu_bounds(ctx: &SolverContext, x: &[f64]) -> Vec<Vec<f64>> {
     let (n_int, n_branch) = (ctx.n_int, ctx.n_branch);
     let fluid: &SharedFluid = &ctx.fluid;

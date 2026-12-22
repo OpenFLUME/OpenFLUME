@@ -285,9 +285,9 @@ fn errors_are_heos_errors() {
         assert_eq!(s.update(pair, a, b), h.update(pair, a, b), "{pair:?}");
     }
     // A fluid without transport models: NoModel exactly as HEOS.
-    let t2 = tables("NitrousOxide");
+    let t2 = tables("OrthoHydrogen");
     let mut s = TabularState::new(t2);
-    let mut h = HeosState::by_name("NitrousOxide").unwrap();
+    let mut h = HeosState::by_name("OrthoHydrogen").unwrap();
     s.update(InputPair::PT, 1.0e5, 300.0).unwrap();
     h.update(InputPair::PT, 1.0e5, 300.0).unwrap();
     assert!(s.is_tabular());
