@@ -1,0 +1,138 @@
+// Fluid Network config v2
+network "LH2 tank no-vent fill (two-zone tank)" {
+settings: {"mode":"transient","dt":2.5,"endTime":900,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9,"timeStepping":"adaptive","adaptive":{"dtInitial":0.25,"dtMin":0.001,"dtMax":2.5,"relTol":0.001}}
+fluid: {"model":"realFluid","params":{"fluidName":"ParaHydrogen"}}
+node "tankLiq" internal @ (540, 384) data: {"label":"Liquid","pressure":245457.24,"quality":0,"volume":0.3178466567563118,"position":{"x":0,"y":0,"z":-0.5334}}
+node "tankVap" internal @ (540, 128) data: {"label":"Ullage","pressure":245457.24,"quality":1,"volume":0.3178466567563118,"position":{"x":0,"y":0,"z":0.5334}}
+node "fillSrc" boundary @ (540, 662) data: {"label":"Fill source (60 psia)","pressure":413685.43759007996,"temperature":14,"position":{"x":-3.048,"y":0,"z":-0.5334}}
+node "vent" boundary @ (720, 384) data: {"label":"TVS vent (4 psia)","pressure":27579.029172672,"quality":0.16,"position":{"x":0.2,"y":0,"z":0}}
+solid "wall1" solid @ (390, 512) data: {"label":"Tank wall 1","position":{"x":0.24436272674494003,"y":0,"z":-0.4741333333333333},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs1" solid @ (250, 512) data: {"label":"VCS shell 1","position":{"x":0.27927168770850286,"y":0,"z":-0.5418666666666666},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli1" solid @ (120, 512) data: {"label":"MLI outer 1","position":{"x":0.2967261681902843,"y":0,"z":-0.5757333333333332},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall2" solid @ (390, 448) data: {"label":"Tank wall 2","position":{"x":0.39757288639946253,"y":0,"z":-0.3556},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs2" solid @ (250, 448) data: {"label":"VCS shell 2","position":{"x":0.4543690130279571,"y":0,"z":-0.4064},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli2" solid @ (120, 448) data: {"label":"MLI outer 2","position":{"x":0.4827670763422045,"y":0,"z":-0.4318},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall3" solid @ (390, 384) data: {"label":"Tank wall 3","position":{"x":0.4778231425491607,"y":0,"z":-0.23706666666666665},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs3" solid @ (250, 384) data: {"label":"VCS shell 3","position":{"x":0.546083591484755,"y":0,"z":-0.2709333333333333},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli3" solid @ (120, 384) data: {"label":"MLI outer 3","position":{"x":0.5802138159525522,"y":0,"z":-0.2878666666666666},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall4" solid @ (390, 320) data: {"label":"Tank wall 4","position":{"x":0.5200628893594398,"y":0,"z":-0.11853333333333338},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs4" solid @ (250, 320) data: {"label":"VCS shell 4","position":{"x":0.5943575878393597,"y":0,"z":-0.1354666666666667},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli4" solid @ (120, 320) data: {"label":"MLI outer 4","position":{"x":0.6315049370793197,"y":0,"z":-0.14393333333333339},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall5" solid @ (390, 256) data: {"label":"Tank wall 5","position":{"x":0.5334,"y":0,"z":0},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs5" solid @ (250, 256) data: {"label":"VCS shell 5","position":{"x":0.6095999999999999,"y":0,"z":0},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli5" solid @ (120, 256) data: {"label":"MLI outer 5","position":{"x":0.6476999999999999,"y":0,"z":0},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall6" solid @ (390, 192) data: {"label":"Tank wall 6","position":{"x":0.5200628893594398,"y":0,"z":0.11853333333333327},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs6" solid @ (250, 192) data: {"label":"VCS shell 6","position":{"x":0.5943575878393597,"y":0,"z":0.13546666666666657},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli6" solid @ (120, 192) data: {"label":"MLI outer 6","position":{"x":0.6315049370793197,"y":0,"z":0.14393333333333325},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall7" solid @ (390, 128) data: {"label":"Tank wall 7","position":{"x":0.4778231425491607,"y":0,"z":0.23706666666666665},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs7" solid @ (250, 128) data: {"label":"VCS shell 7","position":{"x":0.546083591484755,"y":0,"z":0.2709333333333333},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli7" solid @ (120, 128) data: {"label":"MLI outer 7","position":{"x":0.5802138159525522,"y":0,"z":0.2878666666666666},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall8" solid @ (390, 64) data: {"label":"Tank wall 8","position":{"x":0.39757288639946264,"y":0,"z":0.3555999999999999},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs8" solid @ (250, 64) data: {"label":"VCS shell 8","position":{"x":0.4543690130279573,"y":0,"z":0.4063999999999999},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli8" solid @ (120, 64) data: {"label":"MLI outer 8","position":{"x":0.4827670763422046,"y":0,"z":0.43179999999999985},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "wall9" solid @ (390, 0) data: {"label":"Tank wall 9","position":{"x":0.2443627267449403,"y":0,"z":0.4741333333333332},"temperature":23.88888888888889,"mass":23.6144678048788,"cp":460.548}
+solid "vcs9" solid @ (250, 0) data: {"label":"VCS shell 9","position":{"x":0.2792716877085032,"y":0,"z":0.5418666666666664},"temperature":194.44444444444446,"mass":1.6530028504911176,"cp":879.228}
+solid "mli9" solid @ (120, 0) data: {"label":"MLI outer 9","position":{"x":0.29672616819028463,"y":0,"z":0.5757333333333331},"temperature":294.44444444444446,"mass":0.029287692291835365,"cp":1000}
+solid "chamber" ambient @ (0, 256) data: {"label":"Vacuum chamber (540 R)","position":{"x":0.8476999999999999,"y":0,"z":0},"temperature":300}
+solid "ihxs1" solid @ (700, 512) data: {"label":"IHX pipe/fin 1","position":{"x":0.12829933403574167,"y":0.27118126942321286,"z":-0.32916666666666666},"temperature":23.88888888888889,"mass":1.0714162842448012,"cp":{"material":"ofhc-copper"}}
+solid "ihxs2" solid @ (700, 456) data: {"label":"IHX pipe/fin 2","position":{"x":-0.29103581099266923,"y":-0.07278843809176906,"z":-0.2875},"temperature":23.88888888888889,"mass":1.0714162842448012,"cp":{"material":"ofhc-copper"}}
+solid "ihxs3" solid @ (700, 400) data: {"label":"IHX pipe/fin 3","position":{"x":0.24085412186649294,"y":-0.17885550586973992,"z":-0.2458333333333333},"temperature":23.88888888888889,"mass":1.0714162842448012,"cp":{"material":"ofhc-copper"}}
+solid "ihxs4" solid @ (700, 344) data: {"label":"IHX pipe/fin 4","position":{"x":-0.01446656396267061,"y":0.2996509945371681,"z":-0.20416666666666664},"temperature":23.88888888888889,"mass":1.0714162842448012,"cp":{"material":"ofhc-copper"}}
+solid "ihxs5" solid @ (700, 288) data: {"label":"IHX pipe/fin 5","position":{"x":-0.22250455153823853,"y":-0.20122555639075104,"z":-0.16249999999999998},"temperature":23.88888888888889,"mass":1.0714162842448012,"cp":{"material":"ofhc-copper"}}
+solid "ihxs6" solid @ (700, 232) data: {"label":"IHX pipe/fin 6","position":{"x":0.29669411484089064,"y":-0.0444139867471992,"z":-0.12083333333333332},"temperature":23.88888888888889,"mass":1.0714162842448012,"cp":{"material":"ofhc-copper"}}
+solid "ihxf201" solid @ (830, 512) data: {"label":"IHX unpiped fin 201","position":{"x":0.1625124897786061,"y":0.34349627460273635,"z":-0.32916666666666666},"temperature":23.88888888888889,"mass":1.1012107008,"cp":{"material":"ofhc-copper"}}
+solid "ihxf202" solid @ (830, 456) data: {"label":"IHX unpiped fin 202","position":{"x":-0.3686453605907144,"y":-0.09219868824957415,"z":-0.2875},"temperature":23.88888888888889,"mass":1.1012107008,"cp":{"material":"ofhc-copper"}}
+solid "ihxf204" solid @ (830, 344) data: {"label":"IHX unpiped fin 204","position":{"x":-0.018324314352716108,"y":0.3795579264137463,"z":-0.20416666666666664},"temperature":23.88888888888889,"mass":1.1012107008,"cp":{"material":"ofhc-copper"}}
+solid "ihxf205" solid @ (830, 288) data: {"label":"IHX unpiped fin 205","position":{"x":-0.28183909861510215,"y":-0.25488570476161804,"z":-0.16249999999999998},"temperature":23.88888888888889,"mass":1.1012107008,"cp":{"material":"ofhc-copper"}}
+branch "fill": "fillSrc" -> "tankLiq" pipe data: {"label":"Fill line","length":3.048,"diameter":0.004572,"roughness":0.0000015}
+branch "tvs": "tankLiq" -> "vent" orifice data: {"label":"TVS bleed (sized to 0.0382 lbm/hr)","area":1.4902686863263952e-9,"cd":0.6}
+conductor "wallCond1": "wall1" -> "wall2" conduction data: {"label":"Wall 1-2","k":14.417019771112,"area":0.016050827657705196,"length":0.2618321127226243}
+conductor "vcsCond1": "vcs1" -> "vcs2" conduction data: {"label":"VCS 1-2","k":230.18771063120002,"area":0.0027515704556066046,"length":0.2992367002544278}
+conductor "wallCond2": "wall2" -> "wall3" conduction data: {"label":"Wall 2-3","k":14.417019771112,"area":0.02123411830827822,"length":0.14704491450502585}
+conductor "vcsCond2": "vcs2" -> "vcs3" conduction data: {"label":"VCS 2-3","k":230.18771063120002,"area":0.0036401345671334085,"length":0.16805133086288668}
+conductor "wallCond3": "wall3" -> "wall4" conduction data: {"label":"Wall 3-4","k":14.417019771112,"area":0.024077692343175167,"length":0.12740168755943523}
+conductor "vcsCond3": "vcs3" -> "vcs4" conduction data: {"label":"VCS 3-4","k":230.18771063120002,"area":0.004127604401687171,"length":0.14560192863935453}
+conductor "wallCond4": "wall4" -> "wall5" conduction data: {"label":"Wall 4-5","k":14.417019771112,"area":0.025379893850685484,"length":0.11879032029655745}
+conductor "vcsCond4": "vcs4" -> "vcs5" conduction data: {"label":"VCS 4-5","k":230.18771063120002,"area":0.004350838945831797,"length":0.13576036605320851}
+conductor "wallCond5": "wall5" -> "wall6" conduction data: {"label":"Wall 5-6","k":14.417019771112,"area":0.025379893850685484,"length":0.11879032029655745}
+conductor "vcsCond5": "vcs5" -> "vcs6" conduction data: {"label":"VCS 5-6","k":230.18771063120002,"area":0.004350838945831797,"length":0.13576036605320851}
+conductor "wallCond6": "wall6" -> "wall7" conduction data: {"label":"Wall 6-7","k":14.417019771112,"area":0.024077692343175167,"length":0.12740168755943523}
+conductor "vcsCond6": "vcs6" -> "vcs7" conduction data: {"label":"VCS 6-7","k":230.18771063120002,"area":0.004127604401687171,"length":0.14560192863935453}
+conductor "wallCond7": "wall7" -> "wall8" conduction data: {"label":"Wall 7-8","k":14.417019771112,"area":0.02123411830827822,"length":0.14704491450502585}
+conductor "vcsCond7": "vcs7" -> "vcs8" conduction data: {"label":"VCS 7-8","k":230.18771063120002,"area":0.0036401345671334085,"length":0.16805133086288668}
+conductor "wallCond8": "wall8" -> "wall9" conduction data: {"label":"Wall 8-9","k":14.417019771112,"area":0.016050827657705196,"length":0.2618321127226243}
+conductor "vcsCond8": "vcs8" -> "vcs9" conduction data: {"label":"VCS 8-9","k":230.18771063120002,"area":0.0027515704556066046,"length":0.2992367002544278}
+conductor "radChamberMli1": "chamber" -> "mli1" radiation data: {"label":"Rad chamber-MLI 1","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs1": "mli1" -> "vcs1" radiation data: {"label":"MLI 24-layer 1","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall1": "vcs1" -> "wall1" radiation data: {"label":"MLI 48-layer 1","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli2": "chamber" -> "mli2" radiation data: {"label":"Rad chamber-MLI 2","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs2": "mli2" -> "vcs2" radiation data: {"label":"MLI 24-layer 2","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall2": "vcs2" -> "wall2" radiation data: {"label":"MLI 48-layer 2","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli3": "chamber" -> "mli3" radiation data: {"label":"Rad chamber-MLI 3","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs3": "mli3" -> "vcs3" radiation data: {"label":"MLI 24-layer 3","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall3": "vcs3" -> "wall3" radiation data: {"label":"MLI 48-layer 3","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli4": "chamber" -> "mli4" radiation data: {"label":"Rad chamber-MLI 4","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs4": "mli4" -> "vcs4" radiation data: {"label":"MLI 24-layer 4","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall4": "vcs4" -> "wall4" radiation data: {"label":"MLI 48-layer 4","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli5": "chamber" -> "mli5" radiation data: {"label":"Rad chamber-MLI 5","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs5": "mli5" -> "vcs5" radiation data: {"label":"MLI 24-layer 5","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall5": "vcs5" -> "wall5" radiation data: {"label":"MLI 48-layer 5","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli6": "chamber" -> "mli6" radiation data: {"label":"Rad chamber-MLI 6","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs6": "mli6" -> "vcs6" radiation data: {"label":"MLI 24-layer 6","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall6": "vcs6" -> "wall6" radiation data: {"label":"MLI 48-layer 6","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli7": "chamber" -> "mli7" radiation data: {"label":"Rad chamber-MLI 7","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs7": "mli7" -> "vcs7" radiation data: {"label":"MLI 24-layer 7","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall7": "vcs7" -> "wall7" radiation data: {"label":"MLI 48-layer 7","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli8": "chamber" -> "mli8" radiation data: {"label":"Rad chamber-MLI 8","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs8": "mli8" -> "vcs8" radiation data: {"label":"MLI 24-layer 8","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall8": "vcs8" -> "wall8" radiation data: {"label":"MLI 48-layer 8","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "radChamberMli9": "chamber" -> "mli9" radiation data: {"label":"Rad chamber-MLI 9","emissivity":0.1,"area":0.5857538458367073,"viewFactor":1}
+conductor "radMliVcs9": "mli9" -> "vcs9" radiation data: {"label":"MLI 24-layer 9","emissivity":0.007,"area":0.5188684585958376,"viewFactor":1}
+conductor "radVcsWall9": "vcs9" -> "wall9" radiation data: {"label":"MLI 48-layer 9","emissivity":0.008,"area":0.5188684585958376,"viewFactor":1}
+conductor "chamberToWallTop": "chamber" -> "wall9" conduction data: {"label":"Support conduction to tank","k":0.006541346286244,"area":1,"length":1}
+conductor "chamberToVcsTop": "chamber" -> "vcs9" conduction data: {"label":"Support conduction to VCS","k":0.00009812019429366,"area":1,"length":1}
+conductor "vcsToWallPipe": "vcs1" -> "wall1" conduction data: {"label":"VCS-to-tank pipe","k":14.417019771112,"area":0.000019721055086474617,"length":0.3048}
+conductor "ihxAxial1": "ihxs1" -> "ihxs2" conduction data: {"label":"IHX axial 1-2","k":865.3673332000001,"area":0.0001765418951208347,"length":0.6773333333333333}
+conductor "ihxAxial2": "ihxs2" -> "ihxs3" conduction data: {"label":"IHX axial 2-3","k":865.3673332000001,"area":0.0001765418951208347,"length":0.6773333333333333}
+conductor "ihxAxial3": "ihxs3" -> "ihxs4" conduction data: {"label":"IHX axial 3-4","k":865.3673332000001,"area":0.0001765418951208347,"length":0.6773333333333333}
+conductor "ihxAxial4": "ihxs4" -> "ihxs5" conduction data: {"label":"IHX axial 4-5","k":865.3673332000001,"area":0.0001765418951208347,"length":0.6773333333333333}
+conductor "ihxAxial5": "ihxs5" -> "ihxs6" conduction data: {"label":"IHX axial 5-6","k":865.3673332000001,"area":0.0001765418951208347,"length":0.6773333333333333}
+conductor "ihxRootLong": "ihxs1" -> "wall1" conduction data: {"label":"IHX 1 to tank base","k":865.3673332000001,"area":0.000015251895120834685,"length":0.3048}
+conductor "ihxRootShort": "ihxs6" -> "wall1" conduction data: {"label":"IHX 6 to tank base","k":865.3673332000001,"area":0.000015251895120834685,"length":0.025400000000000002}
+conductor "ihxFinLink201": "ihxs1" -> "ihxf201" conduction data: {"label":"IHX fin link 201","k":865.3673332000001,"area":0.00016129,"length":0.381}
+conductor "ihxFinLink202": "ihxs2" -> "ihxf202" conduction data: {"label":"IHX fin link 202","k":865.3673332000001,"area":0.00016129,"length":0.381}
+conductor "ihxFinLink204": "ihxs4" -> "ihxf204" conduction data: {"label":"IHX fin link 204","k":865.3673332000001,"area":0.00016129,"length":0.381}
+conductor "ihxFinLink205": "ihxs5" -> "ihxf205" conduction data: {"label":"IHX fin link 205","k":865.3673332000001,"area":0.00016129,"length":0.381}
+conductor "ihxFinSpan201": "ihxf201" -> "ihxf202" conduction data: {"label":"IHX fin span 201-202","k":865.3673332000001,"area":0.00016129,"length":0.762}
+conductor "ihxFinSpan204": "ihxf204" -> "ihxf205" conduction data: {"label":"IHX fin span 204-205","k":865.3673332000001,"area":0.00016129,"length":0.762}
+conductor "ihxLiqTie1": "ihxs1" -> "tankLiq" convection data: {"label":"Liquid to IHX 1","h":113.565266822,"area":0.12387072}
+conductor "ihxLiqTie2": "ihxs2" -> "tankLiq" convection data: {"label":"Liquid to IHX 2","h":113.565266822,"area":0.12387072}
+conductor "ihxLiqTie3": "ihxs3" -> "tankLiq" convection data: {"label":"Liquid to IHX 3","h":113.565266822,"area":0.12387072}
+conductor "ihxLiqTie4": "ihxs4" -> "tankLiq" convection data: {"label":"Liquid to IHX 4","h":113.565266822,"area":0.12387072}
+conductor "ihxLiqTie5": "ihxs5" -> "tankLiq" convection data: {"label":"Liquid to IHX 5","h":113.565266822,"area":0.12387072}
+conductor "ihxLiqTie6": "ihxs6" -> "tankLiq" convection data: {"label":"Liquid to IHX 6","h":113.565266822,"area":0.12387072}
+conductor "ihxFinLiqTie201": "ihxf201" -> "tankLiq" convection data: {"label":"Liquid to IHX fin 201","h":113.565266822,"area":0.13935456000000002}
+conductor "ihxFinLiqTie202": "ihxf202" -> "tankLiq" convection data: {"label":"Liquid to IHX fin 202","h":113.565266822,"area":0.13935456000000002}
+conductor "ihxFinLiqTie204": "ihxf204" -> "tankLiq" convection data: {"label":"Liquid to IHX fin 204","h":113.565266822,"area":0.13935456000000002}
+conductor "ihxFinLiqTie205": "ihxf205" -> "tankLiq" convection data: {"label":"Liquid to IHX fin 205","h":113.565266822,"area":0.13935456000000002}
+conductor "wallLiq1": "wall1" -> "tankLiq" convection data: {"label":"Liquid to wall 1","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap1": "wall1" -> "tankVap" convection data: {"label":"Ullage to wall 1","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq2": "wall2" -> "tankLiq" convection data: {"label":"Liquid to wall 2","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap2": "wall2" -> "tankVap" convection data: {"label":"Ullage to wall 2","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq3": "wall3" -> "tankLiq" convection data: {"label":"Liquid to wall 3","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap3": "wall3" -> "tankVap" convection data: {"label":"Ullage to wall 3","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq4": "wall4" -> "tankLiq" convection data: {"label":"Liquid to wall 4","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap4": "wall4" -> "tankVap" convection data: {"label":"Ullage to wall 4","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq5": "wall5" -> "tankLiq" convection data: {"label":"Liquid to wall 5","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap5": "wall5" -> "tankVap" convection data: {"label":"Ullage to wall 5","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq6": "wall6" -> "tankLiq" convection data: {"label":"Liquid to wall 6","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap6": "wall6" -> "tankVap" convection data: {"label":"Ullage to wall 6","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq7": "wall7" -> "tankLiq" convection data: {"label":"Liquid to wall 7","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap7": "wall7" -> "tankVap" convection data: {"label":"Ullage to wall 7","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq8": "wall8" -> "tankLiq" convection data: {"label":"Liquid to wall 8","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap8": "wall8" -> "tankVap" convection data: {"label":"Ullage to wall 8","h":22.7130533644,"area":0.3972586636124382}
+conductor "wallLiq9": "wall9" -> "tankLiq" convection data: {"label":"Liquid to wall 9","h":113.565266822,"area":0.3972586636124382}
+conductor "wallVap9": "wall9" -> "tankVap" convection data: {"label":"Ullage to wall 9","h":22.7130533644,"area":0.3972586636124382}
+tank "tank" twoZone data: {"label":"LH2 storage tank","liquid":"tankLiq","ullage":"tankVap","geometry":{"shape":"sphere"},"fillLimits":[0.01,0.99],"interface":{"liquidSide":{"law":"constant","h":0.7499062617172854},"vaporSide":{"law":"constant","h":0.06374203224596926}},"separation":"instant","wallBands":[{"solid":"wall1","z":[0,0.11853333333333332],"liquidConductor":"wallLiq1","ullageConductor":"wallVap1","condensation":{"h":113.565266822}},{"solid":"wall2","z":[0.11853333333333332,0.23706666666666665],"liquidConductor":"wallLiq2","ullageConductor":"wallVap2","condensation":{"h":113.565266822}},{"solid":"wall3","z":[0.23706666666666665,0.3556],"liquidConductor":"wallLiq3","ullageConductor":"wallVap3","condensation":{"h":113.565266822}},{"solid":"wall4","z":[0.3556,0.4741333333333333],"liquidConductor":"wallLiq4","ullageConductor":"wallVap4","condensation":{"h":113.565266822}},{"solid":"wall5","z":[0.4741333333333333,0.5926666666666667],"liquidConductor":"wallLiq5","ullageConductor":"wallVap5","condensation":{"h":113.565266822}},{"solid":"wall6","z":[0.5926666666666667,0.7112],"liquidConductor":"wallLiq6","ullageConductor":"wallVap6","condensation":{"h":113.565266822}},{"solid":"wall7","z":[0.7112,0.8297333333333333],"liquidConductor":"wallLiq7","ullageConductor":"wallVap7","condensation":{"h":113.565266822}},{"solid":"wall8","z":[0.8297333333333333,0.9482666666666666],"liquidConductor":"wallLiq8","ullageConductor":"wallVap8","condensation":{"h":113.565266822}},{"solid":"wall9","z":[0.9482666666666666,1.0668],"liquidConductor":"wallLiq9","ullageConductor":"wallVap9","condensation":{"h":113.565266822}}]}
+note "overview" @ (500, 772) data: {"text":"Reference: SINDA/FLUINT Sample Problem F (TVS).\n\nNo-vent fill of a liquid-hydrogen storage tank from a 60 psia source. The tank starts half full and saturated at 42.6 R.\n\nThe tank is a two-zone tank: a liquid zone and an ullage zone at one pressure, with the liquid surface at saturation. Cold liquid from the fill line compresses the ullage, and the tank pressure rises toward the source pressure. Nine wall bands follow the level. Each has a convection tie to the liquid and one to the ullage, scaled by its wetted fraction, and a condensing film on its dry part while the wall is below saturation. The coefficients are those of the logic emulation in the LH2 tank no-vent fill example.\n\nAt 15 min, against the deck: fill 72.6 % (deck 73.9 %), pressure 59.40 psia (59.72), vapor 48.4 R (47.4), liquid 38.8 R (38.1), TVS flow 0.0512 lbm/hr (0.0522).\n\nThe deck's nucleate-boiling enhancement on wetted walls above saturation is not modeled. The vapor-cooled shield and the internal heat exchanger are solid thermal mass only, without flow paths. The TVS is a sized orifice.","width":470}
+}

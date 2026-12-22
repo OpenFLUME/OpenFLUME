@@ -74,10 +74,10 @@ const SLOW: &[&str] = &[
 fn examples_list_names_every_example() {
     let out = run(&["examples", "list"]);
     assert_eq!(out.code, 0);
-    assert_eq!(out.stdout.lines().count(), 28);
+    assert_eq!(out.stdout.lines().count(), 30);
     assert!(out.stdout.contains("tank-blowdown"));
     assert!(out.stdout.contains("Tank blowdown"));
-    assert_eq!(slugs().len(), 28);
+    assert_eq!(slugs().len(), 30);
 }
 
 #[test]
