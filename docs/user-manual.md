@@ -1562,6 +1562,18 @@ the liquid zone's outlets take ullage gas for the volume the liquid cannot
 give (section 4.5.5), and the tank reports `liquidDepleted`. The solve
 continues. Put the liquid node's `position` at the tank bottom.
 
+In the editor, create a tank with **Two-zone tank** under **Nodes** in
+**Parts** (section 6.3). The canvas draws one glyph around the two zone
+nodes, the ullage on top, and after a run it shows the level with the fill
+fraction. Dragging the glyph moves both zones. Select the glyph to edit the
+tank in the property panel: **Geometry**, **Fill limits**, **Liquid
+surface**, **Separation**, **Acceleration** with its **Schedule**, and
+**Wall bands**, where **Pick on canvas** sets a band's solid node and
+conductors by clicking them. Deleting a zone node deletes its tank, and
+deleting a band's solid node removes the band. **Duplicate** copies a tank
+with both zones. **Repeat as chain** does not copy tanks. The Results views
+list tank histories under **Tanks**.
+
 In the `.fn` text a tank is one record line (Appendix C):
 
 ```text
@@ -3937,7 +3949,7 @@ the boundary pressures and run. It disappears when you place the first element.
 **Parts panel.** The left dock has two tabs, **Parts** and **Outline** (section
 6.11). **Parts** opens for an empty model and **Outline** for a built one; your
 choice then holds for the session. Parts are grouped as **Nodes** (Boundary,
-Volume node, Text note), **Pipes and fittings**, **Valves and orifices**,
+Volume node, Two-zone tank, Text note), **Pipes and fittings**, **Valves and orifices**,
 **Pumps and turbomachinery** (with **Shaft**), **Moving boundaries** (Piston,
 Bellows, Diaphragm), **Thermal: solids and conductors** (Solid node,
 Ambient, and the conduction, convection and radiation ties) and **Library
@@ -3956,6 +3968,10 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
   that branch's type. A thermal tie retypes a conductor and an interface part
   retypes an interface the same way.
 - **Shaft**: links machines rather than nodes (section 6.4).
+- **Two-zone tank**: click it and then the canvas. The **New two-zone tank**
+  dialog asks for the **Lower fill limit**, the **Upper fill limit** and the
+  liquid-side and vapor-side h, which have no default, and **Create tank**
+  adds a liquid node, an ullage node and the tank over them (section 3.16).
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
 Space-drag, middle-drag and right-drag also pan. Pinch, or Ctrl/Cmd + scroll,
