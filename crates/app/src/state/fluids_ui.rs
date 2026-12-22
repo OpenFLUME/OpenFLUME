@@ -125,7 +125,8 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
         }
         FluidModelKind::RealFluid
         | FluidModelKind::IncompCoolant
-        | FluidModelKind::ThermallyPerfectGas => None,
+        | FluidModelKind::ThermallyPerfectGas
+        | FluidModelKind::RealMixture => None,
     }
 }
 

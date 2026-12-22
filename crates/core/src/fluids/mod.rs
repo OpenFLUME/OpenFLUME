@@ -77,9 +77,10 @@ pub use catalogue::{
 };
 pub use clamp::{EosProbe, FluidLimits, PhClamper, compute_fluid_limits};
 pub use config::{
-    EXTERNAL_TRANSPORT, ExpandableLiquidConfig, FUEL_AIR_RATIO_PARAM, FUEL_PARAM, FluidConfig,
-    FluidParams, IdealGasConfig, IncompConcentration, IncompParams, IncompressibleConfig,
-    RealFluidParams, TpgParams,
+    COMPONENTS_PARAM, EXTERNAL_TRANSPORT, ExpandableLiquidConfig, FUEL_AIR_RATIO_PARAM, FUEL_PARAM,
+    FluidConfig, FluidParams, IdealGasConfig, IncompConcentration, IncompParams,
+    IncompressibleConfig, MIXING_RULE_PARAM, RealFluidParams, RealMixtureParams, TpgParams,
+    build_real_mixture,
 };
 pub use incompressible::{INCOMP_FLUID_CAPABILITIES, IncompCoolant};
 pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
@@ -278,9 +279,7 @@ impl PropertyBackend {
             Some(FluidParamValue::Text(s)) => {
                 Self::parse(s).ok_or_else(|| unknown_backend(json_quote(s)))
             }
-            Some(FluidParamValue::Number(n)) => {
-                Err(unknown_backend(crate::js_compat::js_number_to_string(*n)))
-            }
+            Some(v) => Err(unknown_backend(v.label())),
         }
     }
 }

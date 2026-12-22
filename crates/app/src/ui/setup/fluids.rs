@@ -81,6 +81,9 @@ fn model_help(m: FluidModelKind) -> &'static str {
         FluidModelKind::ThermallyPerfectGas => {
             "Ideal gas with cp(T) from the NASA Glenn polynomials: dry air, or Jet-A combustion products at a fuel–air ratio."
         }
+        FluidModelKind::RealMixture => {
+            "Dalton mixture of named real fluids, each at its partial density; nodes carry the composition."
+        }
     }
 }
 

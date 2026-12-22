@@ -1512,6 +1512,7 @@ pub fn split_pipe_branch(
         gas_cushion: None,
         compliance: None,
         mass_fractions: ic_source.mass_fractions.clone(),
+        partial_pressures: ic_source.partial_pressures.clone(),
         fluid: None,
         fluid_front_inlet: None,
         initially_wet: None,
