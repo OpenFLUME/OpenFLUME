@@ -50,6 +50,7 @@ pub mod safe_props;
 pub mod steady;
 pub mod step;
 pub mod step_controls;
+pub mod tanks;
 pub mod thermal;
 pub mod turbomachinery;
 pub mod types;

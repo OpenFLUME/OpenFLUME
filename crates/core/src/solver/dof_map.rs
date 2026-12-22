@@ -8,7 +8,10 @@
 //!   [nInt+nBranch .. nE)        energy unknowns, packed
 //!   [nE .. nY)                  mass fractions Y_1 … Y_{N−1} of each
 //!                               internal realMixture node, packed
-//!   [nY .. nVar)                interface displacements x [m]
+//!   [nY .. nX)                  separation and rain-out flows ṁ_b, ṁ_r
+//!                               [kg/s] of each tank
+//!   [nX .. nVar)                interface displacements x [m], the
+//!                               tanks' internal interfaces last
 //! ```
 //!
 //! The energy block is *packed*: only the nodes that actually carry an energy
@@ -34,6 +37,9 @@ pub enum DofKind {
     /// A mass fraction \[-\] of a mixture node; its row is the species mass
     /// balance \[kg/s\].
     MassFraction,
+    /// A tank's separation or rain-out flow \[kg/s\]; its row is the
+    /// complementarity condition of the flow, in kg/s.
+    ExchangeFlow,
 }
 
 /// Which energy unknown an internal node contributes to the coupled system.
@@ -68,6 +74,8 @@ pub struct DofMap {
     y_cols: Vec<Option<(usize, usize)>>,
     /// Mixture nodes carrying mass-fraction columns, in column order.
     pub mixture_nodes: Vec<usize>,
+    /// First column of the tank flows (two per tank) and the tank count.
+    tank_cols: (usize, usize),
 }
 
 impl DofMap {
@@ -88,7 +96,32 @@ impl DofMap {
                 ctx.node_mixture[i].map(|m| ctx.mixtures[m].mixture.len() - 1)
             })
         };
+        let dof = if ctx.tanks.is_empty() {
+            dof
+        } else {
+            dof.with_tank_flows(ctx.tanks.len())
+        };
         dof.with_interfaces(ctx.interfaces.iter().map(|k| k.stroke()).collect())
+    }
+
+    /// Append the separation and rain-out columns of `n` tanks.  Must
+    /// follow the mass fractions and precede the interfaces.
+    #[must_use]
+    pub fn with_tank_flows(mut self, n: usize) -> Self {
+        debug_assert_eq!(self.n_iface, 0, "tank flows precede the interfaces");
+        self.tank_cols = (self.n_var, n);
+        self.col_kind
+            .extend(std::iter::repeat_n(DofKind::ExchangeFlow, 2 * n));
+        self.n_var += 2 * n;
+        self
+    }
+
+    /// Columns of tank `k`'s separation and rain-out flows.
+    #[inline]
+    pub fn tank_flow_cols(&self, k: usize) -> [usize; 2] {
+        debug_assert!(k < self.tank_cols.1, "tank without flow columns");
+        let c = self.tank_cols.0 + 2 * k;
+        [c, c + 1]
     }
 
     /// Append the mass-fraction columns of the internal nodes (in
@@ -194,6 +227,7 @@ impl DofMap {
             col_kind,
             y_cols: vec![None; n_nodes],
             mixture_nodes: Vec::new(),
+            tank_cols: (0, 0),
         }
     }
 

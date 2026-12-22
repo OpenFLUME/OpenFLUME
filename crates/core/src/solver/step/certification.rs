@@ -19,8 +19,9 @@ pub(super) const UNWEIGHTED: f64 = 1.0;
 
 /// Row-floor-scaled residual norm √Σ (Rᵢ / floorᵢ)², dimensionless.
 ///
-/// Floors: mass rows (those opposite a pressure column) and species mass rows
-/// (opposite a mass fraction) `CERTIFY_FLOOR_MASS / mass_row_weight`
+/// Floors: mass rows (those opposite a pressure column), species mass rows
+/// (opposite a mass fraction) and tank complementarity rows (opposite a tank
+/// flow, in kg/s) `CERTIFY_FLOOR_MASS / mass_row_weight`
 /// \[kg/s\], every other row (momentum \[Pa\], energy \[W\]) the
 /// coarse `CERTIFY_FLOOR_POWER`.  Deliberately separate from the Newton row
 /// scaling `Newton::row_scale` — that exists to condition the linear solve and leaves
@@ -34,7 +35,10 @@ pub(super) fn certifying_scaled_norm(dof: &DofMap, r: &[f64], mass_row_weight: f
     let mut acc = 0.0;
     for i in 0..dof.n_var {
         let kind = dof.kind_of(i);
-        let floor = if kind == DofKind::P || kind == DofKind::MassFraction {
+        let floor = if matches!(
+            kind,
+            DofKind::P | DofKind::MassFraction | DofKind::ExchangeFlow
+        ) {
             CERTIFY_FLOOR_MASS / mass_row_weight
         } else {
             CERTIFY_FLOOR_POWER

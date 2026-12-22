@@ -192,8 +192,16 @@ pub fn build_solver_context_resolved(
     let (incident_branches, convection_conductors) =
         build_incidence_tables(&node_index, &nodes, &branches, &conductors);
 
+    let user_interfaces = config.interfaces.as_deref().unwrap_or(&[]);
+    let (tanks, tank_interfaces) = super::tanks::build_tanks(
+        config.tanks.as_deref().unwrap_or(&[]),
+        &nodes,
+        &node_index,
+        user_interfaces.len(),
+    )?;
     let (interfaces, volume_laws) = super::interfaces::build_interfaces(
-        config.interfaces.as_deref().unwrap_or(&[]),
+        user_interfaces,
+        tank_interfaces,
         &nodes,
         &node_index,
         &node_fluid,
@@ -273,6 +281,7 @@ pub fn build_solver_context_resolved(
         node_mixture,
         node_fluid_key,
         mixture_y0,
+        tanks,
     };
     if !ctx.shafts.is_empty() {
         super::turbomachinery::apply_shaft_speeds(&mut ctx);
@@ -1272,6 +1281,7 @@ pub fn create_initial_state(
         solid_t,
         iface_x: ctx.interfaces.iter().map(|k| k.x0).collect(),
         iface_v: ctx.interfaces.iter().map(|k| k.v0).collect(),
+        tank_flows: vec![[0.0; 2]; ctx.tanks.len()],
     })
 }
 

@@ -136,7 +136,9 @@ impl Newton<'_> {
                 DofKind::H => js_max(js_max(1e3, self.x[k].abs()), COLUMN_SCALE_FLOOR_H),
                 // Absolute temperature is its own characteristic scale.
                 DofKind::T => js_max(1.0, self.x[k].abs()),
-                DofKind::Mdot => js_max(js_max(1e-6, self.x[k].abs()), COLUMN_SCALE_FLOOR_MDOT),
+                DofKind::Mdot | DofKind::ExchangeFlow => {
+                    js_max(js_max(1e-6, self.x[k].abs()), COLUMN_SCALE_FLOOR_MDOT)
+                }
                 // Interface displacement: its stroke length.
                 DofKind::Position => js_max(dof.stroke_of(k), self.x[k].abs()),
                 // A mass fraction ranges over [0, 1]: its range is its scale.
@@ -145,8 +147,9 @@ impl Newton<'_> {
         }
         for i in 0..n_var {
             self.row_scale[i] = match dof.kind_of(i) {
-                // Mass and species mass rows [kg/s].
-                DofKind::P | DofKind::MassFraction => {
+                // Mass and species mass rows and the tank complementarity
+                // rows [kg/s].
+                DofKind::P | DofKind::MassFraction | DofKind::ExchangeFlow => {
                     js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS)
                 }
                 // Coupled-compressible energy rows are already divided by the
