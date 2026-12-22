@@ -56,6 +56,7 @@ pub mod mrs;
 pub mod tank_pressurization;
 pub mod tank_transient;
 pub mod thermal;
+pub mod two_zone_tank;
 
 /// Registry entry of one report.
 #[derive(Clone, Copy, Debug)]
@@ -216,6 +217,17 @@ pub const REPORTS: &[ReportInfo] = &[
         real_fluids: &[],
         heos_references: None,
     },
+    ReportInfo {
+        name: "two-zone-tank",
+        script: "crates/validation/src/reports/two_zone_tank.rs",
+        output: "two-zone-tank-report.md",
+        figures: None,
+        slow: false,
+        real_fluids: &["ParaHydrogen", "NitrousOxide"],
+        heos_references: Some(
+            "the analytic homogeneous rise rate, the bounds of Van Dresar & Haberbusch and the initial saturated states",
+        ),
+    },
 ];
 
 /// The registered reports.
@@ -350,6 +362,7 @@ pub fn run(name: &str, opts: &Options) -> Result<RunSummary> {
         "tank-pressurization" => tank_pressurization::generate(&ctx)?,
         "tank-transient" => tank_transient::generate(&ctx)?,
         "thermal" => thermal::generate(&ctx)?,
+        "two-zone-tank" => two_zone_tank::generate(&ctx)?,
         other => unreachable!("registered report {other} has no generator"),
     }
     let files = ctx.files.into_inner();

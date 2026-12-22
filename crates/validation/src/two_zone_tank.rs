@@ -187,7 +187,7 @@ pub struct KSiteGeometry {
 /// height z \[m²\]: ∫ 2π √(a²(1 − ζ²/c²) + a⁴ζ²/c⁴) dζ, Simpson's rule
 /// on 4000 panels.  The integrand is smooth up to the poles; on the whole
 /// spheroid the rule agrees with the closed form to 1e-12 relative.
-fn spheroid_band_area(a: f64, c: f64, z: f64) -> f64 {
+pub fn spheroid_band_area(a: f64, c: f64, z: f64) -> f64 {
     let f = |s: f64| {
         let r2 = a * a * (1.0 - s * s / (c * c));
         let rr = a * a * s / (c * c);
@@ -397,6 +397,8 @@ pub struct VanDresarCase {
 pub const VD_VOLUME: f64 = 4.89;
 pub const VD_P1: f64 = 100.0e3;
 pub const VD_T_IN: f64 = 285.0;
+/// The ramp and expulsion pressure of the cases \[Pa\].
+pub const VD_P2: f64 = 200.0e3;
 
 /// Which bound a Van Dresar case checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -424,7 +426,7 @@ pub fn van_dresar_cases() -> Result<Vec<(VanDresarBound, VanDresarCase)>> {
         f1,
         expelled: f2.map_or(0.0, |f2| (f1 - f2) * VD_VOLUME * rho_f),
         p1: VD_P1,
-        p2: 200.0e3,
+        p2: VD_P2,
         t_in: VD_T_IN,
     };
     use VanDresarBound::{Equilibrium, Ideal};
@@ -485,6 +487,18 @@ pub fn equilibrium_bound(c: &VanDresarCase, p_final: f64) -> Result<f64> {
     let beta = -vg / (vf - vg);
     let k = beta * (uf2 - ug2) + ug2;
     Ok((u1 - mo * hf2 - alpha * (uf2 - ug2) - (m1 - mo) * k) / (k - h_in))
+}
+
+/// Liquid fraction of the final state of [`equilibrium_bound`] at
+/// `p_final`: m_l2/(ρ_f V).
+pub fn equilibrium_final_fill(c: &VanDresarCase, p_final: f64) -> Result<f64> {
+    let mp = equilibrium_bound(c, p_final)?;
+    let (rf1, rg1, ..) = sat(c.p1)?;
+    let (rf2, rg2, ..) = sat(p_final)?;
+    let m2 = c.f1 * c.volume * rf1 + (1.0 - c.f1) * c.volume * rg1 + mp - c.expelled;
+    let (vf, vg) = (1.0 / rf2, 1.0 / rg2);
+    let ml2 = (c.volume - m2 * vg) / (vf - vg);
+    Ok(ml2 * vf / c.volume)
 }
 
 /// Ideal pressurant mass, TM-106476 Eq. (1) (p. 3): m_p = ρ_b2 V [1 − F2 −
