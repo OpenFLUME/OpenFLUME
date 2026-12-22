@@ -54,8 +54,8 @@ fn the_ksite_wetted_area_integrates_to_the_spheroid_area() {
 #[test]
 fn ksite_bounds_bracket_the_measured_rise_rate() {
     for c in hasan_cases().unwrap() {
-        let eq = solve_ksite(&solve_transient, &c, KSITE_H_EQUILIBRIUM).unwrap();
-        let zero = solve_ksite(&solve_transient, &c, 0.0).unwrap();
+        let eq = solve_ksite(&solve_transient, &c, KSITE_H_EQUILIBRIUM, KSITE_STEPS).unwrap();
+        let zero = solve_ksite(&solve_transient, &c, 0.0, KSITE_STEPS).unwrap();
         assert!(eq.converged && zero.converged);
         assert!((eq.rate / eq.analytic - 1.0).abs() < 1e-3, "{eq:?}");
         let m = c.measured_steady_boiloff;

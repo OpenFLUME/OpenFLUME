@@ -91,7 +91,10 @@ Over the stated pressure range the fill rises to at most {{12}} %, which
 changes the wetted area by {{13}}. Wall heat capacity and conduction along
 the wall are not modeled, as in the lumped report and in the paper's
 homogeneous model. A closed valve joins the ullage to a boundary; the
-largest flow through it after t = 0 is {{24}} kg/s.
+largest flow through it after t = 0 is {{24}} kg/s. Transients use backward
+Euler with {{52}} fixed steps across the homogeneous traverse time, and the
+rate is the pressure range over the time to cross it. Halving the steps
+moves the h = 0 rate by up to {{53}} relative.
 
 The equilibrium bound runs at h = {{14}} W/(m²·K) on both sides. It
 reproduces the analytic homogeneous rate (the lumped report's reference,

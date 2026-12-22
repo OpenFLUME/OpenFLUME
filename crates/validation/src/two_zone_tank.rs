@@ -262,31 +262,30 @@ pub fn ksite_geometry() -> KSiteGeometry {
 
 /// The surface coefficient of the equilibrium bound of the K-Site runs
 /// \[W/(m²·K)\].  It is a numerical limit, not a property of the tank: at it
-/// the rise rate is within 1e-3 of the analytic homogeneous rate, and ten
-/// times it moves the rate by less than that (both reported).
+/// the rise rate is within 1e-3 of the analytic homogeneous rate, and at a
+/// tenth of it the gap is ten times larger (both reported).
 pub const KSITE_H_EQUILIBRIUM: f64 = 1.0e5;
 
 /// The K-Site tank split into a liquid zone (83.5 % of the volume) and an
 /// ullage, both saturated at the lower end of the pressure range, with the
 /// uniform wall heat flux q split by the wall area each zone wets at the
 /// initial level, surface coefficient `h` on both sides, and a closed valve
-/// to a boundary (a network needs one).  60 fixed steps across the
-/// homogeneous traverse time, run to 1.5 times it, or, when the rise is
-/// faster, to the crossing of the upper end.
-pub fn ksite_config(c: &HasanCase, h: f64, end_factor: f64) -> Result<NetworkConfig> {
+/// to a boundary (a network needs one).  `steps` fixed steps across the
+/// homogeneous traverse time, run to 1.5 times it.
+pub fn ksite_config(c: &HasanCase, h: f64, steps: usize) -> Result<NetworkConfig> {
     let g = ksite_geometry();
     let phi = HASAN_TANK.liquid_volume_fraction;
     let v = HASAN_TANK.volume;
     let analytic = analytic_homogeneous_rate(c)?;
     let t_traverse = (c.p_high - c.p_low) / analytic;
-    let dt = t_traverse / 60.0;
+    let dt = t_traverse / steps as f64;
     let name = "K-Site two-zone self-pressurization";
     network(
         name,
         json!({
             "meta": { "name": name, "version": 2 },
             "settings": {
-                "mode": "transient", "dt": dt, "endTime": end_factor * t_traverse,
+                "mode": "transient", "dt": dt, "endTime": 1.5 * t_traverse,
                 "timeStepping": "fixed", "tolerance": 1e-9, "maxIterations": 200,
             },
             "fluid": { "model": "realFluid", "params": { "fluidName": H2 } },
@@ -344,9 +343,19 @@ fn crossing(times: &[f64], p: &[f64], target: f64) -> Option<(usize, f64)> {
     None
 }
 
-pub fn solve_ksite(solve: TransientSolver<'_>, c: &HasanCase, h: f64) -> Result<KSiteResult> {
+/// Steps across the homogeneous traverse time.  The equilibrium bound
+/// crosses the range in about that time; the zero-exchange bound crosses it
+/// up to twenty times faster and so in no fewer than 60 steps.
+pub const KSITE_STEPS: usize = 1200;
+
+pub fn solve_ksite(
+    solve: TransientSolver<'_>,
+    c: &HasanCase,
+    h: f64,
+    steps: usize,
+) -> Result<KSiteResult> {
     let analytic = analytic_homogeneous_rate(c)?;
-    let res = solve(&ksite_config(c, h, 1.5)?)?;
+    let res = solve(&ksite_config(c, h, steps)?)?;
     let p = &node_series(&res, "ull")?.pressure;
     let (k, t_high) = crossing(&res.times, p, c.p_high).ok_or_else(|| {
         Error::Network(format!(

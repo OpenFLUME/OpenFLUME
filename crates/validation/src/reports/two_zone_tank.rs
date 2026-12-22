@@ -9,11 +9,11 @@ use super::{Ctx, join, max_of, pct, render};
 use crate::error::{Error, Result};
 use crate::tank_self_pressurization::{HASAN_TANK, hasan_cases};
 use crate::two_zone_tank::{
-    KSITE_H_EQUILIBRIUM, SAMPLE_F_DECK, SAMPLE_F_EMULATION, SAMPLE_F_NATIVE, VD_H_EQUILIBRIUM,
-    VD_P1, VD_P2, VD_T_IN, VD_VOLUME, VanDresarBound, VanDresarCase, ZIMMERMAN_FILL_MIN,
-    ZIMMERMAN_STEPS, equilibrium_final_fill, ksite_geometry, ksite_wetted_area, sample_f_emulation,
-    sample_f_native, solve_ksite, solve_van_dresar, solve_zimmerman, van_dresar_cases,
-    zimmerman_tests,
+    KSITE_H_EQUILIBRIUM, KSITE_STEPS, SAMPLE_F_DECK, SAMPLE_F_EMULATION, SAMPLE_F_NATIVE,
+    VD_H_EQUILIBRIUM, VD_P1, VD_P2, VD_T_IN, VD_VOLUME, VanDresarBound, VanDresarCase,
+    ZIMMERMAN_FILL_MIN, ZIMMERMAN_STEPS, equilibrium_final_fill, ksite_geometry, ksite_wetted_area,
+    sample_f_emulation, sample_f_native, solve_ksite, solve_van_dresar, solve_zimmerman,
+    van_dresar_cases, zimmerman_tests,
 };
 
 const T0: &str = include_str!("templates/two-zone-tank-validation-report/t0.tmpl");
@@ -127,11 +127,14 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let mut k_ratio_zero = Vec::new();
     let mut k_fill_end = Vec::new();
     let mut k_leak: f64 = 0.0;
+    let mut k_dt: f64 = 0.0;
     for c in hasan_cases()? {
-        let eq = solve_ksite(&solve, &c, KSITE_H_EQUILIBRIUM)?;
-        let eq_low = solve_ksite(&solve, &c, h_low)?;
-        let zero = solve_ksite(&solve, &c, 0.0)?;
-        for r in [&eq, &eq_low, &zero] {
+        let eq = solve_ksite(&solve, &c, KSITE_H_EQUILIBRIUM, KSITE_STEPS)?;
+        let eq_low = solve_ksite(&solve, &c, h_low, KSITE_STEPS)?;
+        let zero = solve_ksite(&solve, &c, 0.0, KSITE_STEPS)?;
+        let zero_half = solve_ksite(&solve, &c, 0.0, KSITE_STEPS / 2)?;
+        k_dt = k_dt.max((zero_half.rate / zero.rate - 1.0).abs());
+        for r in [&eq, &eq_low, &zero, &zero_half] {
             require(r.converged, "a K-Site run")?;
             k_leak = k_leak.max(r.valve_leak);
         }
@@ -360,6 +363,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         join(deck_pass.iter(), ", "),
         fixed(VD_P2 / 1e3, 0),
         fixed(f95, 4),
+        KSITE_STEPS.to_string(),
+        exponential(k_dt, 0),
     ];
     ctx.write_report("two-zone-tank-report.md", &render(T0, &slots))
 }
