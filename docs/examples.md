@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 30 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 31 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with thirty example models, in the toolbar's **Examples**
+OpenFLUME ships with thirty-one example models, in the toolbar's **Examples**
 menu under the six groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -84,6 +84,23 @@ Shows: the `tanks` record, fill fraction and gas ingestion against the
 injector flow, and the tank row of the command-line summary.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-self-pressurizing-feed-two-zone-tank)
+
+### N2O helium-pressurized feed (two-zone tank)
+
+_Transient · real-fluid N₂O, helium · two-zone tank · non-condensable gas_
+
+The same feed from a run tank topped up with helium to 60 bar. The ullage is
+a `realMixture` of helium and N₂O vapor, and the vapor diffuses through the
+helium to the liquid surface. The liquid starts subcooled under the helium.
+The expanding ullage rains out N₂O, and from 0.9 s the liquid flashes. At
+8 s the ullage is at 32.1 bar and the injector flow 0.27 kg/s. The diffusion
+coefficient is a Chapman–Enskog estimate and the film thickness follows from
+the vapor-side coefficient (user manual §7.31).
+
+Shows: a gas in the ullage, `interface.massTransfer`, and the surface vapor
+pressure against the ullage pressure.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-helium-pressurized-feed-two-zone-tank)
 
 ### Electric pump feed (speed ramp)
 

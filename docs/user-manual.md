@@ -1562,7 +1562,10 @@ ullage by diffusion through a stagnant gas film, so
 the vapor in the gas [m²/s] at the tank's conditions and the film
 thickness $\delta$ [m]. Both are required and have no default. The
 evaporation rate scales with $D_{12}/\delta$; $D_{12}$ falls roughly as
-$1/P$, so take it at the tank pressure. Give the ullage's initial state as
+$1/P$, so take it at the tank pressure. The row multiplies $D_{12}$ by the
+bulk ullage density. For a dense ullage, take the dilute-gas $\rho D_{12}$
+over that density, which carries the gas's compressibility factor
+(section 7.31). Give the ullage's initial state as
 `partialPressures` or `massFractions` with a `temperature`, the sum of the
 partial pressures equal to the liquid's `pressure`. A vapor partial
 pressure above the saturation pressure at the ullage temperature is
@@ -5802,17 +5805,47 @@ over 43 bar of N₂O vapor, 60 bar in all.
 
 **Model.** The ullage node is a `realMixture` of helium and N₂O, the
 liquid node the named fluid N₂O (section 3.16). Surface coefficients
-100 W/(m²·K) on the liquid side and 20 W/(m²·K) on the vapor side;
-$D_{12}$ = 1e-6 m²/s and $\delta$ = 1 mm, illustrative values. Fixed step
-of 0.1 s to 8 s.
+100 W/(m²·K) on the liquid side and 20 W/(m²·K) on the vapor side. Fixed
+step of 0.1 s to 8 s.
 
-**Check.** The liquid starts subcooled: the surface sits at 42.9 bar of
-N₂O vapor and 286.0 K, below the liquid's 288 K. The expanding helium
+The diffusion coefficient $D_{12}$ = 6.9e-7 m²/s is a Chapman–Enskog
+estimate. The first approximation [69, Eq. 8.2-44] gives 0.572 cm²/s for
+helium–N₂O at 288 K and 1 atm. It takes the Lennard-Jones parameters of
+Svehla [70, Table I]: 2.551 Å and 10.22 K for helium, 3.828 Å and
+232.4 K for N₂O. The pair values follow the combining rules $\sigma_{12} = (\sigma_1 + \sigma_2)/2$ and
+$\epsilon_{12} = \sqrt{\epsilon_1 \epsilon_2}$ [69, Eqs. 8.4-8, 8.4-9], so
+$T^* = kT/\epsilon_{12}$ = 5.91 and $\Omega^{(1,1)*}$ = 0.815,
+interpolated in [69, Table I-M]. Dilute-gas theory makes $\rho D_{12}$
+independent of density. The ullage at 60 bar is far from an ideal gas: at
+the start, Z = 0.72 at 125.3 kg/m³. $D_{12}$ is therefore the dilute value of
+$\rho D_{12}$, 8.70e-5 kg/(m·s), over that density; scaling with 1/P alone
+would give 9.7e-7 m²/s. Enskog's rigid-sphere theory [69, Eq. 9.3-41] puts
+$\rho D_{12}$ 9–15 % below its dilute value at this density, a correction
+the estimate leaves out. The tank multiplies $D_{12}$ by the current ullage
+density, which falls to 77 kg/m³ by 8 s, so its film conductance
+$\rho_U D_{12}/\delta$ falls by 38 % where dilute-gas theory holds it
+nearly constant.
+
+The film thickness $\delta$ = 1.64 mm is $k_U/h_U$: the ullage's thermal
+conductivity at the start, 0.0328 W/(m·K), over the vapor-side
+coefficient. A stagnant film of thickness $\delta$ has
+$h = k/\delta$ [71, Eq. 11.87], and the evaporation law carries the vapor
+across the same film, the heat and mass transfer analogy at a Lewis number
+of 1. The ullage's Lewis number is 0.20, and the Chilton–Colburn form of
+the analogy [71, Eq. 11.73] gives a diffusion film of 2.8 mm. Halving or
+doubling $\delta$ moves the surface temperature at 8 s by −0.12 K or
++0.21 K and the surface vapor pressure by −0.3 % or +0.5 %. The ullage
+pressure and the injector flow move by less than 1e-6 relative: the
+evaporation, 5e-5 kg/s at 8 s, is 0.4 % of the vapor the flashing liquid
+sends to the ullage.
+
+**Check.** The liquid starts subcooled: the surface sits at 43.0 bar of
+N₂O vapor and 286.2 K, below the liquid's 288 K. The expanding helium
 cools the ullage, and from 0.2 s N₂O rains out of it. By 1 s the tank
 pressure, 42.6 bar, is below the liquid's vapor pressure, and the liquid
 flashes. At 8 s the fill is 15.7 %, the ullage pressure 32.1 bar with
-28.5 bar of N₂O at the surface, and the injector flow 0.27 kg/s. The
-helium mass in the ullage is constant to 4e-13 relative.
+28.6 bar of N₂O at the surface, and the injector flow 0.27 kg/s. The
+helium mass in the ullage is constant to 2e-13 relative.
 
 **Caveat.** The run ends before the liquid reaches its 2 % fill limit:
 there the feed line would ingest helium, which stops the solve. The
@@ -6391,6 +6424,15 @@ the active one first. Runs are filed under the variant that produced them.
     8209, National Institute of Standards and Technology, 2018, section
     6.11.2.
     [https://doi.org/10.6028/NIST.IR.8209](https://doi.org/10.6028/NIST.IR.8209)
+69. Hirschfelder, J. O., Curtiss, C. F., and Bird, R. B., _Molecular
+    Theory of Gases and Liquids_, Wiley, 1954: Eqs. 8.2-44, 8.4-8, 8.4-9
+    and 9.3-41, Table I-M.
+70. Svehla, R. A., _Estimated Viscosities and Thermal Conductivities of
+    Gases at High Temperatures_, NASA TR R-132, 1962, Table I.
+    [https://ntrs.nasa.gov/citations/19630012982](https://ntrs.nasa.gov/citations/19630012982)
+71. Lienhard, J. H., V, and Lienhard, J. H., IV, _A Heat Transfer
+    Textbook_, 6th ed., Phlogiston Press, 2024, sections 11.7–11.9.
+    [https://ahtt.mit.edu/](https://ahtt.mit.edu/)
 
 ## Companion documentation
 
