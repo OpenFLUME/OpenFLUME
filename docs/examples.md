@@ -74,7 +74,8 @@ Shows: the `injector` component, a lumped two-phase run tank with a liquid
 _Transient · real-fluid N₂O · two-zone tank · gas ingestion_
 
 The same feed with the run tank as a two-zone tank: a liquid zone and an
-ullage zone at one pressure, with no heat across the liquid surface. The
+ullage zone at one pressure. Both zones stay saturated, so no heat crosses the
+liquid surface at any coefficient. The
 feed line leaves the tank bottom and sees the liquid head. At 10.4 s the
 liquid reaches the 2 % fill limit, the feed line ingests ullage gas, and the
 tank blows down to the chamber pressure by 14 s.

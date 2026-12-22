@@ -5565,8 +5565,14 @@ liquid reaches the 2 % limit and the tank reports `liquidDepleted`. The feed
 line then ingests ullage gas, the injector flow drops from 0.25 kg/s to
 0.07 kg/s, and the tank blows down to the 20 bar chamber by 14 s.
 
-**Caveat.** $h = 0$ is the zero-exchange bound. Surface coefficients are
-empirical; set them for your tank. The example cites no test data.
+Both zones stay saturated throughout, so the surface carries no heat at any
+coefficient: with $h$ = 1e5 W/(m²·K) on both sides the ullage pressure
+agrees with $h = 0$ to 1e-9 relative at every sample
+(`crates/core/tests/tanks.rs`).
+
+**Caveat.** Surface coefficients matter once a zone leaves saturation, in a
+heated or pressurized tank; they are empirical, so set them for your tank.
+The example cites no test data.
 
 ### 7.30 LH₂ tank no-vent fill (two-zone tank)
 

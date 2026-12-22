@@ -971,3 +971,36 @@ fn a_partly_wetted_band_splits_its_conductance_by_the_wetted_fraction() {
         );
     }
 }
+
+/// The two-zone N₂O feed example drains with both zones saturated: the
+/// liquid flashes and the expanding ullage condenses, so separation and
+/// rain-out hold each zone on its saturation line and the surface carries
+/// no heat at any coefficient.  Its h = 0 and h = 1e5 W/(m²·K) runs, the
+/// zero-exchange and equilibrium bounds, give the same ullage pressure to
+/// 1e-9 relative over the drain and the blowdown after depletion.
+#[test]
+fn the_two_zone_feed_example_is_independent_of_the_surface_coefficient() {
+    use openflume_core::schema::SurfaceHeatTransfer;
+    let base = support::models::example("n2o-self-pressurizing-feed-two-zone-tank");
+    let mut stiff = base.clone();
+    let tank = &mut stiff.tanks.as_mut().unwrap()[0];
+    tank.interface.liquid_side = SurfaceHeatTransfer::Constant { h: 1e5 };
+    tank.interface.vapor_side = SurfaceHeatTransfer::Constant { h: 1e5 };
+    let a = support::solve::transient(&base);
+    let b = support::solve::transient(&stiff);
+    assert!(a.converged && b.converged);
+    assert!(tank_of(&a, "runTank").liquid_depleted.last() == Some(&true));
+    let (pa, pb) = (
+        &a.nodes["runUllage"].pressure,
+        &b.nodes["runUllage"].pressure,
+    );
+    for (k, (x, y)) in pa.iter().zip(pb).enumerate() {
+        assert!((x / y - 1.0).abs() < 1e-9, "sample {k}: {x} vs {y}");
+    }
+    assert!(
+        tank_of(&b, "runTank")
+            .q_vapor_side
+            .iter()
+            .all(|q| q.abs() < 1e-6)
+    );
+}
