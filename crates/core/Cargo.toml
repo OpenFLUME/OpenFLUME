@@ -13,6 +13,10 @@ authors.workspace = true
 default = []
 # Enables the scientific/expensive test targets (the old `test:all` tier).
 scientific = []
+# Builds the mixture pure-limit conformance diagnostic
+# (`tests/mixture_pure_limit.rs`).  Its known failures are ignored cases, so
+# it stays out of `scientific`, whose slow tier runs every ignored case.
+pure-limit = []
 
 [dependencies]
 openflume-heos = { workspace = true }
@@ -112,3 +116,7 @@ required-features = ["scientific"]
 [[test]]
 name = "tabular_vs_heos"
 required-features = ["scientific"]
+
+[[test]]
+name = "mixture_pure_limit"
+required-features = ["pure-limit"]
