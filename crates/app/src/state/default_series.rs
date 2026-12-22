@@ -307,6 +307,12 @@ fn element_label(config: &NetworkConfig, c: &ChannelId) -> String {
             .flatten()
             .find(|s| s.id == c.id)
             .and_then(|s| s.label.clone()),
+        ChannelEntity::Tank => config
+            .tanks
+            .iter()
+            .flatten()
+            .find(|t| t.id == c.id)
+            .and_then(|t| t.label.clone()),
     };
     label
         .filter(|l| !l.trim().is_empty())

@@ -23,7 +23,7 @@ use crate::schema::{
     BranchId, ConductorId, HeatPipeSteadyResult, HeatPipeTransientResult, NodeId, ShaftHistory,
     ThermoelectricSteadyResult, ThermoelectricTransientResult,
 };
-use crate::schema::{InterfaceId, InterfaceTransientResult};
+use crate::schema::{InterfaceId, InterfaceTransientResult, TankId, TankTransientResult};
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
 use crate::solver::derived_properties::{
     BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
@@ -31,6 +31,7 @@ use crate::solver::derived_properties::{
 use crate::solver::interfaces::interface_report;
 use crate::solver::junction_summary::compute_junction_summaries;
 use crate::solver::mixture::composition_report;
+use crate::solver::tanks::tank_reports;
 use crate::solver::thermal::{
     compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
 };
@@ -179,6 +180,7 @@ pub struct Accumulators {
     pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
     pub shafts: Option<IndexMap<String, ShaftHistory>>,
     pub interfaces: IndexMap<InterfaceId, InterfaceTransientResult>,
+    pub tanks: IndexMap<TankId, TankTransientResult>,
 }
 
 /// Seed every accumulator array with the t = 0 state.
@@ -289,14 +291,18 @@ pub fn init_transient_results(
         Some(h)
     };
     let mut interfaces = IndexMap::new();
-    for (itf, r) in ctx
-        .interfaces
-        .iter()
-        .zip(interface_report(ctx, state, None))
-    {
+    for (id, r) in interface_report(ctx, state, None) {
         let mut h = InterfaceTransientResult::default();
         h.push(&r);
-        interfaces.insert(itf.id.clone(), h);
+        interfaces.insert(id, h);
+    }
+    let mut tanks = IndexMap::new();
+    if !ctx.tanks.is_empty() {
+        for (id, r) in tank_reports(ctx, state, Some(0.0))? {
+            let mut h = TankTransientResult::default();
+            h.push(&r);
+            tanks.insert(id, h);
+        }
     }
     Ok(Accumulators {
         times: vec![0.0],
@@ -307,6 +313,7 @@ pub fn init_transient_results(
         junctions,
         shafts,
         interfaces,
+        tanks,
     })
 }
 
@@ -426,13 +433,16 @@ pub fn record_transient_step(
             push_thermoelectric(h, r);
         }
     }
-    for (itf, r) in ctx
-        .interfaces
-        .iter()
-        .zip(interface_report(ctx, state, prev))
-    {
-        if let Some(h) = acc.interfaces.get_mut(&itf.id) {
+    for (id, r) in interface_report(ctx, state, prev) {
+        if let Some(h) = acc.interfaces.get_mut(&id) {
             h.push(&r);
+        }
+    }
+    if !ctx.tanks.is_empty() {
+        for (id, r) in tank_reports(ctx, state, Some(t))? {
+            if let Some(h) = acc.tanks.get_mut(&id) {
+                h.push(&r);
+            }
         }
     }
     if let Some(jr) = acc.junctions.as_mut() {
@@ -912,6 +922,12 @@ pub fn build_partial(
         }),
         interfaces: (!acc.interfaces.is_empty()).then(|| {
             acc.interfaces
+                .iter()
+                .map(|(id, h)| (id.clone(), h.truncated(n)))
+                .collect()
+        }),
+        tanks: (!acc.tanks.is_empty()).then(|| {
+            acc.tanks
                 .iter()
                 .map(|(id, h)| (id.clone(), h.truncated(n)))
                 .collect()

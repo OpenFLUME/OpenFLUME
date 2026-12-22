@@ -176,6 +176,11 @@ pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &Dof
     for k in 0..dof.n_iface {
         x[dof.position_col(k)] = state.iface_x[k];
     }
+    for (k, flows) in state.tank_flows.iter().enumerate() {
+        for (c, v) in dof.tank_flow_cols(k).into_iter().zip(flows) {
+            x[c] = *v;
+        }
+    }
     crate::solver::mixture::fill_mass_fractions(ctx, state, dof, &mut x);
     x
 }
@@ -219,14 +224,17 @@ impl MassRowWeights {
             )
         };
         // Rows whose residual is a mass flow: every nodal mass and species mass
-        // balance, plus the branch rows that impose ṁ directly (flow sources,
+        // balance, the tank complementarity rows, plus the branch rows that impose ṁ directly (flow sources,
         // cavitating venturis).
         let per_row: Option<Vec<f64>> = if weight == 1.0 {
             None
         } else {
             let mut w: Vec<f64> = (0..dof.n_var)
                 .map(|i| {
-                    if matches!(dof.kind_of(i), DofKind::P | DofKind::MassFraction) {
+                    if matches!(
+                        dof.kind_of(i),
+                        DofKind::P | DofKind::MassFraction | DofKind::ExchangeFlow
+                    ) {
                         weight
                     } else {
                         1.0

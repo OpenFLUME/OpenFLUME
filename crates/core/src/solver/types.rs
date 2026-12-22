@@ -48,7 +48,7 @@ use crate::param_bindings::ParameterBindingsError;
 use crate::phase_change::PhaseChangeModel;
 use crate::schema::{
     ArrheniusReaction, BranchDraw, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId,
-    NodeKind, SolidNode,
+    NodeKind, SolidNode, TankId,
 };
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
 use crate::thermoelectric::ThermoelectricModel;
@@ -173,6 +173,15 @@ pub enum SolverError {
         fluid: String,
         mdot: f64,
     },
+
+    /// A tank's pressure reached the critical pressure of its fluid, where
+    /// liquid and vapor are no longer distinct and the tank has no liquid
+    /// surface.
+    #[error(
+        "tank {tank}: pressure {} Pa is at or above the critical pressure of its fluid; a two-zone tank needs a liquid surface",
+        js_number_to_string(*.p)
+    )]
+    TankSupercritical { tank: TankId, p: f64 },
 
     #[error("Transient simulation requires settings.dt > 0")]
     NonPositiveDt,
@@ -739,6 +748,9 @@ pub struct SolverContext {
     /// Per node index: the initial composition of a mixture node, in
     /// component order.
     pub mixture_y0: Vec<Option<Vec<f64>>>,
+    /// Two-zone tanks, in config order.  Their internal interfaces follow
+    /// the user interfaces in `interfaces`.
+    pub tanks: Vec<super::tanks::SolverTank>,
 }
 
 impl std::fmt::Debug for SolverContext {
@@ -969,6 +981,9 @@ pub struct StepState {
     pub iface_x: Vec<f64>,
     /// Interface velocities at the end of the step \[m/s\] (0 on a stop).
     pub iface_v: Vec<f64>,
+    /// Separation, rain-out and gas-ingestion flow of every tank \[kg/s\],
+    /// `tanks` order (empty without tanks).
+    pub tank_flows: Vec<[f64; super::dof_map::TANK_FLOWS]>,
 }
 
 impl StepState {

@@ -207,6 +207,12 @@ fn label_of(config: &NetworkConfig, entity: ChannelEntity, id: &str) -> String {
             .flatten()
             .find(|s| s.id == id)
             .and_then(|s| s.label.as_deref()),
+        ChannelEntity::Tank => config
+            .tanks
+            .iter()
+            .flatten()
+            .find(|t| t.id == id)
+            .and_then(|t| t.label.as_deref()),
     };
     label.filter(|l| !l.is_empty()).unwrap_or(id).to_string()
 }

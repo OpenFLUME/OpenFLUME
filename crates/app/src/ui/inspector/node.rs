@@ -87,6 +87,8 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         }
     }
 
+    super::tank::zone_section(ui, store, ctx, id);
+
     section(ui, "Position (m)");
     position_fields(ui, store, ctx, &salt, id, node.position.as_ref(), true);
 

@@ -126,6 +126,14 @@ const FILES: &[(&str, &str)] = &[
         "lh2-tank-no-vent-fill.fn",
         include_str!("../../../examples/lh2-tank-no-vent-fill.fn"),
     ),
+    (
+        "lh2-tank-no-vent-fill-two-zone-tank.fn",
+        include_str!("../../../examples/lh2-tank-no-vent-fill-two-zone-tank.fn"),
+    ),
+    (
+        "n2o-self-pressurizing-feed-two-zone-tank.fn",
+        include_str!("../../../examples/n2o-self-pressurizing-feed-two-zone-tank.fn"),
+    ),
 ];
 
 /// One entry of `examples/index.json`.

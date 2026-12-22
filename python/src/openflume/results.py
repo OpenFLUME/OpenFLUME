@@ -37,7 +37,7 @@ def _array(values: list[Any]) -> Any:
     return numpy.asarray(values)
 
 
-_SERIES_TABLES = ("nodes", "branches", "solidNodes", "conductors", "junctions", "interfaces", "shafts")
+_SERIES_TABLES = ("nodes", "branches", "solidNodes", "conductors", "junctions", "interfaces", "tanks", "shafts")
 
 
 class _Result(Mapping[str, Any]):
@@ -90,6 +90,10 @@ class _Result(Mapping[str, Any]):
     @property
     def interfaces(self) -> dict[str, dict[str, Any]]:
         return self.raw.get("interfaces") or {}
+
+    @property
+    def tanks(self) -> dict[str, dict[str, Any]]:
+        return self.raw.get("tanks") or {}
 
     @property
     def shafts(self) -> dict[str, dict[str, Any]]:
@@ -225,7 +229,7 @@ class TransientResult(_Result):
         """One history, e.g. ``series("tank", "pressure")`` or ``series("orifice", "mdot")``.
 
         ``kind`` (``"nodes"``, ``"branches"``, ``"solidNodes"``, ``"conductors"``,
-        ``"junctions"``, ``"interfaces"``, ``"shafts"``) is only needed when ids collide
+        ``"junctions"``, ``"interfaces"``, ``"tanks"``, ``"shafts"``) is only needed when ids collide
         across kinds.
         Returns a numpy array when numpy is installed, else a list.
         """

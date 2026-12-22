@@ -343,6 +343,21 @@ fn assemble(
             }
         }
     }
+    // The condensing films of tank wall bands: h_c·A_dry·(T_s − T_w) into
+    // the wall, with the surface temperature and the film area of `state`
+    // (`solver::tanks`).
+    for tank in &ctx.tanks {
+        for (band, film) in tank.bands.iter().zip(tank.films(ctx, state)) {
+            let (Some(film), Some(i)) = (film, ctx.solid_index[band.solid]) else {
+                continue;
+            };
+            let t_s = ctx.node_fluid[tank.ullage]
+                .saturation(state.node_p[tank.ullage])
+                .map_or(f64::NAN, |s| s.tsat);
+            f[i] += film.g_wall * (t_s - temp_of_solid(band.solid));
+            jac[i][i] -= film.g_wall;
+        }
+    }
     Ok(())
 }
 

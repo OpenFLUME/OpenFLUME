@@ -74,10 +74,10 @@ const SLOW: &[&str] = &[
 fn examples_list_names_every_example() {
     let out = run(&["examples", "list"]);
     assert_eq!(out.code, 0);
-    assert_eq!(out.stdout.lines().count(), 28);
+    assert_eq!(out.stdout.lines().count(), 30);
     assert!(out.stdout.contains("tank-blowdown"));
     assert!(out.stdout.contains("Tank blowdown"));
-    assert_eq!(slugs().len(), 28);
+    assert_eq!(slugs().len(), 30);
 }
 
 #[test]
@@ -1670,4 +1670,29 @@ fn fluids_props_reports_and_selects_the_backend() {
     assert_eq!(w["backend"], "heos");
     let (a, b) = (f(&v["density"]), f(&w["density"]));
     assert!((a - b).abs() <= 1e-7 * b, "{a} vs {b}");
+}
+
+#[test]
+fn the_summary_lists_tanks_and_the_csv_their_histories() {
+    let out = run(&[
+        "solve",
+        "example:n2o-self-pressurizing-feed-two-zone-tank",
+        "-q",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let row = out
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("runTank"))
+        .expect("a tank row");
+    assert!(row.ends_with("lower (liquid depleted)"), "{row}");
+    let csv = run(&[
+        "solve",
+        "example:n2o-self-pressurizing-feed-two-zone-tank",
+        "--csv",
+        "-q",
+    ]);
+    let header = csv.stdout.lines().next().unwrap();
+    assert!(header.contains("tank.runTank.fillFraction"));
+    assert!(header.contains("tank.runTank.liquidDepleted"));
 }

@@ -105,6 +105,9 @@ impl OuterLoop<'_> {
         if !ctx.interfaces.is_empty() {
             self.publish_interfaces(ctx, state);
         }
+        for k in 0..ctx.tanks.len() {
+            state.tank_flows[k] = self.kernel.dof.tank_flow_cols(k).map(|c| self.x[c]);
+        }
         Ok(deltas)
     }
 

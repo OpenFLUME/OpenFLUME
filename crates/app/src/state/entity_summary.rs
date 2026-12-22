@@ -29,6 +29,7 @@ pub enum GlyphSpec {
     Conductor { kind: String },
     Interface { kind: String },
     Shaft,
+    Tank,
     Group,
     Note,
 }
@@ -357,6 +358,10 @@ pub fn entity_glyph(config: &NetworkConfig, kind: EntityKind, id: &str) -> Optio
             config.shafts.iter().flatten().find(|s| s.id == id)?;
             GlyphSpec::Shaft
         }
+        EntityKind::Tank => {
+            config.tanks.iter().flatten().find(|t| t.id == id)?;
+            GlyphSpec::Tank
+        }
         EntityKind::Group => {
             config.groups.iter().flatten().find(|g| g.id == id)?;
             GlyphSpec::Group
@@ -581,6 +586,54 @@ pub fn summarize_entity(
                 title: shaft.id.clone(),
                 subtitle: "Shaft".into(),
                 glyph: GlyphSpec::Shaft,
+                rows,
+            })
+        }
+        EntityKind::Tank => {
+            let t = config.tanks.iter().flatten().find(|t| t.id == id)?;
+            let mut rows = Vec::new();
+            labelled(&t.label, t.id.as_str(), &mut rows);
+            rows.push(SummaryRow {
+                label: "Liquid / ullage".into(),
+                value: format!("{} / {}", t.liquid, t.ullage),
+            });
+            rows.push(SummaryRow {
+                label: "Geometry".into(),
+                value: crate::state::tank_ui::shape_label(t.geometry.shape()).into(),
+            });
+            let [lo, hi] = t.fill_limits;
+            rows.push(SummaryRow {
+                label: "Fill limits".into(),
+                value: format!(
+                    "{} to {}",
+                    format_sig(lo, DEFAULT_SIG_FIGS),
+                    format_sig(hi, DEFAULT_SIG_FIGS)
+                ),
+            });
+            for (label, side) in [
+                ("Liquid-side h", &t.interface.liquid_side),
+                ("Vapor-side h", &t.interface.vapor_side),
+            ] {
+                rows.push(SummaryRow {
+                    label: label.into(),
+                    value: format_with_unit(
+                        crate::state::tank_ui::side_h(side),
+                        Q::HeatTransferCoeff,
+                        prefs,
+                        DEFAULT_SIG_FIGS,
+                    ),
+                });
+            }
+            if !t.wall_bands.is_empty() {
+                rows.push(SummaryRow {
+                    label: "Wall bands".into(),
+                    value: t.wall_bands.len().to_string(),
+                });
+            }
+            Some(EntitySummary {
+                title: t.id.to_string(),
+                subtitle: crate::state::tank_ui::tank_kind_label(t.kind).into(),
+                glyph: GlyphSpec::Tank,
                 rows,
             })
         }

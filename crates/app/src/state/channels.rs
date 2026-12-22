@@ -46,15 +46,17 @@ pub enum ChannelEntity {
     Conductor,
     Interface,
     Shaft,
+    Tank,
 }
 
-pub const ENTITY_KINDS: [ChannelEntity; 6] = [
+pub const ENTITY_KINDS: [ChannelEntity; 7] = [
     ChannelEntity::Node,
     ChannelEntity::Branch,
     ChannelEntity::SolidNode,
     ChannelEntity::Conductor,
     ChannelEntity::Interface,
     ChannelEntity::Shaft,
+    ChannelEntity::Tank,
 ];
 
 impl ChannelEntity {
@@ -66,6 +68,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => "conductor",
             ChannelEntity::Interface => "interface",
             ChannelEntity::Shaft => "shaft",
+            ChannelEntity::Tank => "tank",
         }
     }
 
@@ -82,6 +85,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => ChannelField::HeatRate,
             ChannelEntity::Interface => ChannelField::Position,
             ChannelEntity::Shaft => ChannelField::ShaftSpeed,
+            ChannelEntity::Tank => ChannelField::FillFraction,
         }
     }
 
@@ -94,6 +98,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => "Conductors",
             ChannelEntity::Interface => "Interfaces",
             ChannelEntity::Shaft => "Shafts",
+            ChannelEntity::Tank => "Tanks",
         }
     }
 
@@ -105,6 +110,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => Selection::Conductor(id.into()),
             ChannelEntity::Interface => Selection::Interface(id.into()),
             ChannelEntity::Shaft => Selection::Shaft(id.into()),
+            ChannelEntity::Tank => Selection::Tank(id.into()),
         }
     }
 }
@@ -169,6 +175,23 @@ pub enum ChannelField {
     LossTorque,
     NetTorque,
     ShaftPower,
+    // two-zone tanks
+    FillFraction,
+    Level,
+    InterfaceArea,
+    SurfaceTemperature,
+    EvaporationRate,
+    SeparationRate,
+    RainOutRate,
+    GasIngestionRate,
+    QLiquidSide,
+    QVaporSide,
+    TankAcceleration,
+    LiquidHead,
+    WallCondensationRate,
+    WallFilmHeat,
+    LiquidDepleted,
+    LiquidFull,
     // heat exchangers (on the exchanger branch)
     HxDuty,
     HxEffectiveness,
@@ -236,6 +259,22 @@ impl ChannelField {
             LossTorque => "lossTorque",
             NetTorque => "netTorque",
             ShaftPower => "shaftPower",
+            FillFraction => "fillFraction",
+            Level => "level",
+            InterfaceArea => "interfaceArea",
+            SurfaceTemperature => "surfaceTemperature",
+            EvaporationRate => "evaporationRate",
+            SeparationRate => "separationRate",
+            RainOutRate => "rainOutRate",
+            GasIngestionRate => "gasIngestionRate",
+            QLiquidSide => "qLiquidSide",
+            QVaporSide => "qVaporSide",
+            TankAcceleration => "acceleration",
+            LiquidHead => "liquidHead",
+            WallCondensationRate => "wallCondensationRate",
+            WallFilmHeat => "wallFilmHeat",
+            LiquidDepleted => "liquidDepleted",
+            LiquidFull => "liquidFull",
             HxDuty => "duty",
             HxEffectiveness => "effectiveness",
             HxNtu => "ntu",
@@ -263,7 +302,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 58] = [
+const ALL_FIELDS: [ChannelField; 74] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -314,6 +353,22 @@ const ALL_FIELDS: [ChannelField; 58] = [
     F::LossTorque,
     F::NetTorque,
     F::ShaftPower,
+    F::FillFraction,
+    F::Level,
+    F::InterfaceArea,
+    F::SurfaceTemperature,
+    F::EvaporationRate,
+    F::SeparationRate,
+    F::RainOutRate,
+    F::GasIngestionRate,
+    F::QLiquidSide,
+    F::QVaporSide,
+    F::TankAcceleration,
+    F::LiquidHead,
+    F::WallCondensationRate,
+    F::WallFilmHeat,
+    F::LiquidDepleted,
+    F::LiquidFull,
     F::HxDuty,
     F::HxEffectiveness,
     F::HxNtu,
@@ -543,6 +598,72 @@ const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
     ),
 ];
 
+// Tanks are transient only (`TankTransientResult`).  No acceleration
+// quantity in the unit system: m/s².
+const TANK_FIELDS: [(ChannelField, FieldMeta); 16] = [
+    (
+        F::FillFraction,
+        meta("Fill fraction", Q::Dimensionless, Transient, false),
+    ),
+    (F::Level, meta("Liquid level", Q::Length, Transient, false)),
+    (
+        F::InterfaceArea,
+        meta("Liquid surface area", Q::Area, Transient, false),
+    ),
+    (
+        F::SurfaceTemperature,
+        meta("Surface temperature", Q::Temperature, Transient, false),
+    ),
+    (
+        F::EvaporationRate,
+        meta("Evaporation rate", Q::MassFlow, Transient, true),
+    ),
+    (
+        F::SeparationRate,
+        meta("Separation rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::RainOutRate,
+        meta("Rain-out rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::GasIngestionRate,
+        meta("Gas ingestion rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::QLiquidSide,
+        meta("Liquid-side heat", Q::Power, Transient, true),
+    ),
+    (
+        F::QVaporSide,
+        meta("Vapor-side heat", Q::Power, Transient, true),
+    ),
+    (
+        F::TankAcceleration,
+        meta("Acceleration (m/s²)", Q::Dimensionless, Transient, true),
+    ),
+    (
+        F::LiquidHead,
+        meta("Liquid head", Q::Pressure, Transient, false),
+    ),
+    (
+        F::WallCondensationRate,
+        meta("Wall condensation rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::WallFilmHeat,
+        meta("Wall film heat", Q::Power, Transient, true),
+    ),
+    (
+        F::LiquidDepleted,
+        meta("Liquid depleted (0/1)", Q::Dimensionless, Transient, false),
+    ),
+    (
+        F::LiquidFull,
+        meta("Liquid full (0/1)", Q::Dimensionless, Transient, false),
+    ),
+];
+
 /// The composition of a node, one channel per component its result carries
 /// (a realMixture node, or a node of a multi-species network for the mass
 /// fraction).  These are not in `NODE_FIELDS`: a field without its
@@ -576,6 +697,7 @@ pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMet
         ChannelEntity::Conductor => &CONDUCTOR_FIELDS,
         ChannelEntity::Interface => &INTERFACE_FIELDS,
         ChannelEntity::Shaft => &SHAFT_FIELDS,
+        ChannelEntity::Tank => &TANK_FIELDS,
     }
 }
 
@@ -960,6 +1082,8 @@ fn steady_source(
                 _ => None,
             }
         }
+        // Tanks are transient only: a steady result carries none.
+        ChannelEntity::Tank => None,
     }
 }
 
@@ -1131,6 +1255,35 @@ fn transient_source<'a>(
                 _ => None,
             }
         }
+        ChannelEntity::Tank => {
+            let t = r.tanks.as_ref()?.get(id)?;
+            let flag = |v: &[bool]| {
+                Cow::Owned(
+                    v.iter()
+                        .map(|b| if *b { 1.0 } else { 0.0 })
+                        .collect::<Vec<f64>>(),
+                )
+            };
+            match field {
+                F::FillFraction => Some(Cow::Borrowed(t.fill_fraction.as_slice())),
+                F::Level => Some(Cow::Borrowed(t.level.as_slice())),
+                F::InterfaceArea => Some(Cow::Borrowed(t.interface_area.as_slice())),
+                F::SurfaceTemperature => Some(Cow::Borrowed(t.surface_temperature.as_slice())),
+                F::EvaporationRate => Some(Cow::Borrowed(t.evaporation_rate.as_slice())),
+                F::SeparationRate => Some(Cow::Borrowed(t.separation_rate.as_slice())),
+                F::RainOutRate => Some(Cow::Borrowed(t.rain_out_rate.as_slice())),
+                F::GasIngestionRate => Some(Cow::Borrowed(t.gas_ingestion_rate.as_slice())),
+                F::QLiquidSide => Some(Cow::Borrowed(t.q_liquid_side.as_slice())),
+                F::QVaporSide => Some(Cow::Borrowed(t.q_vapor_side.as_slice())),
+                F::TankAcceleration => Some(Cow::Borrowed(t.acceleration.as_slice())),
+                F::LiquidHead => Some(Cow::Borrowed(t.liquid_head.as_slice())),
+                F::WallCondensationRate => Some(Cow::Borrowed(t.wall_condensation_rate.as_slice())),
+                F::WallFilmHeat => Some(Cow::Borrowed(t.wall_film_heat.as_slice())),
+                F::LiquidDepleted => Some(flag(&t.liquid_depleted)),
+                F::LiquidFull => Some(flag(&t.liquid_full)),
+                _ => None,
+            }
+        }
         ChannelEntity::Shaft => {
             let s = r.shafts.as_ref()?.get(id)?;
             match field {
@@ -1285,6 +1438,13 @@ fn element_ids(config: &NetworkConfig) -> Vec<(ChannelEntity, String)> {
             .flatten()
             .map(|s| (ChannelEntity::Shaft, s.id.clone())),
     );
+    out.extend(
+        config
+            .tanks
+            .iter()
+            .flatten()
+            .map(|t| (ChannelEntity::Tank, t.id.to_string())),
+    );
     out
 }
 
@@ -1316,6 +1476,9 @@ pub fn build_label_map(
     }
     for s in config.shafts.iter().flatten() {
         put(ChannelEntity::Shaft, &s.id, s.label.as_deref());
+    }
+    for t in config.tanks.iter().flatten() {
+        put(ChannelEntity::Tank, t.id.as_str(), t.label.as_deref());
     }
     map
 }
@@ -1397,6 +1560,12 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .iter()
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Shaft, k.clone())),
+            );
+            out.extend(
+                r.tanks
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Tank, k.to_string())),
             );
         }
     }
@@ -1666,6 +1835,7 @@ fn selection_entity_id(selection: &Selection) -> Option<(ChannelEntity, &str)> {
         Selection::Conductor(id) => Some((ChannelEntity::Conductor, id.as_str())),
         Selection::Interface(id) => Some((ChannelEntity::Interface, id.as_str())),
         Selection::Shaft(id) => Some((ChannelEntity::Shaft, id.as_str())),
+        Selection::Tank(id) => Some((ChannelEntity::Tank, id.as_str())),
         _ => None,
     }
 }

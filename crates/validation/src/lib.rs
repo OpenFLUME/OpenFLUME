@@ -46,6 +46,7 @@ pub mod trace_baseline;
 pub mod trace_objectives;
 pub mod ttwf_fluid_front_trace_evaluation;
 pub mod ttwf_trace_evaluation;
+pub mod two_zone_tank;
 
 pub use error::{Error, Result};
 

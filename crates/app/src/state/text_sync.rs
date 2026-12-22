@@ -58,6 +58,7 @@ pub fn line_map_key_for_selection(sel: &Selection) -> Option<String> {
         Selection::SolidNode(id) => ("solid", id.as_str()),
         Selection::Conductor(id) => ("conductor", id.as_str()),
         Selection::Interface(id) => ("interface", id.as_str()),
+        Selection::Tank(id) => ("tank", id.as_str()),
         Selection::Group(id) => ("group", id.as_str()),
         Selection::Note(id) => ("note", id.as_str()),
         // Shafts share one `shafts:` field line: no record of their own.
@@ -76,6 +77,7 @@ pub fn selection_for_line_map_key(key: &str) -> Option<Selection> {
         "solid" => Selection::SolidNode(id.into()),
         "conductor" => Selection::Conductor(id.into()),
         "interface" => Selection::Interface(id.into()),
+        "tank" => Selection::Tank(id.into()),
         "group" => Selection::Group(id),
         "note" => Selection::Note(id),
         _ => return None,

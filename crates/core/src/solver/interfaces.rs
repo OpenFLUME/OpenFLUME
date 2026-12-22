@@ -109,6 +109,9 @@ pub struct SolverInterface {
     /// chamber pressure per stroke length (see `ncp_scale`).  It conditions
     /// the stop rows and does not move the solution.
     pub contact_stiffness: f64,
+    /// The tank (index into `SolverContext::tanks`) whose liquid surface
+    /// this interface is; `None` for a user interface.
+    pub tank: Option<usize>,
 }
 
 impl SolverInterface {
@@ -265,9 +268,11 @@ fn initial_density(fluid: &SharedFluid, node: &SolverNode) -> SolverResult<(f64,
     Ok((st.rho, st.h != st.u))
 }
 
-/// Resolve the interfaces and the volume laws of every node.
+/// Resolve the interfaces and the volume laws of every node.  `internal`
+/// are the interfaces of the tanks, appended after the user interfaces.
 pub fn build_interfaces(
     interfaces: &[Interface],
+    internal: Vec<SolverInterface>,
     nodes: &[SolverNode],
     node_index: &std::collections::HashMap<crate::schema::NodeId, usize>,
     node_fluid: &[SharedFluid],
@@ -309,8 +314,10 @@ pub fn build_interfaces(
             x_min: itf.min_position,
             x_max: itf.max_position,
             contact_stiffness: p_ref / stroke,
+            tank: None,
         });
     }
+    out.extend(internal);
 
     let mut laws: Vec<Option<VolumeLaw>> = vec![None; nodes.len()];
     for (i, n) in nodes.iter().enumerate() {
@@ -349,14 +356,14 @@ pub fn build_interfaces(
     Ok((out, laws))
 }
 
-/// The reported state of every interface at `state`.  `prev` is the
-/// accepted state and step size the state was solved from (`None` at t = 0
-/// and in a steady solve).
+/// The reported state of every user interface at `state` (a tank reports
+/// its own liquid surface).  `prev` is the accepted state and step size the
+/// state was solved from (`None` at t = 0 and in a steady solve).
 pub fn interface_report(
     ctx: &super::types::SolverContext,
     state: &StepState,
     prev: Option<(&StepState, f64)>,
-) -> Vec<crate::schema::InterfaceSteadyResult> {
+) -> Vec<(InterfaceId, crate::schema::InterfaceSteadyResult)> {
     let volume_of = |node: usize| {
         ctx.volume_laws[node]
             .as_ref()
@@ -365,6 +372,7 @@ pub fn interface_report(
     ctx.interfaces
         .iter()
         .enumerate()
+        .filter(|(_, itf)| itf.tank.is_none())
         .map(|(k, itf)| {
             let history = prev.map(|(p, dt)| InterfaceHistory {
                 dt,
@@ -384,7 +392,7 @@ pub fn interface_report(
             let on_stop = (x - itf.x_min).abs() <= STOP_TOLERANCE * itf.stroke()
                 || (x - itf.x_max).abs() <= STOP_TOLERANCE * itf.stroke();
             let bottomed_out = on_stop && eval.contact != StopContact::Free;
-            crate::schema::InterfaceSteadyResult {
+            let report = crate::schema::InterfaceSteadyResult {
                 position: state.iface_x[k],
                 velocity: state.iface_v[k],
                 volume_from: volume_of(itf.from_idx),
@@ -396,7 +404,8 @@ pub fn interface_report(
                     0.0
                 },
                 bottomed_out,
-            }
+            };
+            (itf.id.clone(), report)
         })
         .collect()
 }

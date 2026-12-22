@@ -328,8 +328,12 @@ impl Newton<'_> {
                 } else if kind == DofKind::Mdot {
                     let max_step = js_max(self.x[k].abs(), 0.1) * 0.5;
                     step = js_max(-max_step, js_min(max_step, step));
-                } else if kind == DofKind::Position || kind == DofKind::MassFraction {
-                    // Bounded by the stop and simplex projections below.
+                } else if matches!(
+                    kind,
+                    DofKind::Position | DofKind::MassFraction | DofKind::ExchangeFlow
+                ) {
+                    // Bounded by the stop and simplex projections below; a
+                    // tank flow by its complementarity row.
                 } else {
                     let max_step = 0.2 * js_max(self.x[k].abs(), 50.0);
                     step = js_max(-max_step, js_min(max_step, step));
@@ -402,11 +406,14 @@ impl Newton<'_> {
             for k in 0..n {
                 let mut step = alpha * self.relax * dx_try[k];
                 let kind = self.kernel.dof.kind_of(k);
-                if kind == DofKind::P || kind == DofKind::Position || kind == DofKind::MassFraction
-                {
-                    // No clamp for P, an interface displacement or a mass
-                    // fraction — the line search controls the step size (and
-                    // the stops and the simplex bound x).
+                if matches!(
+                    kind,
+                    DofKind::P | DofKind::Position | DofKind::MassFraction | DofKind::ExchangeFlow
+                ) {
+                    // No clamp for P, an interface displacement, a mass
+                    // fraction or a tank flow — the line search controls the
+                    // step size (and the stops, the simplex and the
+                    // complementarity rows bound x).
                 } else if kind == DofKind::Mdot {
                     let max_step = js_min(js_max(self.x[k].abs(), 0.1) * 0.5, 10.0);
                     step = js_max(-max_step, js_min(max_step, step));

@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use super::ids::{BranchId, ConductorId, InterfaceId, NodeId};
+use super::ids::{BranchId, ConductorId, InterfaceId, NodeId, TankId};
 
 /// NaN-tolerant numeric deserialisation.
 ///
@@ -1001,6 +1001,128 @@ pub struct InterfaceSteadyResult {
     pub bottomed_out: bool,
 }
 
+/// The state of one two-zone tank.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TankSteadyResult {
+    /// Liquid volume over tank volume \[-\].
+    pub fill_fraction: f64,
+    /// Liquid level above the tank bottom \[m\].
+    pub level: f64,
+    /// Area of the liquid surface \[m²\].
+    pub interface_area: f64,
+    /// Temperature of the liquid surface \[K\].
+    pub surface_temperature: f64,
+    /// Interfacial evaporation (positive) or condensation (negative) \[kg/s\].
+    pub evaporation_rate: f64,
+    /// Vapor formed in the liquid that moves to the ullage \[kg/s\].
+    pub separation_rate: f64,
+    /// Condensate formed in the ullage that moves to the liquid \[kg/s\].
+    pub rain_out_rate: f64,
+    /// Ullage gas drawn into the liquid outlets while the liquid rests on
+    /// the lower fill limit \[kg/s\].
+    pub gas_ingestion_rate: f64,
+    /// Heat from the liquid to the surface \[W\].
+    pub q_liquid_side: f64,
+    /// Heat from the ullage to the surface \[W\].
+    pub q_vapor_side: f64,
+    /// Acceleration along the tank axis \[m/s²\].
+    pub acceleration: f64,
+    /// Liquid head at the tank bottom, ρ_L·a·z \[Pa\]: the pressure of the
+    /// liquid zone's branch ends over the surface pressure.
+    pub liquid_head: f64,
+    /// Condensate from the wall films into the liquid \[kg/s\].
+    pub wall_condensation_rate: f64,
+    /// Heat from the wall films into the wall bands \[W\].
+    pub wall_film_heat: f64,
+    /// The liquid surface rests on the lower fill limit.
+    pub liquid_depleted: bool,
+    /// The liquid surface rests on the upper fill limit.
+    pub liquid_full: bool,
+}
+
+/// [`TankSteadyResult`] per accepted step.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TankTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub fill_fraction: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub level: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub interface_area: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub surface_temperature: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub evaporation_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub separation_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub rain_out_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub gas_ingestion_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub q_liquid_side: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub q_vapor_side: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub acceleration: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub liquid_head: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub wall_condensation_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub wall_film_heat: Vec<f64>,
+    pub liquid_depleted: Vec<bool>,
+    pub liquid_full: Vec<bool>,
+}
+
+impl TankTransientResult {
+    /// Append one sample.
+    pub fn push(&mut self, r: &TankSteadyResult) {
+        self.fill_fraction.push(r.fill_fraction);
+        self.level.push(r.level);
+        self.interface_area.push(r.interface_area);
+        self.surface_temperature.push(r.surface_temperature);
+        self.evaporation_rate.push(r.evaporation_rate);
+        self.separation_rate.push(r.separation_rate);
+        self.rain_out_rate.push(r.rain_out_rate);
+        self.gas_ingestion_rate.push(r.gas_ingestion_rate);
+        self.q_liquid_side.push(r.q_liquid_side);
+        self.q_vapor_side.push(r.q_vapor_side);
+        self.acceleration.push(r.acceleration);
+        self.liquid_head.push(r.liquid_head);
+        self.wall_condensation_rate.push(r.wall_condensation_rate);
+        self.wall_film_heat.push(r.wall_film_heat);
+        self.liquid_depleted.push(r.liquid_depleted);
+        self.liquid_full.push(r.liquid_full);
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        let cut_b = |v: &Vec<bool>| v[..n.min(v.len())].to_vec();
+        Self {
+            fill_fraction: cut(&self.fill_fraction),
+            level: cut(&self.level),
+            interface_area: cut(&self.interface_area),
+            surface_temperature: cut(&self.surface_temperature),
+            evaporation_rate: cut(&self.evaporation_rate),
+            separation_rate: cut(&self.separation_rate),
+            rain_out_rate: cut(&self.rain_out_rate),
+            gas_ingestion_rate: cut(&self.gas_ingestion_rate),
+            q_liquid_side: cut(&self.q_liquid_side),
+            q_vapor_side: cut(&self.q_vapor_side),
+            acceleration: cut(&self.acceleration),
+            liquid_head: cut(&self.liquid_head),
+            wall_condensation_rate: cut(&self.wall_condensation_rate),
+            wall_film_heat: cut(&self.wall_film_heat),
+            liquid_depleted: cut_b(&self.liquid_depleted),
+            liquid_full: cut_b(&self.liquid_full),
+        }
+    }
+}
+
 /// [`InterfaceSteadyResult`] per accepted step; a volume of a boundary node
 /// is NaN (`null` in JSON).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1180,7 +1302,9 @@ pub struct BranchFlowHistories {
     /// Specific enthalpy of the stream that leaves its node through a
     /// drawing end \[J/kg\]: h_f or h_g at the node pressure, or the node's h
     /// when the requested phase is absent; NaN when the flow leaves through
-    /// an end without a draw.  Branches with a `draw` only.
+    /// an end without a draw.  Out of a tank's liquid zone, the stream with
+    /// the ullage gas its outlet ingests.  Branches with a `draw` and
+    /// branches at a tank's liquid zone only.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1504,6 +1628,10 @@ pub struct TransientResult {
     /// network has interfaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interfaces: Option<IndexMap<InterfaceId, InterfaceTransientResult>>,
+    /// Two-zone tank trajectories — present only when the network has
+    /// tanks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tanks: Option<IndexMap<TankId, TankTransientResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aborted: Option<bool>,
     /// User-logic termination flag (`logic_runtime`): present and true only

@@ -54,7 +54,7 @@ pub use recovery::{AutosaveRecovery, KEY_CONFIG_UNREADABLE};
 pub use results::{ResultsState, RunStatus, RunToFile};
 pub use session::{ModelFileError, parse_model_file};
 pub use structural::{DuplicateCounts, Reorderable};
-pub use view::{CanvasFocusRequest, CanvasView, PendingTool, ViewState};
+pub use view::{CanvasFocusRequest, CanvasView, NewTank, PendingTool, ViewState};
 
 use super::persistence::{KEY_CONFIG, KEY_DOCUMENT, Prefs, Storage, StorageError};
 use super::selection::Selection;
@@ -107,6 +107,7 @@ pub fn default_config() -> NetworkConfig {
         solid_nodes: None,
         conductors: None,
         interfaces: None,
+        tanks: None,
         groups: None,
         variants: None,
         notes: None,
