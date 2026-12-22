@@ -329,3 +329,52 @@ def test_a_mixture_node_reports_its_composition():
     x_he = (y_he / 4.002602e-3) / (y_he / 4.002602e-3 + y_n2 / 28.01348e-3)
     assert tank["moleFractions"]["he"][-1] == pytest.approx(x_he, rel=1e-12)
     assert set(tank["partialPressures"]) == {"he", "n2"}
+
+
+def _two_zone_tank(fill: float) -> dict:
+    # 5 L sphere of saturated N2O at 48 bar drained of liquid at 0.3 kg/s.
+    volume = 0.005
+    side = {"law": "constant", "h": 100.0}
+    return {
+        "meta": {"name": "two-zone tank", "version": 2},
+        "settings": {"mode": "transient", "dt": 0.1, "endTime": 1.0, "tolerance": 1e-9, "maxIterations": 200},
+        "fluid": {"model": "realFluid", "params": {"fluidName": "NitrousOxide"}},
+        "nodes": [
+            {"id": "liq", "type": "internal", "pressure": 4.8e6, "quality": 0.0, "volume": fill * volume, "x": 0, "y": 0},
+            {"id": "ull", "type": "internal", "pressure": 4.8e6, "quality": 1.0, "volume": (1 - fill) * volume, "x": 0, "y": 0},
+            {"id": "sink", "type": "boundary", "pressure": 2.0e6, "temperature": 290.0, "x": 0, "y": 0},
+        ],
+        "tanks": [
+            {
+                "id": "run",
+                "type": "twoZone",
+                "liquid": "liq",
+                "ullage": "ull",
+                "geometry": {"shape": "sphere"},
+                "fillLimits": [0.02, 0.98],
+                "interface": {"liquidSide": side, "vaporSide": side},
+            }
+        ],
+        "branches": [
+            {
+                "id": "out",
+                "from": "liq",
+                "to": "sink",
+                "initialMdot": 0.3,
+                "component": {"type": "flowSource", "massFlow": 0.3},
+            }
+        ],
+    }
+
+
+def test_two_zone_tank_histories():
+    net = of.Network.from_dict(_two_zone_tank(0.8))
+    assert net.validate() == []
+    assert "tank \"run\" twoZone data:" in net.to_text()
+    result = net.solve()
+    assert result.converged
+    fill = list(result.series("run", "fillFraction"))
+    assert fill[0] == pytest.approx(0.8)
+    assert all(b < a for a, b in itertools.pairwise(fill)), "the drained liquid level must fall"
+    assert result.tanks["run"]["liquidDepleted"][-1] is False
+    assert min(result.series("run", "separationRate")) >= 0.0
