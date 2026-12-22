@@ -1153,6 +1153,10 @@ Results of a mixture node add `massFractions`, `moleFractions`,
 component's mass), keyed by component, in steady results and as transient
 series.
 
+`openflume fluids props --mixture Helium:0.005,NitrousOxide:0.995 -P 6e6 -T 293`
+evaluates a mixture state outside a model, from mass fractions, mole
+fractions or partial pressures ([Command line](cli.md#fluids)).
+
 ### 3.10 Formula-bound fields
 
 Geometry-like fields accept a formula in place of a number: node volume,

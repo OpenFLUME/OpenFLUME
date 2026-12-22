@@ -948,6 +948,217 @@ fn props_input_errors_exit_2() {
     );
 }
 
+#[test]
+fn mixture_props_are_the_dalton_mixture_state() {
+    // Reference: DaltonMixture::state_pt and ::transport of the same
+    // components at the same (P, T, Y), called here. Tolerance: exact (0
+    // ulp); JSON numbers round-trip f64.
+    let (p, t, y) = (50e5, 300.0, [0.125, 0.875]);
+    let v = props_json(&[
+        "--mixture",
+        "Helium:0.125,Nitrogen:0.875",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    let mix = openflume_core::fluids::DaltonMixture::new(&["Helium", "Nitrogen"]).unwrap();
+    let st = mix.state_pt(p, t, &y, true).unwrap();
+    let tr = mix.transport(&st);
+    assert_eq!(v["backend"], "heos");
+    assert_eq!(f(&v["density"]), st.rho, "{v}");
+    assert_eq!(f(&v["enthalpy"]), st.h);
+    assert_eq!(f(&v["entropy"]), st.s);
+    assert_eq!(f(&v["cp"]), st.cp.unwrap());
+    assert_eq!(f(&v["speedOfSound"]), st.sound_speed.unwrap());
+    assert_eq!(f(&v["viscosity"]), tr.mu.unwrap());
+    assert_eq!(f(&v["thermalConductivity"]), tr.k.unwrap());
+    let pk = st.partial_pressures();
+    for (i, name) in ["Helium", "Nitrogen"].iter().enumerate() {
+        assert_eq!(f(&v[format!("{name}.massFraction")]), y[i]);
+        assert_eq!(f(&v[format!("{name}.moleFraction")]), st.mole_fractions[i]);
+        assert_eq!(f(&v[format!("{name}.partialPressure")]), pk[i]);
+        assert!(v[format!("{name}.condensateFraction")].is_null(), "{v}");
+    }
+    // Mole fractions in give the same state as the mass fractions they
+    // convert to: x_He = (Y/M)_He / Σ Y/M, so the round trip agrees to the
+    // rounding of the conversion, 1e-12 relative in ρ.
+    let x = st.mole_fractions.clone();
+    let spec = format!("Helium:{},Nitrogen:{}", x[0], x[1]);
+    let m = props_json(&[
+        "--mixture",
+        &spec,
+        "--mole-fractions",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    assert!(((f(&m["density"]) - st.rho) / st.rho).abs() < 1e-12, "{m}");
+    // Partial pressures in: the pressure is their sum, to the 1e-13
+    // relative residual of each component's (p_k, T) density root.
+    let pp = props_json(&[
+        "--mixture",
+        "Helium:1e5,Nitrogen:1e5",
+        "--partial-pressures",
+        "-T",
+        "300",
+    ]);
+    assert!((f(&pp["pressure"]) - 2e5).abs() < 1e-7, "{pp}");
+    assert!(
+        (f(&pp["Helium.partialPressure"]) - 1e5).abs() < 1e-7,
+        "{pp}"
+    );
+}
+
+#[test]
+fn a_mixture_with_one_present_component_prints_the_pure_fluid() {
+    // Reference: `fluids props Nitrogen --backend heos` at 50 bar, 300 K.
+    // Tolerance: the printed precision (10 significant digits); Dalton's
+    // law at Y_He = 0 is pure nitrogen, up to the 1e-13 relative pressure
+    // residual of the mixture's density root.
+    let rows = |args: &[&str]| -> Vec<(String, String)> {
+        let out = run(args);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        out.stdout
+            .lines()
+            .filter_map(|l| {
+                let mut it = l.split_whitespace();
+                Some((it.next()?.to_string(), it.next()?.to_string()))
+            })
+            .collect()
+    };
+    let pure = rows(&[
+        "fluids",
+        "props",
+        "Nitrogen",
+        "--backend",
+        "heos",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    let mix = rows(&[
+        "fluids",
+        "props",
+        "--mixture",
+        "Helium:0,Nitrogen:1",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    assert_eq!(pure.len(), 10, "{pure:?}");
+    for (name, value) in &pure {
+        let got = mix
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("{name} missing from {mix:?}"));
+        assert_eq!(&got.1, value, "{name}");
+    }
+}
+
+#[test]
+fn a_fogged_mixture_reports_its_condensate() {
+    // He + N2O at 6 MPa, 293 K, Y_He = 0.005: helium carries about 0.96 MPa,
+    // so N2O sits at its vapor pressure (about 5.04 MPa, CoolProp HEOS) at a
+    // partial density of about 314 kg/m³, between the saturated vapor
+    // (157 kg/m³) and liquid (786 kg/m³) densities. Lever rule:
+    // 1 − q = (1/ρ_v − 1/ρ_k)/(1/ρ_v − 1/ρ_l) ≈ 0.62.
+    let v = props_json(&[
+        "--mixture",
+        "Helium:0.005,NitrousOxide:0.995",
+        "-P",
+        "6e6",
+        "-T",
+        "293",
+    ]);
+    let c = f(&v["NitrousOxide.condensateFraction"]);
+    assert!((c - 0.62).abs() < 0.02, "{v}");
+    assert!(v["Helium.condensateFraction"].is_null());
+    let p_n2o = f(&v["NitrousOxide.partialPressure"]);
+    assert!((p_n2o - 5.04e6).abs() < 0.01e6, "{p_n2o}");
+    // Nitrous oxide has no HEOS viscosity model: unavailable, never 0.
+    assert!(v["viscosity"].is_null(), "{v}");
+    let text = run(&[
+        "fluids",
+        "props",
+        "--mixture",
+        "Helium:0.005,NitrousOxide:0.995",
+        "-P",
+        "6e6",
+        "-T",
+        "293",
+    ]);
+    assert_eq!(text.code, 0);
+    assert!(
+        text.stdout
+            .contains("n/a (no viscosity model for NitrousOxide)"),
+        "{}",
+        text.stdout
+    );
+}
+
+#[test]
+fn mixture_input_errors_exit_2() {
+    let bad = |args: &[&str], message: &str| {
+        let mut a = vec!["fluids", "props", "--mixture"];
+        a.extend_from_slice(args);
+        let out = run(&a);
+        assert_eq!(out.code, 2, "{args:?}: {}", out.stdout);
+        assert!(out.stderr.contains(message), "{args:?}: {}", out.stderr);
+    };
+    let pt = ["-P", "1e6", "-T", "300"];
+    let with = |spec: &'static str, rest: &[&'static str]| {
+        let mut a = vec![spec];
+        a.extend_from_slice(rest);
+        a
+    };
+    bad(
+        &with("Unobtainium:1", &pt),
+        "\"Unobtainium\" is not a CoolProp HEOS fluid",
+    );
+    bad(
+        &with("Helium:0.5,Nitrogen:0.6", &pt),
+        "mass fractions sum to 1.1",
+    );
+    bad(
+        &with("Helium:-0.1,Nitrogen:1.1", &pt),
+        "must be finite and not negative",
+    );
+    bad(&with("Helium=1", &pt), "expected NAME:VALUE");
+    bad(&with("Helium:x", &pt), "\"x\" is not a number");
+    bad(&with("Helium:0.5,Helium:0.5", &pt), "listed twice");
+    bad(&["Helium:0.5,Nitrogen:0.5", "-T", "300"], "needs -P");
+    bad(
+        &[
+            "Helium:1e5,Nitrogen:1e5",
+            "--partial-pressures",
+            "-P",
+            "2e5",
+            "-T",
+            "300",
+        ],
+        "takes -T and no -P",
+    );
+    bad(
+        &with(
+            "Helium:0.5,Nitrogen:0.5",
+            &["-P", "1e6", "-T", "300", "--backend", "tabular"],
+        ),
+        "evaluated on HEOS",
+    );
+    // Arguments that do not apply to a mixture are usage errors.
+    bad(
+        &with(
+            "Nitrogen:1",
+            &["-P", "1e6", "-T", "300", "--prop", "density"],
+        ),
+        "cannot be used with",
+    );
+}
+
 // ── sweep ──────────────────────────────────────────────────────────────────
 
 fn sweep_rows(args: &[&str]) -> (Out, Vec<Vec<String>>, Vec<String>) {
