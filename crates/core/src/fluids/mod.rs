@@ -11,8 +11,9 @@
 //! * [`FluidModelExt`]     scalar views (`density(P, T)`, `hSatLiquid(P)`, …)
 //!   of the state API, blanket-implemented for every model.
 //! * [`IncompressibleLiquid`], [`IdealGas`], [`ExpandableLiquid`]
-//!   ([`analytic`]), the species-mixture models ([`mixture`]) and the
-//!   thermally perfect gas ([`thermally_perfect`]).
+//!   ([`analytic`]), the species-mixture models ([`mixture`]), the
+//!   real-fluid Dalton mixture ([`real_mixture`]) and the thermally perfect
+//!   gas ([`thermally_perfect`]).
 //! * [`create_fluid_model`] factory dispatching on the schema's `fluid.model`
 //!   and, for real fluids, on the [`PropertyBackend`] (`params.backend`).
 //! * [`catalogue`]         the CoolProp HEOS fluid catalogue.
@@ -64,6 +65,7 @@ pub mod mixture;
 #[rustfmt::skip]
 pub mod nasa_species;
 pub mod real_fluid;
+pub mod real_mixture;
 pub mod thermally_perfect;
 
 pub use analytic::{ExpandableLiquid, IdealGas, IncompressibleLiquid};
@@ -84,6 +86,11 @@ pub use mixture::{IdealGasMixture, MassFractions, MixtureFluidModel};
 pub use real_fluid::{
     EosError, EosFluid, EosSource, EosState, FluidCacheSizes, GenCacheMap, LruMap,
     PROPERTY_CACHE_CAPACITY, RealFluid, TabularRealFluid,
+};
+pub use real_mixture::{
+    ComponentState, DaltonMixture, MIXTURE_FLUID_CAPABILITIES, MixingRule, MixtureAtComposition,
+    MixtureError, MixtureFlashInput, MixturePhPartials, MixturePhScalar, MixtureState,
+    MixtureTransport,
 };
 pub use thermally_perfect::{TPG_FLUID_CAPABILITIES, ThermallyPerfectGas, TpgFuel};
 
@@ -122,6 +129,9 @@ pub enum FluidError {
     /// concentration is missing, unexpected or out of range.
     #[error("{0}")]
     Incomp(#[from] openflume_heos::IncompError),
+    /// A `realMixture` could not be built or evaluated.
+    #[error("{0}")]
+    Mixture(#[from] real_mixture::MixtureError),
 }
 
 impl FluidError {
