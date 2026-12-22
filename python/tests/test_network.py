@@ -340,8 +340,24 @@ def _two_zone_tank(fill: float) -> dict:
         "settings": {"mode": "transient", "dt": 0.1, "endTime": 1.0, "tolerance": 1e-9, "maxIterations": 200},
         "fluid": {"model": "realFluid", "params": {"fluidName": "NitrousOxide"}},
         "nodes": [
-            {"id": "liq", "type": "internal", "pressure": 4.8e6, "quality": 0.0, "volume": fill * volume, "x": 0, "y": 0},
-            {"id": "ull", "type": "internal", "pressure": 4.8e6, "quality": 1.0, "volume": (1 - fill) * volume, "x": 0, "y": 0},
+            {
+                "id": "liq",
+                "type": "internal",
+                "pressure": 4.8e6,
+                "quality": 0.0,
+                "volume": fill * volume,
+                "x": 0,
+                "y": 0,
+            },
+            {
+                "id": "ull",
+                "type": "internal",
+                "pressure": 4.8e6,
+                "quality": 1.0,
+                "volume": (1 - fill) * volume,
+                "x": 0,
+                "y": 0,
+            },
             {"id": "sink", "type": "boundary", "pressure": 2.0e6, "temperature": 290.0, "x": 0, "y": 0},
         ],
         "tanks": [
@@ -370,7 +386,7 @@ def _two_zone_tank(fill: float) -> dict:
 def test_two_zone_tank_histories():
     net = of.Network.from_dict(_two_zone_tank(0.8))
     assert net.validate() == []
-    assert "tank \"run\" twoZone data:" in net.to_text()
+    assert 'tank "run" twoZone data:' in net.to_text()
     result = net.solve()
     assert result.converged
     fill = list(result.series("run", "fillFraction"))
