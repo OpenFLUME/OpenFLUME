@@ -1153,7 +1153,7 @@ that forms in the expansion is not reported. The other components,
 cushions, reacting junctions and `species` are refused at a mixture node with
 a validation message.
 
-A component with no viscosity model on HEOS, such as nitrous oxide, gives the
+A component with no viscosity model on HEOS, such as xenon, gives the
 mixture a viscosity of 0 while it is present at all. A pipe then takes its
 fully rough friction factor, and the mixture node reports no viscosity.
 
@@ -3455,13 +3455,30 @@ are per instance, and a pool of property states serves concurrent flashes, so
 threads can share one fluid. Section 4.2 describes the two property backends,
 `"tabular"` and `"heos"`.
 
+The transport models are CoolProp's, with one addition. CoolProp has none
+for nitrous oxide, so the binary carries the extended corresponding-states
+models of REFPROP 10 [68], with nitrogen as the reference fluid. Their
+expanded uncertainty (k = 2) is 5 % for the gas, 10 % for the viscosity of
+the saturated liquid and 5 % for the conductivity of the liquid above 277 K
+and below 35 MPa, higher elsewhere. NISTIR 8209 gives no range of its own;
+the equation of state covers 182.33 to 525 K up to 50 MPa. The models
+reproduce the check values of [68] and REFPROP 10 output from the NIST
+Chemistry WebBook to 2e-6 relative, including REFPROP's treatment of the
+vapor-like region: below the critical density and below 8.41 MPa the
+reference fluid is evaluated at the critical-ratio state. Above the critical
+temperature that switch steps μ by up to 5.5 % and k by up to 4.5 % across
+the critical density, and μ by up to 3.2 % and k by up to 1.4 % across
+8.41 MPa. Near the critical point, on the saturation line above 307 K for
+example, REFPROP limits the critical enhancement of k to the background
+conductivity, and so does OpenFLUME.
+
 Not every catalog fluid has transport models. A real fluid without a viscosity
 model runs frictionless (μ = 0). Without a conductivity model its convection
 correlations use k = 0, so h is not physical. The command line and the
-readiness checklist warn about such a fluid (NitrousOxide, for example) and
-name the elements that read μ: pipes without a fixed `frictionFactor`, heated
-pipes, bends, rectangular and capillary channels, custom resistances with a
-K(Re) table, user components, and convection correlations that use Re or Pr.
+readiness checklist warn about such a fluid and name the elements that read
+μ: pipes without a fixed `frictionFactor`, heated pipes, bends, rectangular
+and capillary channels, custom resistances with a K(Re) table, user
+components, and convection correlations that use Re or Pr.
 Orifices, valves, pumps, injectors, nozzles and the other flow laws do not
 read μ, so a network built from them draws no viscosity warning. A
 network can declare `fluid.params.transport = "external"` and supply its own
@@ -5905,6 +5922,11 @@ the active one first. Runs are filed under the variant that produced them.
     for Natural Gases and Other Mixtures: An Expansion of GERG-2004,"
     _Journal of Chemical & Engineering Data_ 57(11), 2012, pp. 3032–3091.
     [https://doi.org/10.1021/je300655b](https://doi.org/10.1021/je300655b)
+68. Huber, M. L., "Models for Viscosity, Thermal Conductivity, and Surface
+    Tension of Selected Pure Fluids as Implemented in REFPROP v10.0," NISTIR
+    8209, National Institute of Standards and Technology, 2018, section
+    6.11.2.
+    [https://doi.org/10.6028/NIST.IR.8209](https://doi.org/10.6028/NIST.IR.8209)
 
 ## Companion documentation
 

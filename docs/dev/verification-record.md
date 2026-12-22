@@ -71,7 +71,11 @@ with the same comparison code: 16,329 near-critical cells, 0 failures, worst
 4.5e-10. Both CoolProp and `openflume-heos` refuse the same 20 of those 919
 states. Accepted deviations and their evidence are in
 `crates/heos/tests/common/mod.rs`. The incompressible backend agrees with
-native CoolProp 7.2.0 to 1e-12 relative or better.
+native CoolProp 7.2.0 to 1e-12 relative or better. CoolProp has no nitrous
+oxide transport models, so the 982 N₂O viscosity and conductivity cells of
+the coolprop-wasm tables and the 132 of the near-critical tables are not
+compared; the port's values there must be finite and positive, and
+`crates/heos/tests/n2o_transport.rs` checks them (section 2).
 
 ### Tabular → HEOS
 
@@ -365,6 +369,33 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   moves. The N₂O self-pressurizing feed example draws liquid into its feed
   line, and its injector flow at 4 s moves from 0.254 to 0.320 kg/s on both
   backends; every other example is bit-identical on both backends.
+- **Nitrous oxide transport** (0.5.3). 0.4.1 to 0.5.2 had no N₂O viscosity
+  or conductivity, as CoolProp has none: μ = 0, k absent, Re = ∞.
+  `openflume-heos` adds the extended corresponding-states models of
+  REFPROP 10 (Huber, NISTIR 8209, 2018, doi:10.6028/NIST.IR.8209, §6.11.2;
+  nitrogen reference fluid; stated uncertainty, k = 2, 5 % in the gas, 10 %
+  for the saturated-liquid viscosity, 5 % for the liquid conductivity above
+  277 K below 35 MPa) on CoolProp's ECS code (`TransportData::nitrous_oxide`,
+  `fluids.bin` unchanged). They give the NISTIR 8209 check values,
+  η* = 13.86694 µPa·s and λ = 100.6284 mW/(m·K) to the printed digits, and
+  η = 90.969471 against the printed 90.96945 µPa·s (2.3e-7; cause not
+  identified). Against REFPROP 10 in the NIST Chemistry WebBook they agree
+  to 1.6e-6 over 2927 states, with two REFPROP rules NISTIR 8209 does not
+  state and that were inferred from that output: θ = φ = 1 where ρ < ρc and
+  p ρc0 Tc0/(ρc Tc) < 1.1 pc0 (which also avoids the conformal solver's
+  failures in the dilute gas), and λc ≤ λ_background. The first makes μ
+  step by up to 5.5 % and k by up to 4.5 % across ρc above Tc, and by
+  3.2 % and 1.4 % across 8.41 MPa (`crates/heos/tests/n2o_transport.rs`).
+  Moved goldens: `nitrous-oxide-cavitating-venturi` and its steady variant
+  gain node `viscosity` and `thermalConductivity` and finite Reynolds
+  numbers, every other field within `REAL_TOL_FLOOR` (6.8e-12 and 0;
+  exemption `N2O_TRANSPORT` in `crates/core/tests/examples_golden.rs`);
+  the N₂O μ and k fields of `golden/real_fluid_cases.json` are held to
+  finite and positive (`transport_added` in
+  `crates/core/tests/real_fluid_golden.rs`). Of the shipped examples only
+  the N₂O self-pressurizing feed moves, on both backends and in both
+  modes: it gains the same fields and no other value changes, since its
+  feed line has a fixed friction factor and the injector does not read μ.
 - **Strict decoding.** Unknown fields and wrongly typed values are decode
   errors with their path. Checks that guarded values outside the declared
   types become decode errors, and about 9 % of the golden's random mutations

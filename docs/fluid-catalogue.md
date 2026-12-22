@@ -51,7 +51,7 @@ strings (`"Water[0.5]&Ammonia[0.5]"` is rejected).
 ## Validation (`openflume_core::validate`, `fluid_spec`)
 
 1. An unknown name, one that is neither a canonical name nor an unambiguous alias, is an error: _"… is not a CoolProp HEOS fluid."_ The fluid picker shows such a saved value as an invalid option and keeps it.
-2. A catalog fluid without a viscosity model (`'no'` or `'unknown'`) is an error, because the solver would run with zero transport: no Darcy friction and no convection. These fluids stay in the picker, marked with a warning icon and _no transport model_. The curated favorites are exempt. NitrousOxide is the only favorite without a transport model, and it runs in the inviscid limit.
+2. A catalog fluid without a viscosity model (`'no'` or `'unknown'`) is an error, because the solver would run with zero transport: no Darcy friction and no convection. These fluids stay in the picker, marked with a warning icon and _no transport model_. The curated favorites are exempt; each of them has both transport models.
 3. A fluid with viscosity but no conductivity model is allowed. Convection correlations fall back when `k` is unavailable. The picker gives these fluids the same _no transport model_ mark.
 
 ## Curated favorites
@@ -81,6 +81,7 @@ the transport-model exemption above. In code the list is
 ## Known data issues
 
 - Two entries, `Dichloroethane` and `R1336mzz(E)`, list aliases that contain commas, such as `1,2-dichloroethane`, as comma-split fragments (`"1"`, `"2-dichloroethane"`). The fragment `"1"` is ambiguous between the two fluids and is left out of the alias index, so these aliases do not resolve. The canonical names and the other aliases do. The `openflume-heos` catalog lists the aliases whole.
+- CoolProp has no transport models for `NitrousOxide`. `openflume-heos` adds the NISTIR 8209 models (user manual, section 5.4), and both catalogs mark them `yes`.
 - `MethylOleate` is `unknown` for both transport models in the generated table, while `openflume-heos` reports `No`. Validation treats `unknown` as absent, so the behavior is the same.
 
 ## Checking and regenerating
