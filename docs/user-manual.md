@@ -3482,14 +3482,20 @@ the saturated liquid and 5 % for the conductivity of the liquid above 277 K
 and below 35 MPa, higher elsewhere. NISTIR 8209 gives no range of its own;
 the equation of state covers 182.33 to 525 K up to 50 MPa. The models
 reproduce the check values of [68] and REFPROP 10 output from the NIST
-Chemistry WebBook to 2e-6 relative, including REFPROP's treatment of the
-vapor-like region: below the critical density and below 8.41 MPa the
-reference fluid is evaluated at the critical-ratio state. Above the critical
-temperature that switch steps μ by up to 5.5 % and k by up to 4.5 % across
-the critical density, and μ by up to 3.2 % and k by up to 1.4 % across
-8.41 MPa. Near the critical point, on the saturation line above 307 K for
-example, REFPROP limits the critical enhancement of k to the background
-conductivity, and so does OpenFLUME.
+Chemistry WebBook to 2e-6 relative. Two rules of the implementation are
+not stated in [68]; they reproduce NIST REFPROP 10's implementation of the
+published model, as its WebBook output shows. Below the critical density
+and below 8.41 MPa, the reference fluid is evaluated at the critical-ratio
+state, with no shape factors. Near the critical point, on the saturation
+line above 307 K for example, the critical enhancement of k is limited to
+the background conductivity.
+
+Known limitation: the first rule makes the N₂O transport properties
+discontinuous above the critical temperature. Across the critical density
+μ jumps by up to 5.3 % and k by up to 4.3 %, largest next to the critical
+temperature; across 8.41 MPa μ jumps by up to 4.9 % and k by up to 1.4 %.
+A Newton solve whose state crosses one of these lines sees a step in
+friction and heat transfer.
 
 Not every catalog fluid has transport models. A real fluid without a viscosity
 model runs frictionless (μ = 0). Without a conductivity model its convection

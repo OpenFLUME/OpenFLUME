@@ -276,3 +276,55 @@ fn tabular_matches_heos() {
         assert!(rel(sk, hk) <= 1e-5, "{p} Pa, {t} K: k {sk} vs {hk}");
     }
 }
+
+/// The vapor-like region of REFPROP 10's conformal state (θ = φ = 1 where
+/// ρ < ρc and p ρc0 Tc0/(ρc Tc) < 1.1 pc0) makes μ and k discontinuous
+/// above Tc, a known limitation (user manual §5.4). The test walks 10 mK
+/// steps to 330 K and 0.5 K steps to 525 K. On 1 mK steps from 309.53 K:
+/// across ρc = 10270 mol/m³ μ steps by 5.22 % and k by
+/// 4.29 %, largest next to Tc; across 1.1 pc0 ρc Tc/(ρc0 Tc0) = 8.4132 MPa
+/// μ steps by 4.90 % (316.8 K, next to the corner where that isobar meets
+/// ρc) and k by 1.38 % (327.6 K). The bounds are those maxima rounded up.
+#[test]
+fn the_conformal_switch_steps_are_bounded() {
+    let (tc, rhoc) = (309.52, 10270.0);
+    let p_switch = 1.1 * 3.3958e6 * rhoc * tc / (11183.9015 * 126.192);
+    let step = |a: &mut HeosState, b: &mut HeosState| {
+        (
+            rel(a.viscosity().unwrap(), b.viscosity().unwrap()),
+            rel(a.conductivity().unwrap(), b.conductivity().unwrap()),
+        )
+    };
+    let pt = |p: f64, t: f64| {
+        let mut s = HeosState::by_name("NitrousOxide").unwrap();
+        s.update(InputPair::PT, p, t).unwrap();
+        s
+    };
+    let temperatures = (0..2047)
+        .map(|i| 309.53 + i as f64 * 0.01)
+        .chain((0..=390).map(|i| 330.0 + i as f64 * 0.5));
+    let (mut rho_mu, mut rho_k, mut p_mu, mut p_k) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for t in temperatures {
+        // ±1e-9 in ρ and ±1e-5 in p bracket the switch; the smooth change
+        // of μ and k across either bracket is below 1e-6.
+        let mut below = at(t, rhoc * (1.0 - 1e-9));
+        if below.p() < p_switch * (1.0 - 1e-5) {
+            let (m, k) = step(&mut below, &mut at(t, rhoc * (1.0 + 1e-9)));
+            rho_mu = rho_mu.max(m);
+            rho_k = rho_k.max(k);
+        }
+        let (mut lo, mut hi) = (
+            pt(p_switch * (1.0 - 1e-5), t),
+            pt(p_switch * (1.0 + 1e-5), t),
+        );
+        if hi.rhomolar() < rhoc {
+            let (m, k) = step(&mut lo, &mut hi);
+            p_mu = p_mu.max(m);
+            p_k = p_k.max(k);
+        }
+    }
+    assert!(rho_mu > 0.05 && rho_mu <= 0.053, "μ across ρc {rho_mu:e}");
+    assert!(rho_k > 0.04 && rho_k <= 0.043, "k across ρc {rho_k:e}");
+    assert!(p_mu > 0.045 && p_mu <= 0.050, "μ across 8.41 MPa {p_mu:e}");
+    assert!(p_k > 0.013 && p_k <= 0.014, "k across 8.41 MPa {p_k:e}");
+}

@@ -229,17 +229,21 @@ pub(crate) struct Ecs {
     refprop: Option<RefpropEcs>,
 }
 
-/// REFPROP 10's evaluation of an ECS model, which the NISTIR 8209
-/// coefficients were fitted with. The critical-ratio guess uses the
-/// critical parameters of NISTIR 8209 Table 1, which can differ from the
+/// NIST REFPROP 10's implementation of the published ECS model, which the
+/// NISTIR 8209 coefficients were fitted with. The critical-ratio guess uses
+/// the critical parameters of NISTIR 8209 Table 1, which can differ from the
 /// critical point of the EOS; the exact shape factors are replaced by
 /// θ = φ = 1 in the vapor-like region ([`Core::ecs_conformal_state`]); and
 /// the critical enhancement of thermal conductivity is limited to the
-/// background conductivity. NISTIR 8209 states neither rule. Both are
-/// inferred from REFPROP 10 output in the NIST Chemistry WebBook (SRD 69)
-/// for nitrous oxide, where the near-critical conductivities equal twice
-/// the background to within 7e-4, and `tests/n2o_transport.rs` checks the
-/// result against those values.
+/// background conductivity. Neither rule is stated in NISTIR 8209 or in the
+/// REFPROP 8 transport documentation (Chichester and Huber, NISTIR 6650,
+/// 2008, doi:10.6028/NIST.IR.6650). Bell and Laesecke (2016, Purdue
+/// Refrigeration Conference paper 2287, §1.1) write that "the algorithm
+/// required to obtain the conformal state is not adequately described in
+/// the existing literature on corresponding states". Both rules reproduce
+/// REFPROP 10 output in the NIST Chemistry WebBook (SRD 69) for nitrous
+/// oxide, and `tests/n2o_transport.rs` checks the result against those
+/// values.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RefpropEcs {
     /// Critical temperature [K].
@@ -1630,13 +1634,15 @@ impl Core {
     /// With `ecs.refprop` set, the guess is kept (θ = φ = 1) where ρ < ρc
     /// and the corresponding-states pressure of the reference fluid,
     /// p ρc0 Tc0/(ρc Tc), is below 1.1 pc0. NISTIR 8209 does not state this
-    /// rule. It is the one REFPROP 10 applies to nitrous oxide: the NIST
+    /// rule. It reproduces REFPROP 10's output for nitrous oxide: the NIST
     /// Chemistry WebBook (SRD 69, the REFPROP 10 models) agrees with the exact
     /// conformal state to 1e-7 on the liquid side and with θ = φ = 1 to 1e-7
     /// on the vapor side, and the switch lies at ρ = ρc within 0.1 % and at
     /// 8.4130–8.4135 MPa on the 318–500 K isotherms (1.1 pc0 ρc Tc/(ρc0 Tc0)
     /// = 8.4132 MPa). The exact solver also fails in the dilute gas, where
-    /// both conditions of the residual nearly vanish.
+    /// both conditions of the residual nearly vanish. The switch makes μ and
+    /// k discontinuous above Tc: across ρc by up to 5.3 % and 4.3 %, across
+    /// 8.41 MPa by up to 4.9 % and 1.4 % (`tests/n2o_transport.rs`).
     fn ecs_conformal_state(
         &mut self,
         ecs: &Ecs,
@@ -2380,6 +2386,8 @@ impl Core {
         let f_lambda = f.sqrt() * pw(h, -2.0 / 3.0) * (m0 / m).sqrt();
         let lambda_background = lambda_int + lambda_dilute + lambda_resid * f_lambda;
         let mut lambda_critical = self.conductivity_critical_os()?;
+        // REFPROP 10's cap: the WebBook's near-critical nitrous oxide
+        // conductivities equal twice the background to within 7e-4.
         if ecs.refprop.is_some() {
             lambda_critical = lambda_critical.min(lambda_background);
         }

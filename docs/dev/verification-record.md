@@ -380,12 +380,27 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   η* = 13.86694 µPa·s and λ = 100.6284 mW/(m·K) to the printed digits, and
   η = 90.969471 against the printed 90.96945 µPa·s (2.3e-7; cause not
   identified). Against REFPROP 10 in the NIST Chemistry WebBook they agree
-  to 1.6e-6 over 2927 states, with two REFPROP rules NISTIR 8209 does not
-  state and that were inferred from that output: θ = φ = 1 where ρ < ρc and
-  p ρc0 Tc0/(ρc Tc) < 1.1 pc0 (which also avoids the conformal solver's
-  failures in the dilute gas), and λc ≤ λ_background. The first makes μ
-  step by up to 5.5 % and k by up to 4.5 % across ρc above Tc, and by
-  3.2 % and 1.4 % across 8.41 MPa (`crates/heos/tests/n2o_transport.rs`).
+  to 1.6e-6 over 2927 states, with two rules that reproduce NIST REFPROP
+  10's implementation of the published model and are not stated in NISTIR
+  8209. (1) θ = φ = 1 where ρ < ρc and p ρc0 Tc0/(ρc Tc) < 1.1 pc0, which
+  also avoids the conformal solver's failures in the dilute gas: WebBook
+  values agree with the exact conformal state to 1e-7 on the liquid side
+  and with θ = φ = 1 to 1e-7 on the vapor side, and the switch brackets to
+  ρc within 0.1 % and to 8.4130–8.4135 MPa on the 318–500 K isotherms,
+  where 1.1 pc0 ρc Tc/(ρc0 Tc0) = 8.4132 MPa. (2) λc ≤ λ_background: the
+  WebBook's near-critical conductivities equal twice the background to
+  within 7e-4. NISTIR 6650 (Chichester and Huber, 2008,
+  doi:10.6028/NIST.IR.6650) does not state them either; Bell and Laesecke
+  (2016, Purdue Refrigeration Conference paper 2287, §1.1) write that the
+  conformal-state algorithm "is not adequately described in the existing
+  literature". Huber et al. 2003 (doi:10.1021/ie0300880), Klein et al.
+  1997 (doi:10.1016/S0140-7007(96)00073-4) and McLinden et al. 2000
+  (doi:10.1016/S0140-7007(99)00024-9) are closed access and unchecked for
+  either rule. Known limitation, user manual §5.4: rule (1) makes μ jump by
+  5.22 % and k by 4.29 % across ρc above Tc, and by 4.90 % and 1.38 %
+  across 8.41 MPa, on 1 mK steps; bounded at 5.3 %, 4.3 %, 5.0 % and 1.4 %
+  by `the_conformal_switch_steps_are_bounded`
+  (`crates/heos/tests/n2o_transport.rs`).
   Moved goldens: `nitrous-oxide-cavitating-venturi` and its steady variant
   gain node `viscosity` and `thermalConductivity` and finite Reynolds
   numbers, every other field within `REAL_TOL_FLOOR` (6.8e-12 and 0;
