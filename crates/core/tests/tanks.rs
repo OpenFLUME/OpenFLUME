@@ -640,7 +640,7 @@ fn a_table_geometry_interpolates_the_surface_area() {
 fn a_sphere_reports_the_cap_level_and_area() {
     let r = transient_json(tank(0.1, 0.5, 0.8, 0.3, 0.0, 100.0));
     let t = tank_of(&r, "run");
-    let d = (6.0 * V_TANK / std::f64::consts::PI).cbrt();
+    let d = openflume_core::math::cbrt(6.0 * V_TANK / std::f64::consts::PI);
     for k in 0..r.times.len() {
         let z = t.level[k];
         let v = std::f64::consts::PI * z * z * (1.5 * d - z) / 3.0;
