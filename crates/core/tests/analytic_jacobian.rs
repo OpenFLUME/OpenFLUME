@@ -586,10 +586,10 @@ mod analytic_real_fluid_jacobian_vs_fd {
         // the Miropolskii dome coefficient (138 W/(m²·K) over πDL = 0.50 m²,
         // 14 kW at ΔT = 208 K) dries the 0.05 kg/s stream out (6.2 kW) within
         // the first half of the pipe, and UA = 2000 W/K then takes the vapor
-        // to within e^{−18} of the wall: the outlet enthalpy is independent
+        // to the wall within e^{−N}, N ≈ 17: the outlet enthalpy is independent
         // of h:nA, so ∂Q/∂h:nA = −ṁ and the patched entry is ṁ + ∂Q/∂h ≈ 0.
-        // Bar: |entry| < 1e-3·ṁ, far below the unpatched ṁ (the vapor term
-        // leaves ṁ·e^{−18}·(c_p ratio) ≈ 1e-8·ṁ).
+        // Bar: |entry| < 1e-3·ṁ, far below the unpatched ṁ; measured
+        // 2.5e-6·ṁ, the truncation of the one-sided FD step.
         let energy_b = ctx.n_int + ctx.n_branch + ctx.internal_index("nB").unwrap();
         let h_a_col = ctx.n_int + ctx.n_branch + ctx.internal_index("nA").unwrap();
         let mdot_hp = probe.x[ctx.n_int + 1];
