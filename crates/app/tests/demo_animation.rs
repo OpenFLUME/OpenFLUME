@@ -134,7 +134,7 @@ fn render_demo_frames() {
     film.h
         .state_mut()
         .store
-        .choose_color_by(Some(ChannelField::Temperature));
+        .choose_color_by(Some(ChannelField::Temperature.into()));
     film.h.state_mut().store.set_time_index(Some(0));
     film.hold(8);
 

@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use openflume_core::schema::NetworkConfig;
 
 use super::channels::{
-    ChannelEntity, ChannelField, ChannelId, channel_field_info, resolve_channel_at,
+    COMPOSITION_FIELDS, ChannelEntity, ChannelField, ChannelId, channel_field_info,
+    resolve_channel_at, result_components,
 };
 use super::csv::{CsvValue, csv_row};
 use super::format::{ScaleChoice, clamp_display_delta, format_sig, resolve_scale};
@@ -453,6 +454,44 @@ fn extra_columns(
     out
 }
 
+/// The composition columns of the node table: per composition field (mass
+/// and mole fraction, partial pressure, condensate fraction), one column for
+/// each component a node's result carries, keyed by the channel's field name
+/// (`massFraction[he]`) and headed "Mass fraction (he)", sized to its own
+/// values.
+fn composition_columns(
+    result: &SolveOutput,
+    ids: &[String],
+    units: &UnitPreferences,
+    sig: usize,
+) -> Vec<(TableColumn, Vec<TableCell>)> {
+    let mut out = Vec::new();
+    for (field, m) in COMPOSITION_FIELDS {
+        for component in result_components(result, field) {
+            let channel =
+                |id: &str| ChannelId::of_component(ChannelEntity::Node, id, field, &component);
+            let rows: Vec<Row> = ids
+                .iter()
+                .map(|id| Row {
+                    id: id.clone(),
+                    values: resolve_channel_at(Some(result), &channel(id), None)
+                        .map(|v| (field, v))
+                        .into_iter()
+                        .collect(),
+                })
+                .collect();
+            if rows.iter().all(|r| r.values.is_empty()) {
+                continue;
+            }
+            let scale = scale_for(&rows, field, m.quantity, units);
+            let label = channel("").label();
+            let key = channel("").field_name();
+            out.push(value_column(&key, &label, field, &scale, &rows, sig));
+        }
+    }
+    out
+}
+
 fn assemble(
     name: &str,
     title: &'static str,
@@ -591,6 +630,7 @@ pub fn result_tables(result: &SolveOutput, ctx: &TableContext<'_>) -> Vec<Result
         sig,
     ));
     parts.extend(extra_columns(&NODE_EXTRA, &rows, units, sig));
+    parts.extend(composition_columns(result, &id.nodes, units, sig));
     tables.push(assemble(
         &format!("{prefix}-nodes"),
         "Nodes",

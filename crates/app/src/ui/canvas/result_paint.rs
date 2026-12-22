@@ -7,8 +7,9 @@
 use std::sync::{Arc, Weak};
 
 use crate::state::canvas_readouts::{Readouts, build_readouts};
-use crate::state::channels::ChannelField;
-use crate::state::color_data::{ColorData, ColorInputs, resolve_color_data, resolve_snapshot};
+use crate::state::color_data::{
+    ColorBy, ColorData, ColorInputs, resolve_color_data, resolve_snapshot,
+};
 use crate::state::solve::SolveOutput;
 use crate::state::store::Store;
 use crate::state::units::UnitPreferences;
@@ -29,7 +30,7 @@ struct Key {
     result: Option<Weak<SolveOutput>>,
     live: Option<Weak<SolveOutput>>,
     running: bool,
-    color_by: Option<ChannelField>,
+    color_by: ColorBy,
     time_index: Option<usize>,
     stale: bool,
     domain_override: Option<(f64, f64)>,
@@ -57,7 +58,8 @@ impl Key {
             && self.stale == store.result_stale()
             && self.domain_override
                 == r.color_by
-                    .and_then(|f| r.color_domain_overrides.get(&f).copied())
+                    .as_ref()
+                    .and_then(|q| r.color_domain_overrides.get(q).copied())
             && self.units == store.prefs.units
             && self.sig_figs == store.prefs.sig_figs
     }
@@ -69,12 +71,13 @@ impl Key {
             result: r.result.as_ref().map(Arc::downgrade),
             live: r.live_result.as_ref().map(Arc::downgrade),
             running: r.is_running(),
-            color_by: r.color_by,
+            color_by: r.color_by.clone(),
             time_index: r.time_index,
             stale: store.result_stale(),
             domain_override: r
                 .color_by
-                .and_then(|f| r.color_domain_overrides.get(&f).copied()),
+                .as_ref()
+                .and_then(|q| r.color_domain_overrides.get(q).copied()),
             units: store.prefs.units.clone(),
             sig_figs: store.prefs.sig_figs,
         }
@@ -101,16 +104,16 @@ impl ResultPaintMemo {
 /// Result colouring and readouts (editing values until a fresh result exists).
 fn resolve(store: &Store) -> ResultPaint {
     let r = store.results();
-    let colors = r.color_by.map(|f| {
+    let colors = r.color_by.as_ref().map(|q| {
         resolve_color_data(&ColorInputs {
             config: store.config(),
             result: r.result.as_deref(),
             live_result: r.live_result.as_deref(),
             running: r.is_running(),
-            color_by: Some(f),
+            color_by: Some(q.clone()),
             time_index: r.time_index,
             result_stale: store.result_stale(),
-            domain_override: r.color_domain_overrides.get(&f).copied(),
+            domain_override: r.color_domain_overrides.get(q).copied(),
         })
     });
     let fresh = (r.result.is_some() || (r.is_running() && r.live_result.is_some()))
