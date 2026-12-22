@@ -454,3 +454,23 @@ fn the_examples_round_trip_and_open_with_their_tank_selected() {
         assert!(h.query_by_label("Wall bands").is_some(), "{slug}");
     }
 }
+
+#[test]
+fn a_repeated_unit_with_a_zone_leaves_the_tank_behind() {
+    use openflume_app::state::repeat_selection::{
+        UnclonedSource, UnitReferenceIds, uncloned_unit_references,
+    };
+    let cfg = example(LH2);
+    let unit = UnitReferenceIds {
+        nodes: vec!["tankLiq".into(), "wall3".into()],
+        branches: vec![],
+        conductors: vec!["wallVap3".into()],
+    };
+    let refs = uncloned_unit_references(&cfg, &unit);
+    let tank = refs
+        .iter()
+        .find(|r| r.source == UnclonedSource::Tank)
+        .expect("the tank is reported");
+    assert_eq!(tank.id, "tank");
+    assert_eq!(tank.targets, ["tankLiq", "wall3", "wallVap3"]);
+}
