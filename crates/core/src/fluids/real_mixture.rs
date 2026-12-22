@@ -660,8 +660,9 @@ pub struct DaltonMixture {
     components: Vec<Component>,
 }
 
-/// Newton iterations allowed per flash.  A converging flash takes 4–12 from
-/// the default seed; the cap only bounds a failing one.
+/// Newton iterations allowed per flash.  On the states of
+/// `tests/real_mixture.rs` a flash takes 2–12 from the default seed and 2
+/// from a nearby guess; the cap only bounds a failing one.
 const MAX_FLASH_ITERATIONS: usize = 100;
 /// Converged when the pressure residual is below this fraction of P and the
 /// second residual below this fraction of its scale: about 500 ulps, above
