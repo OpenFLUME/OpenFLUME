@@ -271,7 +271,9 @@ pub enum MixtureCompositionProblem {
     PartialPressuresNeedTemperature,
     #[error("partialPressures sets the pressure (their sum); remove pressure")]
     PartialPressuresWithPressure,
-    #[error("partialPressures applies to internal nodes; give a boundary its pressure and massFractions")]
+    #[error(
+        "partialPressures applies to internal nodes; give a boundary its pressure and massFractions"
+    )]
     PartialPressuresOnBoundary,
 }
 
@@ -551,7 +553,9 @@ pub enum ValidationIssue {
         node: NodeId,
         what: &'static str,
     },
-    #[error("Junction {junction}: a reacting junction does not support a realMixture node ({node})")]
+    #[error(
+        "Junction {junction}: a reacting junction does not support a realMixture node ({node})"
+    )]
     MixtureJunction { junction: String, node: NodeId },
     #[error("settings.{setting} does not support realMixture fluids")]
     MixtureSetting { setting: &'static str },

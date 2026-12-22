@@ -191,7 +191,8 @@ pub fn fluids_may_join(config: &NetworkConfig, a: &str, b: &str) -> bool {
         return true;
     }
     let lists = |mix: &str, pure: &str| {
-        !pure.is_empty() && mixture_components(config, mix).is_some_and(|c| c.iter().any(|n| n == pure))
+        !pure.is_empty()
+            && mixture_components(config, mix).is_some_and(|c| c.iter().any(|n| n == pure))
     };
     lists(a, b) || lists(b, a)
 }

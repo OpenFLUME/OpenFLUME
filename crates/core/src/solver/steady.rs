@@ -16,8 +16,8 @@ use super::context::{
 use super::derived_properties::{branch_derived_properties, conductor_heat_flux, node_derived_map};
 use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
 use super::heat_exchanger::heat_exchanger_results;
-use super::mixture::{check_mixture_outflows, composition_report};
 use super::junction_summary::compute_junction_summaries;
+use super::mixture::{check_mixture_outflows, composition_report};
 use super::step::{CancelToken, SolveStepResult, solve_state_step};
 use super::step_controls::{StepControls, steady_step_controls};
 use super::thermal::{

@@ -62,7 +62,8 @@ pub fn mixture_state_ph(
 ) -> SolverResult<MixturePh> {
     let mix = &ctx.mixtures[m].mixture;
     let (rho0, t0) = (seed.node_rho[node], seed.node_t[node]);
-    let guess = (rho0.is_finite() && rho0 > 0.0 && t0.is_finite() && t0 > 0.0).then_some((rho0, t0));
+    let guess =
+        (rho0.is_finite() && rho0 > 0.0 && t0.is_finite() && t0 > 0.0).then_some((rho0, t0));
     let st = mix.state_ph(p, h, y, guess, false)?;
     let with_transport = mix.state_rho_t(st.rho, st.t, y, true)?;
     let mu = mix.transport(&with_transport).mu.unwrap_or(0.0);
@@ -248,7 +249,10 @@ pub fn composition_report(
     Some(CompositionReport {
         mass_fractions: keyed(y),
         mole_fractions: keyed(st.as_ref().map_or_else(nan, |s| s.mole_fractions.clone())),
-        partial_pressures: keyed(st.as_ref().map_or_else(nan, MixtureState::partial_pressures)),
+        partial_pressures: keyed(
+            st.as_ref()
+                .map_or_else(nan, MixtureState::partial_pressures),
+        ),
         condensate_fractions: keyed(st.as_ref().map_or_else(nan, |s| {
             s.components.iter().map(condensate_fraction).collect()
         })),

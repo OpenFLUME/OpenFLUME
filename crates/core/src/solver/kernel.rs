@@ -986,15 +986,16 @@ impl NewtonKernel {
                 let h_prev = prev.h(node).ok_or(SolverError::PrevStateWithoutEnthalpy)?;
                 if let Some(m) = ctx.node_mixture[node] {
                     // At the previous step's own composition, seeded from it.
-                    let y_prev = ctx
-                        .mixture_y(prev, node)
-                        .ok_or(SolverError::Invariant("previous state without a composition"))?;
+                    let y_prev = ctx.mixture_y(prev, node).ok_or(SolverError::Invariant(
+                        "previous state without a composition",
+                    ))?;
                     let prev_io = KernelIo {
                         ctx,
                         state: prev,
                         prev_state: None,
                     };
-                    let st = mixture_ph_state(&prev_io, node, m, prev.node_p[node], h_prev, &y_prev)?;
+                    let st =
+                        mixture_ph_state(&prev_io, node, m, prev.node_p[node], h_prev, &y_prev)?;
                     v.push(st.st.u);
                     continue;
                 }
@@ -1250,9 +1251,9 @@ impl NewtonKernel {
             if let (true, Some(dt), Some(prev)) = (transient, self.dt, io.prev_state) {
                 let p_curr = x[i];
                 let rho_curr = self.node_density_at(io, mode, node, p_curr, x)?;
-                let y_prev = ctx
-                    .mixture_y(prev, node)
-                    .ok_or(SolverError::Invariant("previous state without a composition"))?;
+                let y_prev = ctx.mixture_y(prev, node).ok_or(SolverError::Invariant(
+                    "previous state without a composition",
+                ))?;
                 let (m_curr, m_prev) = match law {
                     Some(law) => (
                         rho_curr * law.volume(p_curr, positions_in(x, ctx.interfaces.len())),
@@ -1273,9 +1274,12 @@ impl NewtonKernel {
                 let m_curr = rho_curr * law.volume(p_curr, positions_in(x, ctx.interfaces.len()));
                 let y0 = ctx.mixture_y0[node]
                     .as_deref()
-                    .ok_or(SolverError::Invariant("mixture node without an initial composition"))?;
+                    .ok_or(SolverError::Invariant(
+                        "mixture node without an initial composition",
+                    ))?;
                 for k in 0..n {
-                    r[c0 + k] = flux[k] - (m_curr * y_own[k] - S::constant(m0 * y0[k])) / SEALED_MASS_TIME;
+                    r[c0 + k] =
+                        flux[k] - (m_curr * y_own[k] - S::constant(m0 * y0[k])) / SEALED_MASS_TIME;
                 }
             } else if has_outflow {
                 r[c0..c0 + n].copy_from_slice(&flux);
@@ -2257,7 +2261,9 @@ impl NewtonKernel {
             .iter()
             .map(|v| v.value())
             .collect();
-        Ok(std::sync::Arc::new(ctx.mixtures[m].mixture.at_composition(&y)?))
+        Ok(std::sync::Arc::new(
+            ctx.mixtures[m].mixture.at_composition(&y)?,
+        ))
     }
 
     /// Turbine and compressor momentum rows: the machine's mass-flow law.

@@ -70,7 +70,10 @@ fn probe_explore() {
     println!("x = {:?}", p.x);
     for i in 0..n {
         for k in 0..n {
-            println!("J[{i}][{k}] hybrid {:e} fd {:e}", p.hybrid[i][k], p.fd[i][k]);
+            println!(
+                "J[{i}][{k}] hybrid {:e} fd {:e}",
+                p.hybrid[i][k], p.fd[i][k]
+            );
         }
     }
 }
@@ -105,7 +108,11 @@ fn probe_explore_n2o() {
     let p = probe_jacobians(
         &ctx,
         &state,
-        ProbeOptions { dt: Some(0.01), t: Some(0.04), prev_state: Some(&prev) },
+        ProbeOptions {
+            dt: Some(0.01),
+            t: Some(0.04),
+            prev_state: Some(&prev),
+        },
         None,
     )
     .unwrap();
@@ -113,7 +120,10 @@ fn probe_explore_n2o() {
     println!("x = {:?}", p.x);
     for i in 0..n {
         for k in 0..n {
-            println!("J[{i}][{k}] hybrid {:e} fd {:e}", p.hybrid[i][k], p.fd[i][k]);
+            println!(
+                "J[{i}][{k}] hybrid {:e} fd {:e}",
+                p.hybrid[i][k], p.fd[i][k]
+            );
         }
     }
 }
@@ -129,7 +139,18 @@ fn kappa_explore() {
         let st = mix.state_ph(p, h, &y, None, false).unwrap();
         let a = mix.at_composition(&y).unwrap();
         let ss = a.speed_of_sound(p, st.t);
-        println!("p {p} rho {} t {} a_ph {:?} a_pt {:?} kappa {:?} comps {:?}", st.rho, st.t, st.sound_speed, ss, st.sound_speed.map(|a| a*a*st.rho/p), st.components.iter().map(|c| c.map(|c| (c.phase, c.quality))).collect::<Vec<_>>());
+        println!(
+            "p {p} rho {} t {} a_ph {:?} a_pt {:?} kappa {:?} comps {:?}",
+            st.rho,
+            st.t,
+            st.sound_speed,
+            ss,
+            st.sound_speed.map(|a| a * a * st.rho / p),
+            st.components
+                .iter()
+                .map(|c| c.map(|c| (c.phase, c.quality)))
+                .collect::<Vec<_>>()
+        );
     }
 }
 
@@ -173,7 +194,10 @@ fn steady_explore() {
     let mut o = SolveStepOptions::new(1e-9, 200, 1.0);
     let res = solve_state_step(&mut ctx, &mut state, &mut o);
     println!("{res:?}");
-    println!("{:?} {:?} {:?} {:?}", state.node_p, state.node_t, state.mdots, state.node_y);
+    println!(
+        "{:?} {:?} {:?} {:?}",
+        state.node_p, state.node_t, state.mdots, state.node_y
+    );
     let p = probe_jacobians(&ctx, &state, ProbeOptions::default(), None).unwrap();
     println!("STUCK x = {:?}\nr0 = {:?}", p.x, p.r0);
     for i in 0..p.x.len() {

@@ -229,13 +229,12 @@ impl Newton<'_> {
                     // A species row is a mass row of one species: the same
                     // storage sign.
                     let kind = self.kernel.dof.kind_of(i);
-                    self.j_shifted[(i, i)] += (if kind == DofKind::P
-                        || kind == DofKind::MassFraction
-                    {
-                        -1.0
-                    } else {
-                        1.0
-                    }) / tau;
+                    self.j_shifted[(i, i)] +=
+                        (if kind == DofKind::P || kind == DofKind::MassFraction {
+                            -1.0
+                        } else {
+                            1.0
+                        }) / tau;
                 }
             }
         }

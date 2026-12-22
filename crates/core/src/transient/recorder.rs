@@ -25,12 +25,12 @@ use crate::schema::{
 };
 use crate::schema::{InterfaceId, InterfaceTransientResult};
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
-use crate::solver::mixture::composition_report;
 use crate::solver::derived_properties::{
     BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
 };
 use crate::solver::interfaces::interface_report;
 use crate::solver::junction_summary::compute_junction_summaries;
+use crate::solver::mixture::composition_report;
 use crate::solver::thermal::{
     compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
 };
@@ -363,7 +363,8 @@ pub fn record_transient_step(
             }
         }
         if let Some(c) = composition_report(ctx, state, i) {
-            let push = |series: Option<&mut IndexMap<String, Vec<f64>>>, m: IndexMap<String, f64>| {
+            let push = |series: Option<&mut IndexMap<String, Vec<f64>>>,
+                        m: IndexMap<String, f64>| {
                 if let Some(series) = series {
                     for (k, v) in m {
                         if let Some(arr) = series.get_mut(&k) {

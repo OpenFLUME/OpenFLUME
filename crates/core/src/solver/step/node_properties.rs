@@ -1,8 +1,8 @@
 //! Publishing the inner Newton's solution into the node state.
 
 use crate::fluids::{FluidModelExt, MixtureFluidModel};
-use crate::solver::props::safe_state_ph;
 use crate::solver::mixture::mixture_state_ph;
+use crate::solver::props::safe_state_ph;
 use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
 
 // ──────────────────────────────────────────────────────────────────────────

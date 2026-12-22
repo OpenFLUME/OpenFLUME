@@ -16,8 +16,7 @@ use super::issue::{MixtureCompositionProblem, MixtureSpecProblem, ValidationIssu
 use crate::fluid_assignment::{mixture_components, resolved_fluid_name};
 use crate::fluids::{RealFluidParams, RealMixtureParams, canonicalize_fluid_name};
 use crate::schema::{
-    ComponentKind, ConductorType, FluidModelKind, FluidNode, NodeKind,
-    ResolvedNetworkConfig,
+    ComponentKind, ConductorType, FluidModelKind, FluidNode, NodeKind, ResolvedNetworkConfig,
 };
 
 /// The branch components a mixture node supports: the ones whose closure
