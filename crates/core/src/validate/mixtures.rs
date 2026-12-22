@@ -16,12 +16,16 @@ use super::issue::{MixtureCompositionProblem, MixtureSpecProblem, ValidationIssu
 use crate::fluid_assignment::{mixture_components, resolved_fluid_name};
 use crate::fluids::{RealFluidParams, RealMixtureParams, canonicalize_fluid_name};
 use crate::schema::{
-    ComponentKind, ConductorType, FluidModelKind, FluidNode, NodeKind, ResolvedNetworkConfig,
+    BranchComponent, ComponentKind, ConductorType, FluidModelKind, FluidNode, NodeKind,
+    ResolvedNetworkConfig,
 };
 
 /// The branch components a mixture node supports: the ones whose closure
 /// reads the upstream density, viscosity and frozen sound speed, or only the
-/// pressures and the imposed flow (design §1.5 of the mixing work).
+/// pressures and the imposed flow (design §1.5 of the mixing work); the
+/// heated pipe and heat exchanger, which read T(P, h) and c_p of the stream
+/// at its composition; and the nozzle, which expands the chamber mixture on
+/// its isentrope at frozen composition.
 fn supports_mixture(kind: ComponentKind) -> bool {
     match kind {
         ComponentKind::Pipe
@@ -38,14 +42,14 @@ fn supports_mixture(kind: ComponentKind) -> bool {
         | ComponentKind::DpTable
         | ComponentKind::CustomResistance
         | ComponentKind::RectChannel
-        | ComponentKind::UserComponent => true,
+        | ComponentKind::UserComponent
+        | ComponentKind::HeatedPipe
+        | ComponentKind::HeatExchanger
+        | ComponentKind::Nozzle => true,
         ComponentKind::CavitatingVenturi
         | ComponentKind::Pump
-        | ComponentKind::HeatedPipe
         | ComponentKind::CapillaryChannel
         | ComponentKind::Injector
-        | ComponentKind::Nozzle
-        | ComponentKind::HeatExchanger
         | ComponentKind::Turbine
         | ComponentKind::Compressor => false,
     }
@@ -190,6 +194,17 @@ pub fn validate_mixtures(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue>
             errors.push(ValidationIssue::MixtureComponentUnsupported {
                 id: branch.id.clone(),
                 kind,
+            });
+        }
+        // A mixture state is never a two-phase state of one substance, so
+        // the boiling closures of a heated pipe would never apply.
+        if let BranchComponent::HeatedPipe {
+            boiling_model: Some(_),
+            ..
+        } = &branch.component
+        {
+            errors.push(ValidationIssue::MixtureBoilingModel {
+                id: branch.id.clone(),
             });
         }
     }

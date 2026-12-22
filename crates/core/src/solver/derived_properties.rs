@@ -470,7 +470,7 @@ pub fn nozzle_operating_point(
     if !(pb < p0) {
         return Ok(None);
     }
-    let fluid = &ctx.node_fluid[up];
+    let fluid = &ctx.fluid_of(state, up)?;
     if let (Some(r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma()) {
         let c = IdealChamber {
             t0: state.node_t[up],

@@ -2126,7 +2126,12 @@ impl NewtonKernel {
             (b.to_idx, p_to, p_from)
         };
         let sign = if from_is_high { 1.0 } else { -1.0 };
-        let fluid = &ctx.node_fluid[hi];
+        // A mixture chamber at the iterate's composition.
+        let fluid = &self.fluid_at_iterate(io, mode, hi)?;
+        let mixture_y: Option<Vec<f64>> = ctx.node_mixture[hi].and(
+            mode.mixture_y(hi)
+                .map(|y| y.iter().map(|v| v.value()).collect()),
+        );
         if b.closure == MomentumClosure::Nozzle
             && let (Some(gas_r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma())
         {
@@ -2152,8 +2157,10 @@ impl NewtonKernel {
         if S::HAS_DERIVATIVE {
             // The real-fluid nozzle on the statePH path is differentiated
             // exactly (`Nozzle::real_mass_flow_with_partials`, the scalar
-            // path's value); the injector's closures are value-only.
-            if b.closure == MomentumClosure::Nozzle && self.use_ph[hi] {
+            // path's value); the injector's closures are value-only, and so
+            // is a mixture chamber's flow, whose composition partial the
+            // nozzle does not carry.
+            if b.closure == MomentumClosure::Nozzle && self.use_ph[hi] && mixture_y.is_none() {
                 let h = match self.drawn_state(io, mode, j, hi, from_is_high, x)? {
                     Some(d) => d.h,
                     None => self.node_h_from_x(io, hi, x)?,
@@ -2204,9 +2211,12 @@ impl NewtonKernel {
             })?
         } else {
             let nozzle = b.nozzle()?;
-            memo.value(j, &[p1, h1, p_out], || {
-                nozzle.real_mass_flow(&**fluid, p1, h1, p_out)
-            })?
+            // A mixture chamber's flow also depends on its composition.
+            let mut key = vec![p1, h1, p_out];
+            if let Some(y) = &mixture_y {
+                key.extend_from_slice(y);
+            }
+            memo.value(j, &key, || nozzle.real_mass_flow(&**fluid, p1, h1, p_out))?
         };
         r[row] = mdot - S::constant(law * sign);
         Ok(())
@@ -2756,7 +2766,7 @@ impl NewtonKernel {
                 h_sum += S::constant(fuel.enthalpy_rate());
             }
             h_sum = self.add_branch_heat(io, mode, i, energy_idx, h_sum, x, sc)?;
-            h_sum = self.add_exchanger_duty(io, i, &hx_q, h_sum, x);
+            h_sum = self.add_exchanger_duty(io, mode, i, energy_idx, &hx_q, h_sum, x, sc);
             if !turbo_w.is_empty() {
                 h_sum = self.add_turbomachine_work(io, mode, i, energy_idx, &turbo_w, h_sum, sc);
             }
@@ -2935,12 +2945,16 @@ impl NewtonKernel {
         for (k, hx) in ctx.heat_exchangers.iter().enumerate() {
             let (this, up_this, rev_this) = self.stream_inlet(io, mode, hx.branch, x)?;
             let (other, up_other, rev_other) = self.stream_inlet(io, mode, hx.other, x)?;
+            // A mixture stream's zone temperatures (segmented mode) are read
+            // at the iterate's composition.
+            let fluid_this = self.fluid_at_iterate(io, mode, up_this)?;
+            let fluid_other = self.fluid_at_iterate(io, mode, up_other)?;
             let duty = ctx.heat_exchanger(k).duty(
                 rev_this != rev_other,
                 &this,
                 &other,
-                &*ctx.node_fluid[up_this],
-                &*ctx.node_fluid[up_other],
+                &*fluid_this,
+                &*fluid_other,
             )?;
             out.push(duty.q);
         }
@@ -2979,16 +2993,34 @@ impl NewtonKernel {
 
     /// Add the heat-exchanger duties delivered into internal node `i`: `+Q`
     /// at the outlet of "this" stream, `−Q` at the outlet of the other.
-    fn add_exchanger_duty<S: DropScalar>(
+    ///
+    /// A duty with a mixture stream inlet carries no c_p derivative (the
+    /// mixture's c_p is frozen on the dual path) and, segmented, no
+    /// composition derivative of its zone temperatures; on the dual path its
+    /// entries in the energy row `energy_idx` are FD-patched over both
+    /// streams' flows and inlet-node columns.
+    #[allow(clippy::too_many_arguments)]
+    fn add_exchanger_duty<S: DropScalar, M: Mode<S>>(
         &self,
         io: &KernelIo<'_>,
+        mode: &mut M,
         i: usize,
+        energy_idx: usize,
         hx_q: &[S],
         mut h_sum: S,
         x: &[S],
+        sc: &mut FaceScratch<S>,
     ) -> S {
         let ctx = io.ctx;
         let node = ctx.internal_nodes[i];
+        let upstream = |j: usize| {
+            let b = &ctx.branches[j];
+            if x[ctx.n_int + j].value() >= 0.0 {
+                b.from_idx
+            } else {
+                b.to_idx
+            }
+        };
         for &(k, this) in &self.hx_incident[i] {
             let hx = &ctx.heat_exchangers[k];
             let j = if this { hx.branch } else { hx.other };
@@ -3005,6 +3037,17 @@ impl NewtonKernel {
                 h_sum += hx_q[k];
             } else {
                 h_sum -= hx_q[k];
+            }
+            if S::HAS_DERIVATIVE {
+                let (up_a, up_b) = (upstream(hx.branch), upstream(hx.other));
+                if ctx.node_mixture[up_a].is_some() || ctx.node_mixture[up_b].is_some() {
+                    sc.cols.clear();
+                    sc.cols.push(ctx.n_int + hx.branch);
+                    sc.cols.push(ctx.n_int + hx.other);
+                    self.dof.cols_for_node(up_a, true, &mut sc.cols);
+                    self.dof.cols_for_node(up_b, true, &mut sc.cols);
+                    mode.mark_fd(energy_idx, &sc.cols);
+                }
             }
         }
         h_sum

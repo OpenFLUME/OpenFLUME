@@ -547,6 +547,10 @@ pub enum ValidationIssue {
         .kind.issue_label()
     )]
     MixtureComponentUnsupported { id: BranchId, kind: ComponentKind },
+    #[error(
+        "Heated pipe {id}: boilingModel does not apply at a realMixture node (a mixture has no single-substance boiling state)"
+    )]
+    MixtureBoilingModel { id: BranchId },
     #[error("Conductor {id}: {what} does not support a realMixture node ({node})")]
     MixtureConductor {
         id: ConductorId,
@@ -724,7 +728,8 @@ impl ValidationIssue {
                 Some((EntityKind::Node, node.as_str()))
             }
             ValidationIssue::MixtureBranchFluids { id, .. }
-            | ValidationIssue::MixtureComponentUnsupported { id, .. } => {
+            | ValidationIssue::MixtureComponentUnsupported { id, .. }
+            | ValidationIssue::MixtureBoilingModel { id } => {
                 Some((EntityKind::Branch, id.as_str()))
             }
             ValidationIssue::MixtureConductor { id, .. } => {

@@ -2,7 +2,8 @@
 //! steady result.  The Newton residual evaluates the same closure through
 //! `kernel::NewtonKernel` on its iterate; this module reads the published
 //! state the same way (upstream node by the sign of ṁ, its `(P, h)` and the
-//! upstream node's fluid), so the closure and the residual agree.
+//! upstream node's fluid, a mixture at its composition in the state), so the
+//! closure and the residual agree.
 
 use indexmap::IndexMap;
 
@@ -39,7 +40,7 @@ fn inlet(
     } else {
         (b.from_idx, b.to_idx)
     };
-    let fluid = &ctx.node_fluid[up];
+    let fluid = &ctx.fluid_of(state, up)?;
     let p = state.node_p[up];
     let h = match state.h(up) {
         Some(h) => h,
@@ -73,8 +74,8 @@ pub fn exchangers_at_state(
             rev_this != rev_other,
             &this,
             &other,
-            &*ctx.node_fluid[up_this],
-            &*ctx.node_fluid[up_other],
+            &*ctx.fluid_of(state, up_this)?,
+            &*ctx.fluid_of(state, up_other)?,
         )?;
         out.push(ExchangerAtState {
             this,
