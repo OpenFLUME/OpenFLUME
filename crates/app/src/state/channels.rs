@@ -548,7 +548,7 @@ const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
 /// fraction).  These are not in [`NODE_FIELDS`]: a field without its
 /// component names no value, so the per-field lists (color, tables) leave
 /// them out.
-const COMPOSITION_FIELDS: [(ChannelField, FieldMeta); 4] = [
+pub const COMPOSITION_FIELDS: [(ChannelField, FieldMeta); 4] = [
     (
         F::MassFraction,
         meta("Mass fraction", Q::Dimensionless, Both, false),
@@ -1186,6 +1186,24 @@ fn composition_components<'a>(
             .and_then(|n| transient_composition(n, field))
             .map_or_else(Vec::new, |m| m.keys().map(String::as_str).collect()),
     }
+}
+
+/// The components any node of `result` carries for the composition field
+/// `field`, each once, in the order the nodes list them.
+pub fn result_components(result: &SolveOutput, field: ChannelField) -> Vec<String> {
+    let ids: Vec<&str> = match result {
+        SolveOutput::Steady(r) => r.nodes.keys().map(|k| k.as_str()).collect(),
+        SolveOutput::Transient(r) => r.nodes.keys().map(|k| k.as_str()).collect(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        for c in composition_components(result, id, field) {
+            if !out.iter().any(|o| o == c) {
+                out.push(c.to_string());
+            }
+        }
+    }
+    out
 }
 
 /// A composition channel's values.  The component comes from a saved key,

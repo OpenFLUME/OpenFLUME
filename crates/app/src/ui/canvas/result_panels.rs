@@ -8,9 +8,9 @@ use egui::{Area, Frame, Id, Order, Rect, Ui, vec2};
 
 use crate::state::channels::ChannelField;
 use crate::state::color_data::{
-    ColorData, DataMode, Ramp, color_by_groups, commit_legend_bound, move_slider_edge,
-    nudge_slider_edge, primary_color_fields, ramp_color_at, ramp_end_colors, slider_fraction,
-    slider_value_from_fraction,
+    ColorBy, ColorData, ColorQuantity, DataMode, Ramp, color_by_groups, commit_legend_bound,
+    composition_color_options, move_slider_edge, nudge_slider_edge, primary_color_fields,
+    ramp_color_at, ramp_end_colors, slider_fraction, slider_value_from_fraction,
 };
 use crate::state::format::{format_sig, resolve_scale};
 use crate::state::store::Store;
@@ -28,6 +28,18 @@ fn chip_label(field: ChannelField) -> &'static str {
         f => crate::state::channels::channel_field_info(f.as_str()).map_or("—", |i| i.label),
     }
 }
+
+/// The picker label of a colour quantity: the chip label of a field, the
+/// field and component of a composition ("Mass fraction (he)").
+fn quantity_label(q: &ColorQuantity) -> String {
+    match q.plain_field() {
+        Some(f) => chip_label(f).to_string(),
+        None => q.label(),
+    }
+}
+
+/// The "Color by" group of the composition quantities.
+const COMPOSITION_GROUP: &str = "Composition";
 
 /// Gradient bar of the legend: full, and the short form for a tight header.
 const BAR_FULL: f32 = 130.0;
@@ -170,8 +182,9 @@ pub fn color_panel(
     group_tab: Option<&str>,
 ) {
     let ranges_id = Id::unique(("canvas-colour-ranges", group_tab));
-    let current = store.results().color_by;
+    let current = store.results().color_by.clone();
     let primary = primary_color_fields(store.results().result.as_deref());
+    let composition = composition_color_options(store.results().result.as_deref());
     let font = font::BODY.font_id();
     let small = font::LABEL.font_id();
     // A chip is its text and the XS padding on both sides; then the
@@ -234,7 +247,7 @@ pub fn color_panel(
         ui.ctx()
             .request_discard("the canvas header changed its row count");
     }
-    let mut chosen: Option<Option<ChannelField>> = None;
+    let mut chosen: Option<ColorBy> = None;
     let mut show_ranges = ui.data(|d| d.get_temp::<bool>(ranges_id).unwrap_or(false));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -246,16 +259,18 @@ pub fn color_panel(
     match plan.controls {
         Controls::Picker => compact_picker(
             &mut child,
-            current,
+            current.as_ref(),
             &primary,
+            &composition,
             group_tab,
             plan.picker,
             &mut chosen,
         ),
         Controls::Chips | Controls::ChipsShortMore => chips(
             &mut child,
-            current,
+            current.as_ref(),
             &primary,
+            &composition,
             group_tab,
             plan.controls == Controls::ChipsShortMore,
             &mut chosen,
@@ -324,22 +339,38 @@ fn legend_texts(store: &Store, cd: &ColorData) -> Vec<String> {
 /// The legend's tag while it shows initial values (before any run).
 const INITIAL_TAG: &str = "initial";
 
+/// Every colour quantity, grouped by element kind, then the result's
+/// composition quantities under "Composition".
 fn more_list(
     ui: &mut Ui,
-    current: Option<ChannelField>,
-    chosen: &mut Option<Option<ChannelField>>,
+    current: Option<&ColorQuantity>,
+    composition: &[ColorQuantity],
+    chosen: &mut Option<ColorBy>,
 ) {
     if ui.selectable_label(current.is_none(), "None").clicked() {
         *chosen = Some(None);
     }
+    let current_field = current.and_then(ColorQuantity::plain_field);
     for (label, options) in color_by_groups() {
         ui.label(theme::text(&font::LABEL, label, color::TEXT_HELPER));
         for o in options {
             if ui
-                .selectable_label(current == Some(o.field), o.label)
+                .selectable_label(current_field == Some(o.field), o.label)
                 .clicked()
             {
-                *chosen = Some(Some(o.field));
+                *chosen = Some(Some(o.field.into()));
+            }
+        }
+    }
+    if !composition.is_empty() {
+        ui.label(theme::text(
+            &font::LABEL,
+            COMPOSITION_GROUP,
+            color::TEXT_HELPER,
+        ));
+        for q in composition {
+            if ui.selectable_label(current == Some(q), q.label()).clicked() {
+                *chosen = Some(Some(q.clone()));
             }
         }
     }
@@ -347,11 +378,12 @@ fn more_list(
 
 fn chips(
     ui: &mut Ui,
-    current: Option<ChannelField>,
+    current: Option<&ColorQuantity>,
     primary: &[ChannelField],
+    composition: &[ColorQuantity],
     group_tab: Option<&str>,
     short_more: bool,
-    chosen: &mut Option<Option<ChannelField>>,
+    chosen: &mut Option<ColorBy>,
 ) {
     ui.label(theme::text(&font::LABEL, "Color", color::TEXT_HELPER));
     let labels: Vec<String> = primary
@@ -363,22 +395,28 @@ fn chips(
         .zip(&labels)
         .map(|(f, l)| (Some(*f), chip_label(*f), l.as_str()))
         .collect();
-    let mut pick = current;
+    // A composition quantity is no chip: none is selected.
+    let mut pick = current.and_then(ColorQuantity::plain_field);
     ui.push_id(("color-by-chips", group_tab), |ui| {
         if c::segmented_labelled(ui, &mut pick, &options).is_some() {
-            *chosen = Some(pick);
+            *chosen = Some(pick.map(ColorQuantity::from));
         }
     });
-    let other = current.filter(|f| !primary.contains(f));
+    let other = current.filter(|q| q.plain_field().is_none_or(|f| !primary.contains(&f)));
     let more = match (other, short_more) {
-        (Some(f), _) => chip_label(f).to_string(),
+        (Some(q), _) => quantity_label(q),
         (None, false) => "More".to_string(),
         (None, true) => "+".to_string(),
     };
     let (r, _) = ui
         .push_id(("color-by-more", group_tab), |ui| {
-            egui::containers::menu::MenuButton::from_button(c::select_button(&more))
-                .ui(ui, |ui| more_list(ui, current, chosen))
+            egui::containers::menu::MenuButton::from_button(c::select_button(&more)).ui(ui, |ui| {
+                // The list outgrows a short window: it scrolls, as the
+                // other long menus do.
+                egui::ScrollArea::vertical()
+                    .max_height(size::MENU_MAX_HEIGHT)
+                    .show(ui, |ui| more_list(ui, current, composition, chosen))
+            })
         })
         .inner;
     relabel(&r, egui::Role::ComboBox, "More color quantities", None);
@@ -387,13 +425,14 @@ fn chips(
 /// The narrow-canvas form: one picker with the chips' quantities first.
 fn compact_picker(
     ui: &mut Ui,
-    current: Option<ChannelField>,
+    current: Option<&ColorQuantity>,
     primary: &[ChannelField],
+    composition: &[ColorQuantity],
     group_tab: Option<&str>,
     width: f32,
-    chosen: &mut Option<Option<ChannelField>>,
+    chosen: &mut Option<ColorBy>,
 ) {
-    let text = current.map_or("None", chip_label);
+    let text = current.map_or_else(|| "None".to_string(), quantity_label);
     let r = crate::ui::components::combo(
         ui,
         egui::ComboBox::from_id_salt(("color-by-compact", group_tab))
@@ -407,7 +446,7 @@ fn compact_picker(
             .icon(c::caret_icon),
         |ui| {
             for f in primary {
-                let on = current == Some(*f);
+                let on = current.and_then(ColorQuantity::plain_field) == Some(*f);
                 let r = ui.selectable_label(on, chip_label(*f));
                 relabel(
                     &r,
@@ -416,11 +455,11 @@ fn compact_picker(
                     Some(on),
                 );
                 if r.clicked() {
-                    *chosen = Some(Some(*f));
+                    *chosen = Some(Some((*f).into()));
                 }
             }
             ui.separator();
-            more_list(ui, current, chosen);
+            more_list(ui, current, composition, chosen);
         },
     )
     .response;
@@ -527,7 +566,7 @@ const RANGE_TRACK_W: f32 = 210.0;
 /// SI, per quantity, for the session: it survives time scrubbing and new runs
 /// until "auto" clears it.
 fn ranges(ui: &mut Ui, store: &mut Store, cd: &ColorData) {
-    let field = store.results().color_by;
+    let field = store.results().color_by.clone();
     let units = &store.prefs.units;
     let unit_id = units.get(cd.unit_kind).to_string();
     let scale = resolve_scale(&[cd.domain.0, cd.domain.1], cd.unit_kind, Some(&unit_id));

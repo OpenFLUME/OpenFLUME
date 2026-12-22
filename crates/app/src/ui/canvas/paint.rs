@@ -821,7 +821,7 @@ pub fn draw_scene(c: &PaintCtx, scene: &Scene, labels: &mut LabelScratch, drawn:
             .colors
             .filter(|cd| {
                 matches!(
-                    cd.field,
+                    cd.field.as_ref().map(|q| q.field),
                     Some(
                         ChannelField::HxDuty
                             | ChannelField::HxEffectiveness

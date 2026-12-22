@@ -73,7 +73,7 @@ fn retake_user_manual_figures() {
     let mut h = harness("spacecraft-radiator-panel-ammonia-loop-heat-pipe");
     run(&mut h);
     h.state_mut().store.choose_color_by(Some(
-        openflume_app::state::channels::ChannelField::Temperature,
+        openflume_app::state::channels::ChannelField::Temperature.into(),
     ));
     shot(&mut h, &dir, "radiator-panel-temperature");
 

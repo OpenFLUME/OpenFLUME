@@ -1165,7 +1165,10 @@ series.
 In the editor each component of a mixture node has the channels
 **Mass fraction (*name*)**, **Mole fraction (*name*)**, **Partial pressure
 (*name*)** and **Condensate fraction (*name*)** for plots, the inspector's
-**Results** and CSV export.
+**Results** and CSV export. **More** in the canvas header's **Color** chips
+colors the diagram by any of them, listed under **Composition**
+(section 6.3), and the **Nodes** result table gives each one a column
+(section 6.8).
 
 `openflume fluids props --mixture Helium:0.005,NitrousOxide:0.995 -P 6e6 -T 293`
 evaluates a mixture state outside a model, from mass fractions, mole
@@ -3804,8 +3807,13 @@ connections leave.
 the quantity painted on the diagram: **Pressure**, **Temperature**, **Mass
 flow** and **ΔP**, plus **Quality** for a two-phase result. **More** lists every
 other quantity the result carries (the same channels that feed the plots and
-tables), and **None**. Pressure and temperature color the nodes, mass flow and
-ΔP the branches, and elements a quantity does not apply to are muted. The
+tables), and **None**. After a run with a `realMixture`, its **Composition**
+group lists **Mass fraction (*name*)**, **Mole fraction (*name*)**, **Partial
+pressure (*name*)** and **Condensate fraction (*name*)** for each component a
+node carries. Pressure and temperature color the nodes, mass flow and
+ΔP the branches, a composition the nodes that hold its component, and elements
+a quantity does not apply to are muted. A mass, mole or condensate fraction
+spans at least 0 to 1 on the legend. The
 legend sits inline beside the chips: minimum, colormap, maximum and unit.
 
 Click the colormap, or the **Color range** toggle beside it, to open the range
@@ -4378,6 +4386,13 @@ near-sonic or sonic flow, mass that does not balance at a steady junction,
 solver advisories), each selecting the element it is about. Then come the
 collapsible **Run details**, **Result tables**, **Solver diary** and **Run
 history**.
+
+The **Nodes** table under **Result tables** ends with the composition of a
+`realMixture` run: one column per component for **Mass fraction (*name*)**,
+**Mole fraction (*name*)**, **Partial pressure (*name*)** and **Condensate
+fraction (*name*)**, at the final time of a transient. A node that does not
+hold the component shows a dash. The compact tables of the dock leave them
+out.
 
 ### 6.9 Parameter sweeps
 
