@@ -1138,11 +1138,20 @@ branch and the node. Give that node the mixture fluid instead.
 
 A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
 `dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
-`regulator`, `dpTable`, `customResistance`, `rectChannel` and `userComponent`
-branches. A user component sees the mixture at the upstream node's current
-composition. The other components, `kineticEnergy`, `momentumFlux`, phase
-draws, convection correlations, gas cushions, reacting junctions and `species`
-are refused at a mixture node with a validation message.
+`regulator`, `dpTable`, `customResistance`, `rectChannel`, `userComponent`,
+`heatedPipe`, `heatExchanger` and `nozzle` branches. Each reads the mixture at
+the upstream node's current composition. A heated pipe and a heat exchanger
+heat the stream by its own $c_p$ and outlet temperature at that composition.
+A heated pipe at a mixture node takes no `boilingModel`: a mixture state is
+never a two-phase state of one substance. A heated pipe whose upstream
+mixture has a single component present, inside its dome, has no finite $c_p$
+and transfers no heat. A nozzle expands the chamber mixture on its isentrope
+at frozen composition, with each condensable component in phase equilibrium
+at its partial density, as a pure real fluid expands inside its dome; fog
+that forms in the expansion is not reported. The other components,
+`kineticEnergy`, `momentumFlux`, phase draws, convection correlations, gas
+cushions, reacting junctions and `species` are refused at a mixture node with
+a validation message.
 
 A component with no viscosity model on HEOS, such as nitrous oxide, gives the
 mixture a viscosity of 0 while it is present at all. A pipe then takes its
@@ -1152,6 +1161,10 @@ Results of a mixture node add `massFractions`, `moleFractions`,
 `partialPressures` [Pa] and `condensateFractions` (the liquid share of each
 component's mass), keyed by component, in steady results and as transient
 series.
+In the editor each component of a mixture node has the channels
+**Mass fraction (*name*)**, **Mole fraction (*name*)**, **Partial pressure
+(*name*)** and **Condensate fraction (*name*)** for plots, the inspector's
+**Results** and CSV export.
 
 `openflume fluids props --mixture Helium:0.005,NitrousOxide:0.995 -P 6e6 -T 293`
 evaluates a mixture state outside a model, from mass fractions, mole
