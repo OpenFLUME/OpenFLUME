@@ -679,8 +679,9 @@ const MAX_REL_T_STEP: f64 = 0.25;
 /// 1.5 `T_max` (`HSU_P_flash`, mirrored in `openflume-heos`).
 const T_MAX_FACTOR: f64 = 1.5;
 /// Seed temperature of a flash without a caller guess \[K\], clamped into
-/// the components' range.  Any value in range converges; this one is close to
-/// most driving cases, so the flash needs few iterations.
+/// the components' range.  It is not a property of the result: the flash
+/// converges from it on every state of `tests/real_mixture.rs`, the 25 K
+/// He–p-H₂ and 95 K fogged He–O₂ ones included.
 const SEED_T: f64 = 300.0;
 
 impl DaltonMixture {
@@ -920,7 +921,8 @@ impl DaltonMixture {
 
     /// Flash `(P, e, Y)` to `(ρ, T)` for `e` = h, u or s, by Newton in
     /// `(ln ρ, T)` with a backtracking line search.  `guess = (ρ, T)` seeds
-    /// it; without one the seed is the ideal-gas density at [`SEED_T`].
+    /// it; without one the seed is the ideal-gas density at 300 K, clamped
+    /// into the components' temperature range.
     /// The result depends on the seed only at the level of the convergence
     /// tolerance: pass a seed that is itself deterministic (the previous
     /// iterate of the same solve), never one taken from a shared cache.
