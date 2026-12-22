@@ -413,8 +413,8 @@ fn acceleration(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank
     }
     hint(
         ui,
-        "Along the tank axis, bottom to top. Blank is standard gravity, as in the branches' \
-         elevation head. A schedule overrides it.",
+        "Along the tank axis, bottom to top; 9.80665 at standard gravity. It has no \
+         default: set it or a schedule, which overrides it.",
     );
     labelled(ui, "Schedule", |_| {});
     let rows = tank.acceleration_schedule.as_deref().unwrap_or(&[]);

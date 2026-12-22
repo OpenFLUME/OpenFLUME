@@ -577,6 +577,10 @@ pub enum ValidationIssue {
     TankSchedule { id: TankId },
     #[error("Tank {id}: liquid and ullage must start at the same pressure")]
     TankPressureMismatch { id: TankId },
+    #[error(
+        "Tank {id} needs an acceleration [m/s²] along its axis or an accelerationSchedule; it has no default (standard gravity is 9.80665)"
+    )]
+    TankAccelerationMissing { id: TankId },
 
     // ---- real-fluid mixtures ----
     #[error(
@@ -797,7 +801,10 @@ impl ValidationIssue {
             | ValidationIssue::TankHeadHeightUnused { id }
             | ValidationIssue::TankBand { id, .. }
             | ValidationIssue::TankSchedule { id }
-            | ValidationIssue::TankPressureMismatch { id } => Some((EntityKind::Tank, id.as_str())),
+            | ValidationIssue::TankPressureMismatch { id }
+            | ValidationIssue::TankAccelerationMissing { id } => {
+                Some((EntityKind::Tank, id.as_str()))
+            }
             ValidationIssue::NodesIsolatedByClosedValves { nodes, .. } => {
                 nodes.first().map(|n| (EntityKind::Node, n.as_str()))
             }

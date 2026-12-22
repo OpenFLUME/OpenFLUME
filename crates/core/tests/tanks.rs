@@ -54,7 +54,8 @@ fn tank(dt: f64, end: f64, fill: f64, mdot: f64, heat: f64, h: f64) -> Value {
             { "id": "run", "type": "twoZone", "liquid": "liq", "ullage": "ull",
               "geometry": { "shape": "sphere" }, "fillLimits": [0.02, 0.98],
               "interface": { "liquidSide": { "law": "constant", "h": h },
-                             "vaporSide": { "law": "constant", "h": h } } }
+                             "vaporSide": { "law": "constant", "h": h } },
+              "acceleration": 9.80665 }
         ],
         "branches": [
             { "id": "out", "from": "liq", "to": "sink", "initialMdot": mdot,
@@ -310,7 +311,8 @@ fn compressed(dt: f64, end: f64, mdot: f64, h: f64) -> Value {
             { "id": "run", "type": "twoZone", "liquid": "liq", "ullage": "ull",
               "geometry": { "shape": "verticalCylinder", "diameter": 0.15 }, "fillLimits": [0.02, 0.98],
               "interface": { "liquidSide": { "law": "constant", "h": h },
-                             "vaporSide": { "law": "constant", "h": h } } }
+                             "vaporSide": { "law": "constant", "h": h } },
+              "acceleration": 9.80665 }
         ],
         "branches": [
             { "id": "in", "from": "sup", "to": "liq", "initialMdot": mdot,
@@ -684,6 +686,18 @@ fn tank_validation_names_each_problem() {
         &issues(v),
         "Tank run: liquid and ullage must start at the same pressure"
     ));
+
+    let mut v = base();
+    v["tanks"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("acceleration");
+    assert!(has(
+        &issues(v.clone()),
+        "Tank run needs an acceleration [m/s²] along its axis or an accelerationSchedule"
+    ));
+    v["tanks"][0]["accelerationSchedule"] = json!([[0.0, 9.80665]]);
+    assert!(issues(v).is_empty());
 
     let mut v = base();
     v["species"] = json!({ "names": ["a", "b"], "molecularWeights": [28.0, 32.0] });

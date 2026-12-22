@@ -1511,13 +1511,14 @@ equations.
 | `interface.liquidSide` | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the liquid and its surface                                |
 | `interface.vaporSide`  | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the ullage and the surface                                |
 | `separation`           | `instant`                | —        | Vapor formed in the liquid and condensate formed in the ullage cross within the step (default) |
-| `acceleration`         | number                   | m/s²     | Body force along the tank axis, bottom to top; default 9.80665                  |
+| `acceleration`         | number                   | m/s²     | Body force along the tank axis, bottom to top; 9.80665 at standard gravity      |
 | `accelerationSchedule` | `[[t, a], …]`            | s, m/s²  | Flight acceleration; replaces `acceleration`                                    |
 | `wallBands`            | `[{…}]`                  | —        | Wall bands whose conductors follow the level (below)                            |
 | `x`, `y`               | number                   | px       | Optional diagram position; never a solver input                                 |
 
-`fillLimits` and both `interface` coefficients are required and have no
-default. Surface coefficients are empirical and depend on the tank, the
+`fillLimits`, both `interface` coefficients and `acceleration` (or
+`accelerationSchedule`) are required and have no default. Surface
+coefficients are empirical and depend on the tank, the
 fluid and the flow; `h = 0` on both sides gives zones that exchange only
 boundary work, and a large `h` approaches the equilibrium of one lumped
 node.
@@ -1581,7 +1582,7 @@ list tank histories under **Tanks**.
 In the `.fn` text a tank is one record line (Appendix C):
 
 ```text
-tank "runTank" twoZone data: {"liquid":"runLiquid","ullage":"runUllage","geometry":{"shape":"sphere"},"fillLimits":[0.02,0.98],"interface":{"liquidSide":{"law":"constant","h":0},"vaporSide":{"law":"constant","h":0}}}
+tank "runTank" twoZone data: {"liquid":"runLiquid","ullage":"runUllage","geometry":{"shape":"sphere"},"fillLimits":[0.02,0.98],"interface":{"liquidSide":{"law":"constant","h":0},"vaporSide":{"law":"constant","h":0}},"acceleration":9.80665}
 ```
 
 Transient results carry `tanks`, keyed by id, with one series each of
@@ -3988,8 +3989,9 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
   retypes an interface the same way.
 - **Shaft**: links machines rather than nodes (section 6.4).
 - **Two-zone tank**: click it and then the canvas. The **New two-zone tank**
-  dialog asks for the **Lower fill limit**, the **Upper fill limit** and the
-  liquid-side and vapor-side h, which have no default, and **Create tank**
+  dialog asks for the **Lower fill limit**, the **Upper fill limit**, the
+  liquid-side and vapor-side h and the **Acceleration**, which have no
+  default, and **Create tank**
   adds a liquid node, an ullage node and the tank over them (section 3.16).
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.

@@ -263,8 +263,8 @@ pub struct Tank {
     pub separation: TankSeparation,
     /// Acceleration along the tank axis, bottom to top \[m/s²\]: the body
     /// force that settles the liquid and sets its head at the bottom of the
-    /// tank.  Defaults to standard gravity, the value of the elevation head
-    /// in branches.
+    /// tank.  It has no default: a tank needs this or
+    /// `accelerationSchedule` (validation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acceleration: Option<f64>,
     /// `[[time, acceleration], …]` \[s, m/s²\], overriding `acceleration`

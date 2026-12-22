@@ -532,9 +532,13 @@ pub fn build_tanks(
             shape: TankShapeData::new(&tank.geometry, volume),
             h_liquid: coefficient(&tank.interface.liquid_side),
             h_vapor: coefficient(&tank.interface.vapor_side),
-            acceleration: tank
-                .acceleration
-                .unwrap_or(super::pressure_drop::STANDARD_GRAVITY),
+            // Without a constant the schedule's first value stands for it
+            // where a solve has no time (the schedule holds its end values).
+            acceleration: match (tank.acceleration, tank.acceleration_schedule.as_deref()) {
+                (Some(a), _) => a,
+                (None, Some([first, ..])) => first[1],
+                (None, _) => return Err(SolverError::Invariant("tank without an acceleration")),
+            },
             acceleration_schedule: tank.acceleration_schedule.clone(),
             bands: tank
                 .wall_bands

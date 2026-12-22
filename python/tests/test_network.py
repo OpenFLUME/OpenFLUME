@@ -369,6 +369,7 @@ def _two_zone_tank(fill: float) -> dict:
                 "geometry": {"shape": "sphere"},
                 "fillLimits": [0.02, 0.98],
                 "interface": {"liquidSide": side, "vaporSide": side},
+                "acceleration": 9.80665,
             }
         ],
         "branches": [

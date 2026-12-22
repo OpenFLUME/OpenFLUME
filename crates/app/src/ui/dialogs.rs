@@ -280,9 +280,9 @@ pub fn new_tank(ctx: &egui::Context, store: &mut Store) -> bool {
         ui.heading("New two-zone tank");
         ui.label(
             RichText::new(
-                "A liquid node, an ullage node and the tank over them. Enter the fill limits \
-                 and the heat-transfer coefficients of the liquid surface: they depend on \
-                 your case and have no default.",
+                "A liquid node, an ullage node and the tank over them. Enter the fill limits, \
+                 the heat-transfer coefficients of the liquid surface and the acceleration \
+                 along the tank axis: they depend on your case and have no default.",
             )
             .small()
             .color(theme::TEXT_3),
@@ -314,6 +314,14 @@ pub fn new_tank(ctx: &egui::Context, store: &mut Store) -> bool {
                     crate::ui::components::text_edit(ui, TextEdit::singleline(text), 120.0);
                     ui.end_row();
                 }
+                ui.label("Acceleration (m/s²)");
+                crate::ui::components::text_edit(
+                    ui,
+                    TextEdit::singleline(&mut pending.draft.acceleration)
+                        .hint_text("9.80665 at standard gravity"),
+                    120.0,
+                );
+                ui.end_row();
             });
         ui.label(
             RichText::new(

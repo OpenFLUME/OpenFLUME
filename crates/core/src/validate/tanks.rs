@@ -204,6 +204,9 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
         {
             errors.push(param("acceleration", ParamRule::NonNegativeFinite));
         }
+        if tank.acceleration.is_none() && tank.acceleration_schedule.is_none() {
+            errors.push(ValidationIssue::TankAccelerationMissing { id: id.clone() });
+        }
         if let Some(s) = &tank.acceleration_schedule {
             let ok = !s.is_empty()
                 && s.iter()
