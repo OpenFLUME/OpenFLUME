@@ -323,7 +323,7 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Solid properties        | Constant, sourced material catalog, table, equation, time table                                                         |
 | Transient momentum      | Optional lumped fluid inertia; trapped-gas cushions                                                                     |
 | Moving boundaries       | Piston, bellows and diaphragm interfaces between two fluid nodes; compliant node walls (section 4.5.3)                  |
-| Species                 | Multi-species advective transport with Arrhenius chemistry (transient, ideal gas)                                       |
+| Species                 | Multi-species advective transport, steady and transient; Arrhenius chemistry in transients (ideal gas)                  |
 | Combustion              | CEA-coupled reacting junctions (steady or transient, with `kineticEnergy`; LOX/RP-1 and LOX/CH₄); fuel–air burners on the thermally perfect gas |
 | Control and logic       | Registers, declarative logic rules, stop rules, transient PID controllers                                               |
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
@@ -431,8 +431,8 @@ gravity is under-predicted (section 8.4). A branch end with a `draw` takes
 one saturated phase from a lumped tank (section 4.1.7); the tank itself stays
 one mixture at one temperature.
 
-**Reacting flow has two separate models.** Species transport with Arrhenius
-chemistry is transient-only and ideal-gas-only. CEA-coupled reacting junctions
+**Reacting flow has two separate models.** Species transport is
+ideal-gas-only, and its Arrhenius chemistry runs only in a transient. CEA-coupled reacting junctions
 run steady and transient (in a transient the chamber's mass row stores mass and
 its energy row stays quasi-steady), require `kineticEnergy`, freeze product
 composition downstream and ship tables for LOX/RP-1 and LOX/CH₄. You can
@@ -723,7 +723,7 @@ The `.fn` format is a line-oriented projection of this same object (Appendix C).
 | `conductors`       | no       | Thermal links                                                   |
 | `interfaces`       | no       | Moving boundaries between two fluid nodes (section 3.14)        |
 | `shafts`           | no       | Rotors linking pump, turbine and compressor branches (3.15)     |
-| `species`          | no       | Species list and Arrhenius reactions (ideal gas, transient)     |
+| `species`          | no       | Species list and Arrhenius reactions (ideal gas)                |
 | `junctions`        | no       | Reacting junctions: CEA chambers and fuel–air burners (3.9.2)   |
 | `registers`        | no       | Named numeric state for logic and expressions                   |
 | `logic`            | no       | Declarative event rules and stop rules                          |
@@ -762,7 +762,7 @@ the default applies. In a `.fn` file the key sits in the fluid line, for example
 | `temperatureSchedule` | `[[t,T],…]`             | s, K  | no                           | Boundary only                                          |
 | `gasCushion`          | object                  | m³, — | no                           | Trapped gas; transient liquid networks only            |
 | `compliance`          | number                  | m³/Pa | no                           | Internal only; wall compliance $dV/dP$ (section 4.5.3) |
-| `massFractions`       | map                     | —     | no                           | Species composition                                    |
+| `massFractions`       | map                     | —     | no                           | Species composition; omitted species are 0             |
 | `fluidFrontInlet`     | number on [0,1]         | —     | no                           | Boundary only; cryogenic front inlet                   |
 | `initiallyWet`        | boolean                 | —     | no                           | Capillary networks: liquid present at $t=0$ (§4.3.19)  |
 
@@ -1017,7 +1017,10 @@ The array fields are positional: `molecularWeights[k]`, `cp[k]`,
 `formationEnthalpy[k]` and `viscosity[k]` describe `names[k]`, so every
 supplied array has the length of `names`. Composition is set per node, as
 `nodes[].massFractions` (section 3.2), for boundary values and internal-node
-initial conditions alike.
+initial conditions alike. The map gives each species its mass fraction on
+[0, 1], the fractions sum to 1 within 1e-6, and a species the map leaves out
+has mass fraction 0. A node without `massFractions` is the first species of
+`names` alone.
 
 The reaction rate is the modified Arrhenius form
 $k = A\,T^{b}\exp\left(-E_a/(R_u T)\right)$ with $R_u$ the universal gas
@@ -1263,8 +1266,8 @@ place: N−1 internal nodes and N−1 pipes are inserted, and the original branc
 keeps its id as the last segment. Extensive quantities are divided: total
 length, elevation change and a heated pipe's $UA$ are the same after the split
 as before. Intensive quantities (diameter, roughness, wall temperature) are
-copied to every segment. Each new node takes its initial pressure and
-temperature from the internal end and binds its volume to its upstream pipe, so
+copied to every segment. Each new node takes its initial pressure, temperature
+and `massFractions` from the internal end and binds its volume to its upstream pipe, so
 the split line is ready for a transient.
 
 **Limitations.**
@@ -1588,8 +1591,15 @@ step, a node-local stiff chemistry sub-step integrates the Arrhenius source
 terms with a first-order backward-difference method, dense Newton and adaptive
 sub-stepping, and updates each internal node's composition and temperature.
 
-This species path is transient-only and ideal-gas-only; validation rejects
-species with `realFluid` or `incompressible`. It is separate from the CEA-coupled
+A steady solve advects species and does not integrate reactions. Once per
+outer iteration each internal node takes the flow-weighted composition of its
+inflows, so a mixing node reports the mixed composition and the mixture
+density, viscosity and specific heat follow it. A node without outflow keeps
+its given composition. A steady model with `reactions` solves as inert
+transport.
+
+The species path is ideal-gas-only; validation rejects species with
+`realFluid` or `incompressible`. It is separate from the CEA-coupled
 reacting junction of section 3.9.2 and [`combustion.md`](combustion.md). The
 first-order integrator handles small reaction sets but needs many small
 sub-steps at tight tolerances. Large detailed mechanisms call for a higher-order

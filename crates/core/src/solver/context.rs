@@ -1097,14 +1097,17 @@ pub fn create_initial_state(
                 && let Some(mix) = &ctx.mixture_fluid
             {
                 use crate::fluids::MixtureFluidModel;
+                // A node without `massFractions` is the first species alone;
+                // a map that leaves a species out gives it 0, the first
+                // species included, so `{ "O2": 1 }` is pure O₂.
                 let mut y = MassFractions::new();
                 let mut sum = 0.0;
                 for (k, sp) in ctx.species_names.iter().enumerate() {
-                    let v = node
-                        .mass_fractions
-                        .as_ref()
-                        .and_then(|m| m.get(sp).copied())
-                        .unwrap_or(if k == 0 { 1.0 } else { 0.0 });
+                    let v = match &node.mass_fractions {
+                        Some(m) => m.get(sp).copied().unwrap_or(0.0),
+                        None if k == 0 => 1.0,
+                        None => 0.0,
+                    };
                     y.insert(sp.clone(), v);
                     sum += v;
                 }

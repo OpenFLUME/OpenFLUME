@@ -1483,7 +1483,8 @@ pub fn split_pipe_branch(
         }
     }
 
-    // Initial conditions come from the internal endpoint when there is one.
+    // Initial conditions (pressure, temperature, composition) come from the
+    // internal endpoint when there is one.
     let ic_source = if from.node_type == NodeKind::Internal {
         &from
     } else if to.node_type == NodeKind::Internal {
@@ -1510,7 +1511,7 @@ pub fn split_pipe_branch(
         temperature_schedule: None,
         gas_cushion: None,
         compliance: None,
-        mass_fractions: None,
+        mass_fractions: ic_source.mass_fractions.clone(),
         fluid: None,
         fluid_front_inlet: None,
         initially_wet: None,
