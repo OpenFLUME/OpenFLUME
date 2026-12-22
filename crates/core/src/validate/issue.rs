@@ -556,9 +556,19 @@ pub enum ValidationIssue {
     )]
     TankFillLimits { id: TankId, fill: String },
     #[error(
-        "Tank {id} geometry points must be at least 2 finite [fill, interfaceArea] pairs with fill strictly increasing from 0 to 1 and area non-negative"
+        "Tank {id} geometry points must be at least 2 finite [fill, interfaceArea, level] rows with fill strictly increasing from 0 to 1, area non-negative and level non-negative and not decreasing"
     )]
     TankTable { id: TankId },
+    #[error(
+        "Tank {id} geometry: ellipsoidal heads need a positive headHeight, and two heads must fit in the tank volume (straight length {length} m)"
+    )]
+    TankHeads { id: TankId, length: String },
+    #[error("Tank {id} geometry: headHeight applies to ellipsoidal heads only")]
+    TankHeadHeightUnused { id: TankId },
+    #[error(
+        "Tank {id} accelerationSchedule must be [time, value] pairs with time strictly increasing and values finite and non-negative"
+    )]
+    TankSchedule { id: TankId },
     #[error("Tank {id}: liquid and ullage must start at the same pressure")]
     TankPressureMismatch { id: TankId },
 
@@ -777,6 +787,9 @@ impl ValidationIssue {
             | ValidationIssue::TankParam { id, .. }
             | ValidationIssue::TankFillLimits { id, .. }
             | ValidationIssue::TankTable { id }
+            | ValidationIssue::TankHeads { id, .. }
+            | ValidationIssue::TankHeadHeightUnused { id }
+            | ValidationIssue::TankSchedule { id }
             | ValidationIssue::TankPressureMismatch { id } => Some((EntityKind::Tank, id.as_str())),
             ValidationIssue::NodesIsolatedByClosedValves { nodes, .. } => {
                 nodes.first().map(|n| (EntityKind::Node, n.as_str()))

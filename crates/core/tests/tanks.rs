@@ -408,13 +408,25 @@ fn surface_condensation_conserves_mass_and_energy() {
 /// iterate with the separation and rain-out rows on their quality branch
 /// (liquid at x = 0.01, ullage at x = 0.99), P_L ≠ P_U, so the surface heat
 /// fluxes are nonzero, and a gas-ingestion flow of a third of the outflow,
-/// so the outlet carries a blend of the two zones.  Tolerance as `interfaces.rs`: 1e-5 relative with
+/// so the outlet carries a blend of the two zones.  Once with a
+/// `flowSource` outlet and once with a `resistance`, whose momentum row
+/// carries the liquid head ρ_L·a·z(V_L).  Tolerance as `interfaces.rs`: 1e-5 relative with
 /// a floor of 1e-8 of the row's largest entry.
 #[test]
 fn tank_jacobian_matches_finite_differences() {
+    for outlet in [
+        json!({ "type": "flowSource", "massFlow": 0.3 }),
+        json!({ "type": "resistance", "k": 1.0, "area": 8.66e-6 }),
+    ] {
+        tank_jacobian_case(outlet);
+    }
+}
+
+fn tank_jacobian_case(outlet: Value) {
     let mut doc = tank(0.05, 0.05, 0.8, 0.3, 1e3, 300.0);
     doc["nodes"][0]["quality"] = json!(0.01);
     doc["nodes"][1]["quality"] = json!(0.99);
+    doc["branches"][0]["component"] = outlet;
     let config = cfg(doc);
     let ctx = build_solver_context(&config).unwrap();
     let prev = create_initial_state(&ctx, &config).unwrap();
@@ -526,8 +538,8 @@ fn the_outlet_ingests_ullage_gas_at_the_lower_fill_limit() {
 /// the tank from 80 % to the 85 % limit in 0.85 s.  From then on the tank
 /// reports `liquidFull`, the liquid volume stays at the limit (to the stop
 /// row's round-off of 1e-9 of the fill range), the adiabatic ullage keeps
-/// its state and the liquid rises to the supply pressure while the flow
-/// stops.  Every step converges.
+/// its state and the pressure at the tank bottom (surface pressure plus
+/// liquid head) rises to the supply pressure while the flow stops.  Every step converges.
 #[test]
 fn the_liquid_surface_stops_at_the_upper_fill_limit() {
     let mut doc = compressed(0.05, 3.0, 0.0, 0.0);
@@ -556,7 +568,8 @@ fn the_liquid_surface_stops_at_the_upper_fill_limit() {
         let (pk, p0) = (r.nodes["ull"].pressure[k], r.nodes["ull"].pressure[first]);
         assert!((pk / p0 - 1.0).abs() < 1e-12, "sample {k}: {pk} vs {p0} Pa");
     }
-    assert!((r.nodes["liq"].pressure[n] / 6.0e6 - 1.0).abs() < 1e-6);
+    let bottom = r.nodes["liq"].pressure[n] + t.liquid_head[n];
+    assert!((bottom / 6.0e6 - 1.0).abs() < 1e-6, "{bottom} Pa");
     let flow = &r.branches["in"].mdot;
     assert!(flow.last().unwrap().abs() < 1e-6 * flow[1], "{flow:?}");
 }
@@ -651,7 +664,8 @@ fn tank_validation_names_each_problem() {
     ));
 
     let mut v = base();
-    v["tanks"][0]["geometry"] = json!({ "shape": "table", "points": [[0.0, 0.1], [0.5, 0.2]] });
+    v["tanks"][0]["geometry"] =
+        json!({ "shape": "table", "points": [[0.0, 0.1, 0.0], [0.5, 0.2, 0.1]] });
     assert!(has(
         &issues(v),
         "Tank run geometry points must be at least 2"
@@ -679,13 +693,13 @@ fn tank_validation_names_each_problem() {
     ));
 }
 
-/// A table geometry: the surface area is interpolated in the fill
-/// fraction, and the tank reports no level.
+/// A table geometry: the surface area and the level are interpolated in
+/// the fill fraction.
 #[test]
 fn a_table_geometry_interpolates_the_surface_area() {
     let mut v = tank(0.1, 0.5, 0.8, 0.3, 0.0, 100.0);
     v["tanks"][0]["geometry"] =
-        json!({ "shape": "table", "points": [[0.0, 0.0], [0.5, 0.04], [1.0, 0.0]] });
+        json!({ "shape": "table", "points": [[0.0, 0.0, 0.0], [0.5, 0.04, 0.1], [1.0, 0.0, 0.3]] });
     let r = transient_json(v);
     assert!(r.converged);
     let t = tank_of(&r, "run");
@@ -696,7 +710,8 @@ fn a_table_geometry_interpolates_the_surface_area() {
             (t.interface_area[k] / expected - 1.0).abs() < 1e-12,
             "sample {k}"
         );
-        assert!(t.level[k].is_nan());
+        let level = 0.1 + 0.2 * (f - 0.5) / 0.5;
+        assert!((t.level[k] / level - 1.0).abs() < 1e-12, "sample {k}");
     }
 }
 
@@ -717,4 +732,108 @@ fn a_sphere_reports_the_cap_level_and_area() {
         let a = std::f64::consts::PI * z * (d - z);
         assert!((t.interface_area[k] / a - 1.0).abs() < 1e-12, "sample {k}");
     }
+}
+
+/// The level and surface of the analytic shapes against their closed-form
+/// volumes, to 1e-12 relative: for each the solver's level z at every
+/// sample gives back the liquid volume, V(z) = fill·V, and the surface area
+/// is the section A(z) at that level.
+///
+/// * Spheroid of equatorial radius a and half-height c = 3V/(4πa²):
+///   V(z) = π a² (c z² − z³/3)/c², A(z) = π a² z (2c − z)/c².
+/// * Vertical cylinder of radius r with 2:1 ellipsoidal heads of height
+///   e = r/2 and straight length L = (V − 4πr²e/3)/(πr²), at fills on the
+///   straight section and in the bottom head (fill 0.03):
+///   V(z) = πr²(e z² − z³/3)/e² in the head, 2πr²e/3 + πr²(z − e) above.
+#[test]
+fn spheroid_and_ellipsoidal_head_levels_hold_the_liquid_volume() {
+    let pi = std::f64::consts::PI;
+    for fill in [0.8, 0.5] {
+        let mut v = tank(0.1, 0.3, fill, 0.3, 0.0, 100.0);
+        v["tanks"][0]["geometry"] = json!({ "shape": "spheroid", "diameter": 0.25 });
+        let r = transient_json(v);
+        assert!(r.converged);
+        let t = tank_of(&r, "run");
+        let a: f64 = 0.125;
+        let c = 3.0 * V_TANK / (4.0 * pi * a * a);
+        for k in 0..r.times.len() {
+            let z = t.level[k];
+            let vol = pi * a * a * (c * z * z - z * z * z / 3.0) / (c * c);
+            assert!((vol / (t.fill_fraction[k] * V_TANK) - 1.0).abs() < 1e-12);
+            let area = pi * a * a * z * (2.0 * c - z) / (c * c);
+            assert!((t.interface_area[k] / area - 1.0).abs() < 1e-12);
+        }
+    }
+    let (rad, e): (f64, f64) = (0.08, 0.04);
+    for fill in [0.8, 0.05] {
+        let mut v = tank(0.1, 0.3, fill, 0.03, 0.0, 100.0);
+        v["tanks"][0]["fillLimits"] = json!([0.01, 0.98]);
+        v["tanks"][0]["geometry"] = json!({ "shape": "verticalCylinder", "diameter": 2.0 * rad,
+            "heads": "ellipsoidal", "headHeight": e });
+        let r = transient_json(v);
+        assert!(r.converged);
+        let t = tank_of(&r, "run");
+        let full = pi * rad * rad;
+        for k in 0..r.times.len() {
+            let z = t.level[k];
+            let (vol, area) = if z < e {
+                (
+                    full * (e * z * z - z * z * z / 3.0) / (e * e),
+                    full * z * (2.0 * e - z) / (e * e),
+                )
+            } else {
+                (2.0 / 3.0 * full * e + full * (z - e), full)
+            };
+            assert!(
+                (vol / (t.fill_fraction[k] * V_TANK) - 1.0).abs() < 1e-12,
+                "fill {fill}"
+            );
+            assert!(
+                (t.interface_area[k] / area - 1.0).abs() < 1e-12,
+                "fill {fill}"
+            );
+            assert_eq!(z < e, fill < 0.5);
+        }
+    }
+}
+
+/// Liquid head and flight acceleration: a tank drained through a
+/// `resistance` (K = 1, A = 8.66e-6 m²) into a 40 bar sink, its
+/// acceleration ramped from 1 g to 30 m/s² over 0.5 s.  At every sample the
+/// tank reports the scheduled acceleration and the head ρ_L·a·z, and the
+/// branch closes its momentum row with the bottom pressure: P_L + head −
+/// P_sink = K ṁ|ṁ|/(2 ρ_L A²) (manual §4.3.4), to 1e-9 relative.
+#[test]
+fn the_outlet_sees_the_liquid_head_at_the_scheduled_acceleration() {
+    let area = 8.66e-6;
+    let mut v = tank(0.05, 1.0, 0.8, 0.3, 0.0, 100.0);
+    v["nodes"][2]["pressure"] = json!(4.0e6);
+    v["tanks"][0]["accelerationSchedule"] = json!([[0.0, 9.80665], [0.5, 30.0]]);
+    v["branches"][0]["component"] = json!({ "type": "resistance", "k": 1.0, "area": area });
+    let r = transient_json(v);
+    assert!(r.converged);
+    let t = tank_of(&r, "run");
+    let (liq, out) = (&r.nodes["liq"], &r.branches["out"]);
+    for k in 0..r.times.len() {
+        let time = r.times[k];
+        let a = if time < 0.5 {
+            9.80665 + (30.0 - 9.80665) * time / 0.5
+        } else {
+            30.0
+        };
+        assert!((t.acceleration[k] / a - 1.0).abs() < 1e-12, "sample {k}");
+        let head = liq.density[k] * a * t.level[k];
+        assert!((t.liquid_head[k] / head - 1.0).abs() < 1e-12, "sample {k}");
+        if k == 0 {
+            continue;
+        }
+        let m = out.mdot[k];
+        let drop = m * m.abs() / (2.0 * liq.density[k] * area * area);
+        let lhs = liq.pressure[k] + t.liquid_head[k] - 4.0e6;
+        assert!(
+            (lhs / drop - 1.0).abs() < 1e-9,
+            "sample {k}: {lhs} vs {drop} Pa"
+        );
+    }
+    assert!(t.liquid_head[r.times.len() - 1] > 2.0 * t.liquid_head[0]);
 }

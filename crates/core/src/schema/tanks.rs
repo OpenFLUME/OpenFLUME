@@ -45,14 +45,16 @@ impl TankKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TankShape {
     Sphere,
+    Spheroid,
     VerticalCylinder,
     Table,
 }
 
 impl TankShape {
     /// Every shape, in schema order.
-    pub const ALL: [TankShape; 3] = [
+    pub const ALL: [TankShape; 4] = [
         TankShape::Sphere,
+        TankShape::Spheroid,
         TankShape::VerticalCylinder,
         TankShape::Table,
     ];
@@ -61,6 +63,7 @@ impl TankShape {
     pub const fn as_str(self) -> &'static str {
         match self {
             TankShape::Sphere => "sphere",
+            TankShape::Spheroid => "spheroid",
             TankShape::VerticalCylinder => "verticalCylinder",
             TankShape::Table => "table",
         }
@@ -73,16 +76,20 @@ impl TankShape {
 pub enum CylinderHeads {
     #[default]
     Flat,
+    /// Half-ellipsoids of revolution of height `headHeight` (2:1 heads
+    /// have a head height of a quarter of the diameter).
+    Ellipsoidal,
 }
 
 impl CylinderHeads {
     /// Every head shape, in schema order.
-    pub const ALL: [CylinderHeads; 1] = [CylinderHeads::Flat];
+    pub const ALL: [CylinderHeads; 2] = [CylinderHeads::Flat, CylinderHeads::Ellipsoidal];
 
     /// The persisted `heads` string.
     pub const fn as_str(self) -> &'static str {
         match self {
             CylinderHeads::Flat => "flat",
+            CylinderHeads::Ellipsoidal => "ellipsoidal",
         }
     }
 }
@@ -95,25 +102,36 @@ impl CylinderHeads {
 pub enum TankGeometry {
     /// A sphere of the tank volume.
     Sphere {},
-    /// A vertical circular cylinder of inner diameter `diameter` \[m\]; its
-    /// height is the tank volume over the cross section.
+    /// A spheroid with a vertical axis of revolution and equatorial
+    /// diameter `diameter` \[m\]; its height is the one that holds the tank
+    /// volume, 6V/(πD²).
+    #[serde(rename_all = "camelCase")]
+    Spheroid { diameter: f64 },
+    /// A vertical circular cylinder of inner diameter `diameter` \[m\] with
+    /// flat or ellipsoidal heads; the length of its straight section is the
+    /// one that holds the tank volume.
     #[serde(rename_all = "camelCase")]
     VerticalCylinder {
         diameter: f64,
         #[serde(default)]
         heads: CylinderHeads,
+        /// Height of each ellipsoidal head \[m\]; ellipsoidal heads only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        head_height: Option<f64>,
     },
-    /// The liquid surface area \[m²\] against the liquid volume fraction,
-    /// `[[fill, interfaceArea], …]` with fill strictly increasing over
-    /// \[0, 1\]; linear in between.
+    /// The liquid surface area \[m²\] and the liquid level above the tank
+    /// bottom \[m\] against the liquid volume fraction,
+    /// `[[fill, interfaceArea, level], …]` with fill strictly increasing
+    /// over \[0, 1\] and level not decreasing; linear in between.
     #[serde(rename_all = "camelCase")]
-    Table { points: Vec<[f64; 2]> },
+    Table { points: Vec<[f64; 3]> },
 }
 
 impl TankGeometry {
     pub fn shape(&self) -> TankShape {
         match self {
             TankGeometry::Sphere {} => TankShape::Sphere,
+            TankGeometry::Spheroid { .. } => TankShape::Spheroid,
             TankGeometry::VerticalCylinder { .. } => TankShape::VerticalCylinder,
             TankGeometry::Table { .. } => TankShape::Table,
         }
@@ -209,6 +227,16 @@ pub struct Tank {
     pub interface: TankInterfaceTransfer,
     #[serde(default)]
     pub separation: TankSeparation,
+    /// Acceleration along the tank axis, bottom to top \[m/s²\]: the body
+    /// force that settles the liquid and sets its head at the bottom of the
+    /// tank.  Defaults to standard gravity, the value of the elevation head
+    /// in branches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acceleration: Option<f64>,
+    /// `[[time, acceleration], …]` \[s, m/s²\], overriding `acceleration`
+    /// (flight acceleration).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acceleration_schedule: Option<Vec<super::param::Pair>>,
     /// Canvas position of the tank glyph in pixels; absent means around
     /// its two nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]

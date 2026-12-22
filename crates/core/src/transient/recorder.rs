@@ -298,7 +298,7 @@ pub fn init_transient_results(
     }
     let mut tanks = IndexMap::new();
     if !ctx.tanks.is_empty() {
-        for (id, r) in tank_reports(ctx, state)? {
+        for (id, r) in tank_reports(ctx, state, Some(0.0))? {
             let mut h = TankTransientResult::default();
             h.push(&r);
             tanks.insert(id, h);
@@ -439,7 +439,7 @@ pub fn record_transient_step(
         }
     }
     if !ctx.tanks.is_empty() {
-        for (id, r) in tank_reports(ctx, state)? {
+        for (id, r) in tank_reports(ctx, state, Some(t))? {
             if let Some(h) = acc.tanks.get_mut(&id) {
                 h.push(&r);
             }

@@ -7,9 +7,23 @@ use super::issue::{ParamRule, ValidationIssue};
 use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
 use crate::js_compat::js_number_to_string;
 use crate::schema::{
-    FluidModelKind, NetworkConfig, NodeId, NodeKind, OptParamExt, SolveMode, SurfaceHeatTransfer,
-    TankGeometry, TankId,
+    CylinderHeads, FluidModelKind, NetworkConfig, NodeId, NodeKind, OptParamExt, SolveMode,
+    SurfaceHeatTransfer, Tank, TankGeometry, TankId,
 };
+
+/// The volume of `tank`, the sum of its two node volumes, when both are
+/// positive literals.
+fn tank_volume(config: &NetworkConfig, tank: &Tank) -> Option<f64> {
+    let volume = |id: &NodeId| {
+        config
+            .nodes
+            .iter()
+            .find(|n| &n.id == id)
+            .and_then(|n| n.volume.resolved())
+            .filter(|v| *v > 0.0)
+    };
+    Some(volume(&tank.liquid)? + volume(&tank.ullage)?)
+}
 
 /// Check every tank.
 pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
@@ -52,24 +66,73 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
             }
         }
 
+        let positive = |v: f64| v > 0.0 && v.is_finite();
         match &tank.geometry {
             TankGeometry::Sphere {} => {}
-            TankGeometry::VerticalCylinder { diameter, .. } => {
-                if !(*diameter > 0.0) || !diameter.is_finite() {
+            TankGeometry::Spheroid { diameter } => {
+                if !positive(*diameter) {
                     errors.push(param("geometry.diameter", ParamRule::PositiveFinite));
+                }
+            }
+            TankGeometry::VerticalCylinder {
+                diameter,
+                heads,
+                head_height,
+            } => {
+                if !positive(*diameter) {
+                    errors.push(param("geometry.diameter", ParamRule::PositiveFinite));
+                }
+                match heads {
+                    CylinderHeads::Flat => {
+                        if head_height.is_some() {
+                            errors.push(ValidationIssue::TankHeadHeightUnused { id: id.clone() });
+                        }
+                    }
+                    CylinderHeads::Ellipsoidal => {
+                        // Two half-ellipsoids hold (4/3)·π r²·e; the
+                        // straight section holds the rest.
+                        let volume = tank_volume(config, tank);
+                        let e = head_height.unwrap_or(f64::NAN);
+                        if positive(*diameter) {
+                            let section = std::f64::consts::PI * diameter * diameter / 4.0;
+                            let length = volume.map(|v| (v - 4.0 / 3.0 * section * e) / section);
+                            if !positive(e) || length.is_some_and(|l| !(l >= 0.0)) {
+                                errors.push(ValidationIssue::TankHeads {
+                                    id: id.clone(),
+                                    length: length.map_or("?".into(), js_number_to_string),
+                                });
+                            }
+                        }
+                    }
                 }
             }
             TankGeometry::Table { points } => {
                 let ok = points.len() >= 2
+                    && points.iter().all(|[f, a, z]| {
+                        f.is_finite() && a.is_finite() && *a >= 0.0 && z.is_finite() && *z >= 0.0
+                    })
                     && points
-                        .iter()
-                        .all(|[f, a]| f.is_finite() && a.is_finite() && *a >= 0.0)
-                    && points.windows(2).all(|w| w[1][0] > w[0][0])
+                        .windows(2)
+                        .all(|w| w[1][0] > w[0][0] && w[1][2] >= w[0][2])
                     && points.first().is_some_and(|p| p[0] == 0.0)
                     && points.last().is_some_and(|p| p[0] == 1.0);
                 if !ok {
                     errors.push(ValidationIssue::TankTable { id: id.clone() });
                 }
+            }
+        }
+        if let Some(a) = tank.acceleration
+            && !(a >= 0.0 && a.is_finite())
+        {
+            errors.push(param("acceleration", ParamRule::NonNegativeFinite));
+        }
+        if let Some(s) = &tank.acceleration_schedule {
+            let ok = !s.is_empty()
+                && s.iter()
+                    .all(|[t, a]| t.is_finite() && a.is_finite() && *a >= 0.0)
+                && s.windows(2).all(|w| w[1][0] > w[0][0]);
+            if !ok {
+                errors.push(ValidationIssue::TankSchedule { id: id.clone() });
             }
         }
         for (field, side) in [

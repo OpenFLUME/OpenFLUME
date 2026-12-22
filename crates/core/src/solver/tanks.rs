@@ -88,7 +88,8 @@ use super::types::{SolverError, SolverNode, SolverResult, StepState};
 use crate::fluids::{FluidModel, FluidModelExt};
 use crate::scalar::Scalar;
 use crate::schema::{
-    InterfaceKind, NodeId, SurfaceHeatTransfer, Tank, TankGeometry, TankId, TankSteadyResult,
+    CylinderHeads, InterfaceKind, NodeId, SurfaceHeatTransfer, Tank, TankGeometry, TankId,
+    TankSteadyResult,
 };
 
 /// Distance from a fill limit, as a fraction of the fill range, within which
@@ -101,30 +102,157 @@ const STOP_TOLERANCE: f64 = 1e-9;
 /// interfaces.
 const CONTACT_PRESSURE_FLOOR: f64 = 1e5;
 
-/// The geometry of a tank, resolved to numbers.
+/// The geometry of a tank, resolved to numbers.  Every analytic shape is a
+/// solid of revolution about the vertical axis, described by its height H
+/// and its horizontal section A(z) at height z above the bottom; the
+/// liquid volume below z is V(z) = ∫₀ᶻ A, and the liquid surface at level z
+/// has area A(z).
 #[derive(Debug, Clone)]
 pub enum TankShapeData {
-    /// Diameter D \[m\].
+    /// Diameter D \[m\]: A(z) = π z (D − z).
     Sphere { diameter: f64 },
-    /// Diameter \[m\] and cross section \[m²\].
-    Cylinder { diameter: f64, section: f64 },
-    /// `[fill, interfaceArea]` points.
-    Table { points: Vec<[f64; 2]> },
+    /// Equatorial radius a and vertical semi-axis c \[m\]:
+    /// A(z) = π a² z (2c − z)/c².
+    Spheroid { a: f64, c: f64 },
+    /// Radius r, straight length L and head height e \[m\] (e = 0 for flat
+    /// heads): the bottom head A(z) = π r² z (2e − z)/e² on [0, e], π r² on
+    /// the straight section, and the mirror image at the top.
+    Cylinder { r: f64, length: f64, head: f64 },
+    /// `[fill, interfaceArea, level]` points.
+    Table { points: Vec<[f64; 3]> },
 }
 
 impl TankShapeData {
     fn new(geometry: &TankGeometry, volume: f64) -> Self {
+        let pi = std::f64::consts::PI;
         match geometry {
             TankGeometry::Sphere {} => TankShapeData::Sphere {
-                diameter: crate::math::cbrt(6.0 * volume / std::f64::consts::PI),
+                diameter: crate::math::cbrt(6.0 * volume / pi),
             },
-            TankGeometry::VerticalCylinder { diameter, .. } => TankShapeData::Cylinder {
-                diameter: *diameter,
-                section: std::f64::consts::PI * diameter * diameter / 4.0,
-            },
+            TankGeometry::Spheroid { diameter } => {
+                let a = diameter / 2.0;
+                TankShapeData::Spheroid {
+                    a,
+                    c: 3.0 * volume / (4.0 * pi * a * a),
+                }
+            }
+            TankGeometry::VerticalCylinder {
+                diameter,
+                heads,
+                head_height,
+            } => {
+                let r = diameter / 2.0;
+                let head = match heads {
+                    CylinderHeads::Flat => 0.0,
+                    CylinderHeads::Ellipsoidal => head_height.unwrap_or(0.0),
+                };
+                let section = pi * r * r;
+                TankShapeData::Cylinder {
+                    r,
+                    length: (volume - 4.0 / 3.0 * section * head) / section,
+                    head,
+                }
+            }
             TankGeometry::Table { points } => TankShapeData::Table {
                 points: points.clone(),
             },
+        }
+    }
+
+    /// Height of the tank \[m\]; the largest level of a table.
+    fn height(&self) -> f64 {
+        match self {
+            TankShapeData::Sphere { diameter } => *diameter,
+            TankShapeData::Spheroid { c, .. } => 2.0 * c,
+            TankShapeData::Cylinder { length, head, .. } => length + 2.0 * head,
+            TankShapeData::Table { points } => points.last().map_or(0.0, |p| p[2]),
+        }
+    }
+
+    /// Horizontal section A(z) \[m²\] of an analytic shape.
+    fn section(&self, z: f64) -> f64 {
+        let pi = std::f64::consts::PI;
+        let z = z.clamp(0.0, self.height());
+        match self {
+            TankShapeData::Sphere { diameter } => pi * z * (diameter - z),
+            TankShapeData::Spheroid { a, c } => pi * a * a * z * (2.0 * c - z) / (c * c),
+            TankShapeData::Cylinder { r, length, head } => {
+                let full = pi * r * r;
+                let cap = |s: f64| full * s * (2.0 * head - s) / (head * head);
+                if z < *head {
+                    cap(z)
+                } else if z > head + length {
+                    cap(2.0 * head + length - z)
+                } else {
+                    full
+                }
+            }
+            TankShapeData::Table { .. } => f64::NAN,
+        }
+    }
+
+    /// Volume below level z, V(z) \[m³\], of an analytic shape.
+    fn volume_below(&self, z: f64) -> f64 {
+        let pi = std::f64::consts::PI;
+        let z = z.clamp(0.0, self.height());
+        match self {
+            TankShapeData::Sphere { diameter } => pi * z * z * (1.5 * diameter - z) / 3.0,
+            TankShapeData::Spheroid { a, c } => {
+                pi * a * a * (c * z * z - z * z * z / 3.0) / (c * c)
+            }
+            TankShapeData::Cylinder { r, length, head } => {
+                let full = pi * r * r;
+                let cap = |s: f64| full * (head * s * s - s * s * s / 3.0) / (head * head);
+                let head_volume = 2.0 / 3.0 * full * head;
+                if z < *head {
+                    cap(z)
+                } else if z > head + length {
+                    2.0 * head_volume + full * length - cap(2.0 * head + length - z)
+                } else {
+                    head_volume + full * (z - head)
+                }
+            }
+            TankShapeData::Table { .. } => f64::NAN,
+        }
+    }
+
+    /// Level z \[m\] of liquid volume `v` (fill `fill`): the root of V(z) = v
+    /// on [0, H] by Newton's method on dV/dz = A(z), safeguarded by
+    /// bisection.  V is monotone on [0, H], so the bracket holds the one
+    /// root.  A table interpolates its level column.
+    fn level(&self, fill: f64, v: f64) -> f64 {
+        if let TankShapeData::Table { points } = self {
+            return table_column(points, fill, 2);
+        }
+        let h = self.height();
+        let v = v.clamp(0.0, self.volume_below(h));
+        let (mut lo, mut hi) = (0.0, h);
+        let mut z = 0.5 * h;
+        for _ in 0..200 {
+            let f = self.volume_below(z) - v;
+            if f > 0.0 {
+                hi = z;
+            } else {
+                lo = z;
+            }
+            let slope = self.section(z);
+            let mut next = if slope > 0.0 { z - f / slope } else { f64::NAN };
+            if !(next > lo && next < hi) {
+                next = 0.5 * (lo + hi);
+            }
+            if (next - z).abs() <= 4.0 * f64::EPSILON * h {
+                return next;
+            }
+            z = next;
+        }
+        z
+    }
+
+    /// Area of the liquid surface \[m²\] at fill `fill` and level `z`.
+    fn surface(&self, fill: f64, z: f64) -> f64 {
+        match self {
+            TankShapeData::Table { points } => table_column(points, fill, 1),
+            _ => self.section(z),
         }
     }
 }
@@ -147,9 +275,38 @@ pub struct SolverTank {
     /// Liquid-side and vapor-side surface coefficients \[W/(m²·K)\].
     pub h_liquid: f64,
     pub h_vapor: f64,
+    /// Acceleration along the axis \[m/s²\], and its schedule.
+    pub acceleration: f64,
+    pub acceleration_schedule: Option<Vec<[f64; 2]>>,
 }
 
 impl SolverTank {
+    /// Acceleration along the axis at time `t` \[m/s²\]; the constant when
+    /// the tank has no schedule or the solve no time.
+    pub fn acceleration_at(&self, t: Option<f64>) -> f64 {
+        match (&self.acceleration_schedule, t) {
+            (Some(s), Some(t)) => crate::components::interpolate_schedule(s, t),
+            _ => self.acceleration,
+        }
+    }
+
+    /// The liquid head at the tank bottom, ρ·a·z \[Pa\], at liquid density
+    /// `rho` and liquid volume `v_l` in the evaluation scalar.  The level
+    /// moves with the volume as dz/dV = 1/A(z), so on the dual path the
+    /// head carries the slope of the level along the interface column.
+    pub(crate) fn head<S: Scalar>(&self, rho: S, v_l: S, acceleration: f64) -> S {
+        let fill = v_l.value() / self.volume;
+        let z = self.level(fill);
+        let z = if S::HAS_DERIVATIVE {
+            let area = self.interface_area(fill);
+            let slope = if area > 0.0 { 1.0 / area } else { 0.0 };
+            S::constant(z) + (v_l - v_l.value()) * slope
+        } else {
+            S::constant(z)
+        };
+        rho * z * acceleration
+    }
+
     /// Liquid volume fraction at interface displacement `x`.
     pub fn fill_at(&self, x: f64) -> f64 {
         (self.liquid_volume0 + x) / self.volume
@@ -160,75 +317,39 @@ impl SolverTank {
         self.fill_at(state.iface_x[self.iface])
     }
 
-    /// Liquid level above the tank bottom \[m\]; `None` for a table geometry.
-    pub fn level(&self, fill: f64) -> Option<f64> {
-        let v_l = fill * self.volume;
-        match &self.shape {
-            TankShapeData::Sphere { diameter } => Some(sphere_level(*diameter, v_l)),
-            TankShapeData::Cylinder { section, .. } => Some(v_l / section),
-            TankShapeData::Table { .. } => None,
-        }
+    /// Liquid level above the tank bottom \[m\] at liquid volume fraction
+    /// `fill`.
+    pub fn level(&self, fill: f64) -> f64 {
+        self.shape.level(fill, fill * self.volume)
     }
 
     /// Area of the liquid surface \[m²\] at liquid volume fraction `fill`.
     pub fn interface_area(&self, fill: f64) -> f64 {
-        match &self.shape {
-            TankShapeData::Sphere { diameter } => {
-                let z = sphere_level(*diameter, fill * self.volume);
-                std::f64::consts::PI * z * (diameter - z)
-            }
-            TankShapeData::Cylinder { section, .. } => *section,
-            TankShapeData::Table { points } => table_area(points, fill),
-        }
+        self.shape.surface(fill, self.level(fill))
+    }
+
+    /// Height of the tank \[m\].
+    pub fn height(&self) -> f64 {
+        self.shape.height()
     }
 }
 
-/// Level z \[m\] of liquid volume `v` in a sphere of diameter `d`: the root of
-/// V(z) = π z² (3R − z)/3 on [0, D] by Newton's method on dV/dz = π z (D − z)
-/// (the surface area), safeguarded by bisection.  V is monotone on [0, D],
-/// so the bracket holds the one root.
-fn sphere_level(d: f64, v: f64) -> f64 {
-    let r = d / 2.0;
-    let pi = std::f64::consts::PI;
-    let vol = |z: f64| pi * z * z * (3.0 * r - z) / 3.0;
-    let v = v.clamp(0.0, vol(d));
-    let (mut lo, mut hi) = (0.0, d);
-    let mut z = r;
-    for _ in 0..100 {
-        let f = vol(z) - v;
-        if f > 0.0 {
-            hi = z;
-        } else {
-            lo = z;
-        }
-        let slope = pi * z * (d - z);
-        let mut next = if slope > 0.0 { z - f / slope } else { f64::NAN };
-        if !(next > lo && next < hi) {
-            next = 0.5 * (lo + hi);
-        }
-        if (next - z).abs() <= 4.0 * f64::EPSILON * d {
-            return next;
-        }
-        z = next;
-    }
-    z
-}
-
-/// Linear interpolation of a `[fill, area]` table, held at its ends.
-fn table_area(points: &[[f64; 2]], fill: f64) -> f64 {
+/// Linear interpolation of column `col` of a `[fill, …]` table in its fill
+/// column, held at its ends.
+fn table_column(points: &[[f64; 3]], fill: f64, col: usize) -> f64 {
     let Some(first) = points.first() else {
         return 0.0;
     };
     if fill <= first[0] {
-        return first[1];
+        return first[col];
     }
     for w in points.windows(2) {
-        let ([f0, a0], [f1, a1]) = (w[0], w[1]);
+        let (f0, f1) = (w[0][0], w[1][0]);
         if fill <= f1 {
-            return a0 + (a1 - a0) * (fill - f0) / (f1 - f0);
+            return w[0][col] + (w[1][col] - w[0][col]) * (fill - f0) / (f1 - f0);
         }
     }
-    points.last().map_or(0.0, |p| p[1])
+    points.last().map_or(0.0, |p| p[col])
 }
 
 /// The internal interfaces and the resolved tanks.  The interfaces are
@@ -297,6 +418,10 @@ pub fn build_tanks(
             shape: TankShapeData::new(&tank.geometry, volume),
             h_liquid: coefficient(&tank.interface.liquid_side),
             h_vapor: coefficient(&tank.interface.vapor_side),
+            acceleration: tank
+                .acceleration
+                .unwrap_or(super::pressure_drop::STANDARD_GRAVITY),
+            acceleration_schedule: tank.acceleration_schedule.clone(),
         });
     }
     Ok((out, ifaces))
@@ -461,6 +586,7 @@ pub(crate) fn box_ncp_row<S: Scalar>(flow: S, upper: S, gap: S, scale: f64) -> S
 pub fn tank_reports(
     ctx: &super::types::SolverContext,
     state: &StepState,
+    t: Option<f64>,
 ) -> SolverResult<Vec<(TankId, TankSteadyResult)>> {
     ctx.tanks
         .iter()
@@ -485,7 +611,7 @@ pub fn tank_reports(
             let contact = tank.contact(itf, state.iface_x[tank.iface]);
             Ok((
                 tank.id.clone(),
-                tank_report(tank, state, &exchange, state.tank_flows[k], contact),
+                tank_report(tank, state, &exchange, state.tank_flows[k], contact, t),
             ))
         })
         .collect()
@@ -499,8 +625,11 @@ fn tank_report(
     exchange: &TankExchange<f64>,
     [separation, rain_out, ingestion]: [f64; super::dof_map::TANK_FLOWS],
     contact: StopContact,
+    t: Option<f64>,
 ) -> TankSteadyResult {
     let fill = tank.fill(state);
+    let acceleration = tank.acceleration_at(t);
+    let v_l = fill * tank.volume;
     TankSteadyResult {
         fill_fraction: fill,
         level: tank.level(fill),
@@ -512,6 +641,8 @@ fn tank_report(
         gas_ingestion_rate: ingestion,
         q_liquid_side: exchange.q_liquid,
         q_vapor_side: exchange.q_vapor,
+        acceleration,
+        liquid_head: tank.head(state.node_rho[tank.liquid], v_l, acceleration),
         liquid_depleted: contact == StopContact::Min,
         liquid_full: contact == StopContact::Max,
     }

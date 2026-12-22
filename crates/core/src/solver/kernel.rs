@@ -1593,6 +1593,29 @@ impl NewtonKernel {
         }
     }
 
+    /// The liquid head ρ_L·a·z at the bottom of every tank at the iterate
+    /// \[Pa\], `tanks` order (empty without tanks).  A branch end at a
+    /// tank's liquid zone is at the tank bottom, below the surface whose
+    /// pressure the zone's column holds.
+    fn tank_heads<S: DropScalar, M: Mode<S>>(
+        &self,
+        io: &KernelIo<'_>,
+        mode: &mut M,
+        x: &[S],
+    ) -> SolverResult<Vec<S>> {
+        let ctx = io.ctx;
+        let mut out = Vec::with_capacity(ctx.tanks.len());
+        for tank in &ctx.tanks {
+            let l = tank.liquid;
+            let p = self.pressure_at(io, l, x);
+            let h = self.node_h_from_x(io, l, x)?;
+            let rho = mode.ph(io, l, p, h)?.rho;
+            let v_l = x[self.dof.position_col(tank.iface)] + tank.liquid_volume0;
+            out.push(tank.head(rho, v_l, tank.acceleration_at(self.t)));
+        }
+        Ok(out)
+    }
+
     /// The exchange of every tank at the iterate (`solver::tanks`): zone
     /// states from the iterate, surface area at the liquid volume of the
     /// state the kernel evaluates against (lagged per outer iteration).
@@ -1847,12 +1870,23 @@ impl NewtonKernel {
         let ctx = io.ctx;
         let n_int = ctx.n_int;
         let t = self.t;
+        let heads = self.tank_heads(io, mode, x)?;
         for j in 0..ctx.n_branch {
             let b = &ctx.branches[j];
             let row = n_int + j;
             let mdot = x[row];
-            let p_from = self.pressure_at(io, b.from_idx, x);
-            let p_to = self.pressure_at(io, b.to_idx, x);
+            let mut p_from = self.pressure_at(io, b.from_idx, x);
+            let mut p_to = self.pressure_at(io, b.to_idx, x);
+            if !heads.is_empty() {
+                for (k, tank) in ctx.tanks.iter().enumerate() {
+                    if b.from_idx == tank.liquid {
+                        p_from += heads[k];
+                    }
+                    if b.to_idx == tank.liquid {
+                        p_to += heads[k];
+                    }
+                }
+            }
 
             if b.closure == MomentumClosure::FlowSource {
                 r[row] = mdot - b.flow_source()?.get_mdot(t);

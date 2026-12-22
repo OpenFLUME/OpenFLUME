@@ -1007,10 +1007,8 @@ pub struct InterfaceSteadyResult {
 pub struct TankSteadyResult {
     /// Liquid volume over tank volume \[-\].
     pub fill_fraction: f64,
-    /// Liquid level above the tank bottom \[m\]; absent for a table
-    /// geometry.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<f64>,
+    /// Liquid level above the tank bottom \[m\].
+    pub level: f64,
     /// Area of the liquid surface \[m²\].
     pub interface_area: f64,
     /// Temperature of the liquid surface \[K\].
@@ -1028,14 +1026,18 @@ pub struct TankSteadyResult {
     pub q_liquid_side: f64,
     /// Heat from the ullage to the surface \[W\].
     pub q_vapor_side: f64,
+    /// Acceleration along the tank axis \[m/s²\].
+    pub acceleration: f64,
+    /// Liquid head at the tank bottom, ρ_L·a·z \[Pa\]: the pressure of the
+    /// liquid zone's branch ends over the surface pressure.
+    pub liquid_head: f64,
     /// The liquid surface rests on the lower fill limit.
     pub liquid_depleted: bool,
     /// The liquid surface rests on the upper fill limit.
     pub liquid_full: bool,
 }
 
-/// [`TankSteadyResult`] per accepted step; a level of a table geometry is
-/// NaN (`null` in JSON).
+/// [`TankSteadyResult`] per accepted step.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TankTransientResult {
@@ -1059,6 +1061,10 @@ pub struct TankTransientResult {
     pub q_liquid_side: Vec<f64>,
     #[serde(deserialize_with = "nan::vec")]
     pub q_vapor_side: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub acceleration: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub liquid_head: Vec<f64>,
     pub liquid_depleted: Vec<bool>,
     pub liquid_full: Vec<bool>,
 }
@@ -1067,7 +1073,7 @@ impl TankTransientResult {
     /// Append one sample.
     pub fn push(&mut self, r: &TankSteadyResult) {
         self.fill_fraction.push(r.fill_fraction);
-        self.level.push(r.level.unwrap_or(f64::NAN));
+        self.level.push(r.level);
         self.interface_area.push(r.interface_area);
         self.surface_temperature.push(r.surface_temperature);
         self.evaporation_rate.push(r.evaporation_rate);
@@ -1076,6 +1082,8 @@ impl TankTransientResult {
         self.gas_ingestion_rate.push(r.gas_ingestion_rate);
         self.q_liquid_side.push(r.q_liquid_side);
         self.q_vapor_side.push(r.q_vapor_side);
+        self.acceleration.push(r.acceleration);
+        self.liquid_head.push(r.liquid_head);
         self.liquid_depleted.push(r.liquid_depleted);
         self.liquid_full.push(r.liquid_full);
     }
@@ -1095,6 +1103,8 @@ impl TankTransientResult {
             gas_ingestion_rate: cut(&self.gas_ingestion_rate),
             q_liquid_side: cut(&self.q_liquid_side),
             q_vapor_side: cut(&self.q_vapor_side),
+            acceleration: cut(&self.acceleration),
+            liquid_head: cut(&self.liquid_head),
             liquid_depleted: cut_b(&self.liquid_depleted),
             liquid_full: cut_b(&self.liquid_full),
         }
