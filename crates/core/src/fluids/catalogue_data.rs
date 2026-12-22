@@ -1,8 +1,7 @@
-//! GENERATED FILE — do not edit by hand. Derived from the `fluids_list` of
-//! CoolProp 7.2.1dev (coolprop-wasm build); two comma-containing alias lists
-//! are corrected by hand, and NitrousOxide's transport flags are `Yes` for
-//! the models `openflume-heos` adds to CoolProp's data. The test
-//! `catalogue_matches_heos` keeps this table in step with `openflume-heos`.
+//! GENERATED FILE — do not edit by hand. Regenerate with
+//! `cargo run -p openflume-core --example gen_fluid_catalogue`, which writes
+//! the catalogue of `openflume-heos`. The test `catalogue_matches_heos` keeps
+//! this table in step with it.
 
 use super::catalogue::{CatalogueEntry, Transport};
 

@@ -80,9 +80,8 @@ the transport-model exemption above. In code the list is
 
 ## Known data issues
 
-- Two entries, `Dichloroethane` and `R1336mzz(E)`, list aliases that contain commas, such as `1,2-dichloroethane`, as comma-split fragments (`"1"`, `"2-dichloroethane"`). The fragment `"1"` is ambiguous between the two fluids and is left out of the alias index, so these aliases do not resolve. The canonical names and the other aliases do. The `openflume-heos` catalog lists the aliases whole.
 - CoolProp has no transport models for `NitrousOxide`. `openflume-heos` adds the NISTIR 8209 models (user manual, section 5.4), and both catalogs mark them `yes`.
-- `MethylOleate` is `unknown` for both transport models in the generated table, while `openflume-heos` reports `No`. Validation treats `unknown` as absent, so the behavior is the same.
+- `MethylOleate` is `unknown` for both transport models in the generated table, while `openflume-heos` reports `No`: coolprop-wasm flashed no probe state of it, and the generator keeps that verdict. Validation treats `unknown` as absent, so the behavior is the same.
 
 ## Checking and regenerating
 
@@ -91,6 +90,7 @@ openflume fluids list                                  # the catalog the CLI see
 cargo test -p openflume-core --test fluid_catalogue    # the pinned expectations
 cargo test -p openflume-heos --test reference_key      # key fluids against the CoolProp reference tables
 cargo test -p openflume-heos --features scientific --test reference_all   # every fluid
+cargo run -p openflume-core --example gen_fluid_catalogue  # rewrite catalogue_data.rs from openflume-heos
 ```
 
 After a change to the embedded fluid data (`crates/heos/data/fluids.bin`), regenerate the catalog table, review the diff for new fluids and changed transport flags, and update the pinned expectations in `crates/core/tests/fluid_catalogue.rs` if the fluid set changed. The packer is described in [crates/heos/data/README.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/crates/heos/data/README.md).
