@@ -75,6 +75,14 @@ struct Expect {
     /// |tabular_i − heos_i| ≤ `tol` · max_j |heos_j|, instead of the relative
     /// rule (reason at the call site); taken out of the main comparison.
     peak_scaled: Option<PeakScaled>,
+    /// Elements held on a saturation line by a tank (JSON pointers, e.g.
+    /// `/nodes/runLiquid`): their phase label and the properties that are
+    /// undefined or switch branch at the line (quality, c_p, c_v, sound
+    /// speed, and the Reynolds and Mach numbers and drawn quality of the
+    /// branches that carry the stream) are dropped from both results, since
+    /// which side of the line the last bit of h falls on differs between
+    /// the backends.  Every other field is compared.
+    dome_edge: &'static [&'static str],
 }
 
 #[derive(Clone, Copy)]
@@ -139,6 +147,7 @@ const fn tol(tol: f64) -> Expect {
         prefix: None,
         noise: 0.0,
         peak_scaled: None,
+        dome_edge: &[],
     }
 }
 
@@ -148,6 +157,7 @@ const fn prefix(tol: f64, n: usize) -> Expect {
         prefix: Some(n),
         noise: 0.0,
         peak_scaled: None,
+        dome_edge: &[],
     }
 }
 
@@ -157,6 +167,29 @@ const fn noise(tol: f64, noise: f64) -> Expect {
         prefix: None,
         noise,
         peak_scaled: None,
+        dome_edge: &[],
+    }
+}
+
+/// The fields of [`Expect::dome_edge`].
+const DOME_EDGE_FIELDS: [&str; 8] = [
+    "phase",
+    "quality",
+    "specificHeat",
+    "cv",
+    "speedOfSound",
+    "reynolds",
+    "mach",
+    "drawnQuality",
+];
+
+fn drop_dome_edge(v: &mut Value, paths: &[&str]) {
+    for path in paths {
+        if let Some(Value::Object(o)) = v.pointer_mut(path) {
+            for f in DOME_EDGE_FIELDS {
+                o.remove(f);
+            }
+        }
     }
 }
 
@@ -227,6 +260,8 @@ fn check(kind: &str, id: &str, e: Expect) {
             .unwrap();
         }
     }
+    drop_dome_edge(&mut heos, e.dome_edge);
+    drop_dome_edge(&mut tab, e.dome_edge);
     if e.noise > 0.0 {
         zero_noise(&mut heos, e.noise);
         zero_noise(&mut tab, e.noise);
@@ -328,6 +363,8 @@ const CASES: &[&str] = &[
     "examples/lh2-tank-no-vent-fill",
     "examples/ln2-cooled-gas-precooler",
     "examples/n2o-self-pressurizing-feed",
+    "examples/n2o-self-pressurizing-feed-two-zone-tank",
+    "examples/lh2-tank-no-vent-fill-two-zone-tank",
     "examples/messenger-dual-mode-propulsion-mercury-orbit-insertion",
     "builders/chilldown2p-default",
     "builders/chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
@@ -457,6 +494,49 @@ case!(
     "examples",
     "n2o-self-pressurizing-feed",
     tol(1e-8)
+);
+// Measured 5.9e-7 (.branches.injector.dP[140]), the tank rates 1.8e-9 of
+// their peak; Newton 1581 → 1580.  Both zones sit on their saturation
+// lines while the tank drains (separation and rain-out hold them there), so
+// their phase labels and the line-switched properties flip between the
+// backends with the last bit of h; they are dropped (`dome_edge`).  The
+// separation, rain-out, ingestion and evaporation rates pass through zero
+// and are held to their peak.
+case!(
+    n2o_self_pressurizing_feed_two_zone_tank,
+    "examples",
+    "n2o-self-pressurizing-feed-two-zone-tank",
+    Expect {
+        dome_edge: &["/nodes/runLiquid", "/nodes/runUllage", "/branches/feedLine"],
+        peak_scaled: Some(PeakScaled {
+            paths: &[
+                "/tanks/*/separationRate",
+                "/tanks/*/rainOutRate",
+                "/tanks/*/gasIngestionRate",
+                "/tanks/*/evaporationRate",
+            ],
+            tol: 4e-9,
+        }),
+        ..tol(1.2e-6)
+    }
+);
+// Measured 1.55e-5 (.tanks.tank.wallCondensationRate[18], as the first
+// films form), conductor heat 1.4e-7 of its peak
+// (/conductors/ihxAxial2/heatRate[102]); Newton 362 → 362.  The IHX ties
+// carry heat that changes sign, so their heat is held to its peak.  The
+// separation and rain-out flows of this fill are linear-solve noise below
+// 1e-27 kg/s in both runs, so numbers below 1e-20 count as zero.
+case!(
+    lh2_tank_no_vent_fill_two_zone_tank,
+    "examples",
+    "lh2-tank-no-vent-fill-two-zone-tank",
+    Expect {
+        peak_scaled: Some(PeakScaled {
+            paths: &["/conductors/*/heatRate", "/conductors/*/heatFlux"],
+            tol: 3e-7,
+        }),
+        ..noise(3e-5, 1e-20)
+    }
 );
 // Measured 1.3e-7 (.branches.FT1LV.dP[3222]); Newton 22571 → 22571.  The
 // twelve 4.4 N thrusters do not fire, and their flow sources carry
