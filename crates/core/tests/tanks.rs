@@ -257,7 +257,10 @@ fn a_drained_two_zone_tank_steps_like_a_lumped_tank_with_a_liquid_draw() {
         assert!(two.converged && one.converged);
         for k in 0..two.times.len() {
             let (a, b) = (two.nodes["ull"].pressure[k], one.nodes["tank"].pressure[k]);
-            assert!((a / b - 1.0).abs() < 1e-8, "dt {dt} sample {k}: {a} vs {b} Pa");
+            assert!(
+                (a / b - 1.0).abs() < 1e-8,
+                "dt {dt} sample {k}: {a} vs {b} Pa"
+            );
         }
     }
 }
@@ -390,7 +393,10 @@ fn surface_condensation_conserves_mass_and_energy() {
     for k in 1..r.times.len() {
         let (m1, u1) = inventory(&r, k);
         let (m0, u0) = inventory(&r, k - 1);
-        assert!(((m1 - m0) / dt / mdot - 1.0).abs() < 1e-9, "mass, sample {k}");
+        assert!(
+            ((m1 - m0) / dt / mdot - 1.0).abs() < 1e-9,
+            "mass, sample {k}"
+        );
         let s = f.saturation(r.nodes["ull"].pressure[k]).unwrap();
         let e = ((u1 - u0) / dt - mdot * h_in) / (mdot * (s.hg - s.hf));
         assert!(e.abs() < 1e-9, "energy, sample {k}: {e:e}");
@@ -447,4 +453,44 @@ fn tank_jacobian_matches_finite_differences() {
     }
     assert!((0..n).any(|i| (0..n).any(|k| probe.hybrid[i][k] != probe.fd[i][k])));
     assert!(tank_entries >= 6, "{tank_entries}");
+}
+
+/// The liquid surface stops at the upper fill limit: subcooled liquid from
+/// a 60 bar supply through an orifice (area 1e-5 m², Cd 0.7) fills
+/// the tank from 80 % to the 85 % limit in 0.85 s.  From then on the tank
+/// reports `liquidFull`, the liquid volume stays at the limit (to the stop
+/// row's round-off of 1e-9 of the fill range), the adiabatic ullage keeps
+/// its state and the liquid rises to the supply pressure while the flow
+/// stops.  Every step converges.
+#[test]
+fn the_liquid_surface_stops_at_the_upper_fill_limit() {
+    let mut doc = compressed(0.05, 3.0, 0.0, 0.0);
+    doc["nodes"][0]["pressure"] = json!(6.0e6);
+    doc["tanks"][0]["fillLimits"] = json!([0.02, 0.85]);
+    doc["branches"][0] = json!({ "id": "in", "from": "sup", "to": "liq", "initialMdot": 0.0,
+        "component": { "type": "orifice", "area": 1e-5, "cd": 0.7 } });
+    let r = transient_json(doc);
+    assert!(r.converged);
+    assert!(r.step_converged.as_ref().unwrap().iter().all(|c| *c));
+    let t = tank_of(&r, "run");
+    let first = t
+        .liquid_full
+        .iter()
+        .position(|d| *d)
+        .expect("reaches the stop");
+    assert_eq!(first, 18, "{:?}", t.fill_fraction);
+    assert!(t.fill_fraction[..first].iter().all(|f| *f < 0.85));
+    let n = r.times.len() - 1;
+    for k in first..=n {
+        assert!(
+            (t.fill_fraction[k] - 0.85).abs() < 1e-9 * 0.83,
+            "sample {k}"
+        );
+        assert!(t.liquid_full[k] && !t.liquid_depleted[k]);
+        let (pk, p0) = (r.nodes["ull"].pressure[k], r.nodes["ull"].pressure[first]);
+        assert!((pk / p0 - 1.0).abs() < 1e-12, "sample {k}: {pk} vs {p0} Pa");
+    }
+    assert!((r.nodes["liq"].pressure[n] / 6.0e6 - 1.0).abs() < 1e-6);
+    let flow = &r.branches["in"].mdot;
+    assert!(flow.last().unwrap().abs() < 1e-6 * flow[1], "{flow:?}");
 }

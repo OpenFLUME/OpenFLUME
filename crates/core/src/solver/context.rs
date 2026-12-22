@@ -197,6 +197,7 @@ pub fn build_solver_context_resolved(
         config.tanks.as_deref().unwrap_or(&[]),
         &nodes,
         &node_index,
+        &node_fluid,
         user_interfaces.len(),
     )?;
     let (interfaces, volume_laws) = super::interfaces::build_interfaces(

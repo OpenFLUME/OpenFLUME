@@ -215,6 +215,7 @@ pub fn build_tanks(
     tanks: &[Tank],
     nodes: &[SolverNode],
     node_index: &std::collections::HashMap<NodeId, usize>,
+    node_fluid: &[crate::components::SharedFluid],
     first_iface: usize,
 ) -> SolverResult<(Vec<SolverTank>, Vec<SolverInterface>)> {
     let mut out = Vec::with_capacity(tanks.len());
@@ -235,6 +236,8 @@ pub fn build_tanks(
         let x_min = lo * volume - v_l;
         let x_max = hi * volume - v_l;
         let p_ref = CONTACT_PRESSURE_FLOOR.max(nodes[ullage].pressure.unwrap_or(0.0));
+        let stiffness = zone_stiffness(&*node_fluid[liquid], &nodes[liquid])
+            + zone_stiffness(&*node_fluid[ullage], &nodes[ullage]);
         ifaces.push(SolverInterface {
             id: tank.id.as_str().into(),
             kind: InterfaceKind::Diaphragm,
@@ -252,7 +255,7 @@ pub fn build_tanks(
             v0: 0.0,
             x_min,
             x_max,
-            contact_stiffness: p_ref / (x_max - x_min),
+            contact_stiffness: p_ref / (x_max - x_min) + stiffness,
             tank: Some(k),
         });
         let coefficient = |side: &SurfaceHeatTransfer| match side {
@@ -271,6 +274,28 @@ pub fn build_tanks(
         });
     }
     Ok((out, ifaces))
+}
+
+/// −∂P/∂V \[Pa/m³\] of a zone at fixed mass and enthalpy, ρ/(V·∂ρ/∂P|h), at
+/// its initial state: how hard the zone resists the liquid surface.  It
+/// adds to the complementarity scale of the tank's interface, as the
+/// spring rate does for a user interface, so a trial point x − φ/K is close
+/// to one Newton step of the free row; 0 when the initial state has no
+/// such derivative.
+fn zone_stiffness(fluid: &dyn FluidModel, node: &SolverNode) -> f64 {
+    let p = node.pressure.unwrap_or(CONTACT_PRESSURE_FLOOR);
+    let h = match (node.quality, node.temperature) {
+        (Some(q), _) => fluid.enthalpy_pq(p, q),
+        (None, Some(t)) => fluid.enthalpy_pt(p, t),
+        (None, None) => return 0.0,
+    };
+    let Ok(h) = h else { return 0.0 };
+    match (fluid.state_ph(p, h), fluid.derivatives_ph(p, h)) {
+        (Ok(st), Ok(d)) if d.drho_dp_h > 0.0 && node.volume > 0.0 => {
+            st.rho / (node.volume * d.drho_dp_h)
+        }
+        _ => 0.0,
+    }
 }
 
 /// The saturation state at one pressure in the evaluation scalar: on the
