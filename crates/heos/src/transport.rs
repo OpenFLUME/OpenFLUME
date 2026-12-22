@@ -224,6 +224,28 @@ pub(crate) struct Ecs {
     f_int_a: Vec<f64>,
     f_int_t: Vec<f64>,
     f_int_t_reducing: f64,
+    /// The REFPROP treatment of the conformal state, see
+    /// [`Core::ecs_conformal_state`]; `None` is CoolProp's.
+    refprop: Option<RefpropEcs>,
+}
+
+/// REFPROP 10's evaluation of an ECS model, which the NISTIR 8209
+/// coefficients were fitted with. The critical-ratio guess uses the
+/// critical parameters of NISTIR 8209 Table 1, which can differ from the
+/// critical point of the EOS; the exact shape factors are replaced by
+/// θ = φ = 1 in the vapor-like region ([`Core::ecs_conformal_state`]); and
+/// the critical enhancement of thermal conductivity is limited to the
+/// background conductivity. NISTIR 8209 states neither rule. Both are
+/// inferred from REFPROP 10 output in the NIST Chemistry WebBook (SRD 69)
+/// for nitrous oxide, where the near-critical conductivities equal twice
+/// the background to within 7e-4, and `tests/n2o_transport.rs` checks the
+/// result against those values.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RefpropEcs {
+    /// Critical temperature [K].
+    t_c: f64,
+    /// Critical molar density [mol/m³].
+    rhomolar_c: f64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -289,6 +311,98 @@ impl TransportData {
             td.conductivity_model_provided = true;
         }
         Ok(td)
+    }
+
+    /// The transport models of `name`: CoolProp's `TRANSPORT` block when the
+    /// fluid file has one, else a model this crate adds to the CoolProp data
+    /// ([`Self::nitrous_oxide`]), else none.
+    pub fn for_fluid(name: &str, tr: Option<Node<'_>>, eos: &Eos) -> Result<Self> {
+        match tr {
+            None if Self::is_supplemented(name) => Ok(Self::nitrous_oxide()),
+            tr => Self::parse(tr, eos),
+        }
+    }
+
+    /// True for the fluids whose transport models this crate adds to a
+    /// CoolProp file without a `TRANSPORT` block.
+    pub(crate) fn is_supplemented(name: &str) -> bool {
+        name == "NitrousOxide"
+    }
+
+    /// Nitrous oxide viscosity and thermal conductivity: the extended
+    /// corresponding-states model of REFPROP 10, M. L. Huber, "Models for
+    /// the Viscosity, Thermal Conductivity, and Surface Tension of Selected
+    /// Pure Fluids as Implemented in REFPROP v10.0", NISTIR 8209 (NIST,
+    /// 2018), doi:10.6028/NIST.IR.8209, §6.11.2 and Appendix Tables 1–4.
+    ///
+    /// CoolProp's `NitrousOxide.json` has no `TRANSPORT` block, so these
+    /// numbers are added here and `fluids.bin` stays CoolProp's file. The
+    /// structure is CoolProp's ECS (`viscosity_ecs`, `conductivity_ecs`),
+    /// which is the method of NISTIR 8209 §§2–3: Chapman–Enskog dilute gas
+    /// with the Neufeld Ω(2,2) and Lennard-Jones σ, ε/k (Eqs. 6–7; Fc = 1
+    /// in Table 2, so Eq. 8 reduces to Eq. 6), the residual of the
+    /// reference fluid nitrogen (CoolProp's `Nitrogen` EOS and transport
+    /// models, the REFPROP 10 defaults NISTIR 8209 §6 names) at the
+    /// conformal state of REFPROP 10 ([`RefpropEcs`]), a density correction
+    /// ψ(ρr) = c0 + c1 ρr for viscosity and χ(ρr) = b0 + b1 ρr for
+    /// conductivity (Eqs. 10, 11, 20, 21, ρr = ρ/ρc with ρc = 10.27 mol/dm³
+    /// of Table 1), the Eucken internal term with f_int = a0 + a1 T + a2 T²
+    /// (Eqs. 15, 16) and the simplified Olchowy–Sengers critical enhancement
+    /// of §3 with the Γ, ξ0 and qD⁻¹ of Table 4.
+    ///
+    /// Stated expanded uncertainty (k = 2, §6.11.2): viscosity 5 % in the
+    /// gas and 10 % for the saturated liquid, higher elsewhere (the liquid
+    /// fit rests on one subcritical isotherm, 298 K, of Takahashi et al.
+    /// 1996 and on values estimated by Horvath 1975); thermal conductivity
+    /// 5 % in the gas and 5 % in the liquid above 277 K below 35 MPa,
+    /// higher elsewhere. NISTIR 8209 gives no separate range; the EOS
+    /// covers 182.33–525 K at pressures to 50 MPa. `tests/n2o_transport.rs`
+    /// checks the Table 7 and Table 8 values and REFPROP 10 output.
+    fn nitrous_oxide() -> Self {
+        // ρc of NISTIR 8209 Table 1 [mol/m³], the Lemmon–Span (2006)
+        // reducing density of the EOS.
+        const RHO_C: f64 = 10270.0;
+        // Table 1: Tc = 309.52 K, ρc = 10.27 mol/dm³.
+        const REFPROP: RefpropEcs = RefpropEcs {
+            t_c: 309.52,
+            rhomolar_c: RHO_C,
+        };
+        TransportData {
+            visc_ecs: Some(Ecs {
+                reference_fluid: "Nitrogen".to_owned(),
+                psi_a: vec![0.88769, 0.0214265],
+                psi_t: vec![0.0, 1.0],
+                psi_rhomolar_reducing: RHO_C,
+                refprop: Some(REFPROP),
+                ..Default::default()
+            }),
+            cond_ecs: Some(Ecs {
+                reference_fluid: "Nitrogen".to_owned(),
+                psi_a: vec![0.923824, 0.03315898],
+                psi_t: vec![0.0, 1.0],
+                psi_rhomolar_reducing: RHO_C,
+                f_int_a: vec![5.15648e-4, 2.85508e-6, -2.46391e-9],
+                f_int_t: vec![0.0, 1.0, 2.0],
+                f_int_t_reducing: 1.0,
+                refprop: Some(REFPROP),
+            }),
+            olchowy_sengers: OlchowySengers {
+                big_gamma: 0.057,
+                zeta0: 0.159e-9,
+                qd: 1.0 / 0.446e-9,
+                // NISTIR 8209 does not print R_D. 1.02 reproduces the
+                // Table 8 total, 100.6284 mW/(m·K); CoolProp's default 1.03
+                // gives 100.6404. T_ref stays CoolProp's 1.5 Tc.
+                r0: 1.02,
+                ..Default::default()
+            },
+            viscosity_model_provided: true,
+            conductivity_model_provided: true,
+            // Table 1: σ = 0.3828 nm, ε/kB = 232.4 K.
+            sigma_eta: 0.3828e-9,
+            epsilon_over_k: 232.4,
+            ..Default::default()
+        }
     }
 
     pub fn viscosity_kind(&self) -> &'static str {
@@ -1510,6 +1624,38 @@ impl Core {
         Ok(etastar_fluid * eta_dilute)
     }
 
+    /// The conformal state (T0, ρ0) of the reference fluid, from the
+    /// critical-ratio guess T0 = T Tc0/Tc, ρ0 = ρ ρc0/ρc in `t0`, `rho0`.
+    ///
+    /// With `ecs.refprop` set, the guess is kept (θ = φ = 1) where ρ < ρc
+    /// and the corresponding-states pressure of the reference fluid,
+    /// p ρc0 Tc0/(ρc Tc), is below 1.1 pc0. NISTIR 8209 does not state this
+    /// rule. It is the one REFPROP 10 applies to nitrous oxide: the NIST
+    /// Chemistry WebBook (SRD 69, the REFPROP 10 models) agrees with the exact
+    /// conformal state to 1e-7 on the liquid side and with θ = φ = 1 to 1e-7
+    /// on the vapor side, and the switch lies at ρ = ρc within 0.1 % and at
+    /// 8.4130–8.4135 MPa on the 318–500 K isotherms (1.1 pc0 ρc Tc/(ρc0 Tc0)
+    /// = 8.4132 MPa). The exact solver also fails in the dilute gas, where
+    /// both conditions of the residual nearly vanish.
+    fn ecs_conformal_state(
+        &mut self,
+        ecs: &Ecs,
+        rf: &mut Core,
+        t0: &mut f64,
+        rho0: &mut f64,
+    ) -> Result<()> {
+        if let Some(c) = ecs.refprop {
+            let (tc0, rhoc0) = (rf.fluid.t_critical(), rf.fluid.rhomolar_critical());
+            let p = self.calc_pressure_nocache(self.t, self.rhomolar);
+            let p0 = p * (rhoc0 / c.rhomolar_c) * (tc0 / c.t_c);
+            if self.rhomolar < c.rhomolar_c && p0 < 1.1 * rf.fluid.p_critical() {
+                rf.specify_phase(Phase::Gas);
+                return Ok(());
+            }
+        }
+        self.conformal_state_solver(rf, t0, rho0)
+    }
+
     fn conformal_state_solver(
         &mut self,
         rf: &mut Core,
@@ -1577,8 +1723,12 @@ impl Core {
         let fluid = self.fluid.clone();
         let ecs = fluid.transport.visc_ecs.as_ref().unwrap();
         let (m, m0) = (self.mm(), rf.mm());
-        let (tc, tc0) = (fluid.t_critical(), rf.fluid.t_critical());
-        let (rhoc, rhoc0) = (fluid.rhomolar_critical(), rf.fluid.rhomolar_critical());
+        let (tc, rhoc) = match ecs.refprop {
+            Some(c) => (c.t_c, c.rhomolar_c),
+            None => (fluid.t_critical(), fluid.rhomolar_critical()),
+        };
+        let tc0 = rf.fluid.t_critical();
+        let rhoc0 = rf.fluid.rhomolar_critical();
         let mut psi = 0.0;
         for i in 0..ecs.psi_a.len() {
             psi += ecs.psi_a[i] * pw(self.rhomolar / ecs.psi_rhomolar_reducing, ecs.psi_t[i]);
@@ -1589,7 +1739,7 @@ impl Core {
         let mut t0 = self.t / f;
         let mut rho0 = self.rhomolar * h;
         rf.specify_phase(Phase::Gas);
-        self.conformal_state_solver(rf, &mut t0, &mut rho0)?;
+        self.ecs_conformal_state(ecs, rf, &mut t0, &mut rho0)?;
         rf.update_dmolar_t_direct(rho0 * psi, t0)?;
         let f = self.t / t0;
         let h = rho0 / self.rhomolar;
@@ -2196,8 +2346,12 @@ impl Core {
         let m = self.mm();
         let m_kmol = m * 1000.0;
         let m0 = rf.mm();
-        let (tc, tc0) = (fluid.t_critical(), rf.fluid.t_critical());
-        let (rhoc, rhoc0) = (fluid.rhomolar_critical(), rf.fluid.rhomolar_critical());
+        let (tc, rhoc) = match ecs.refprop {
+            Some(c) => (c.t_c, c.rhomolar_c),
+            None => (fluid.t_critical(), fluid.rhomolar_critical()),
+        };
+        let tc0 = rf.fluid.t_critical();
+        let rhoc0 = rf.fluid.rhomolar_critical();
         let r_u = self.r();
         let r = self.r() / self.mm();
         let r_kjkgk = r_u / m_kmol;
@@ -2217,14 +2371,18 @@ impl Core {
         let h = rhoc0 / rhoc * 1.0;
         let mut t0 = self.t / f;
         let mut rho0 = self.rhomolar * h;
-        self.conformal_state_solver(rf, &mut t0, &mut rho0)
+        self.ecs_conformal_state(ecs, rf, &mut t0, &mut rho0)
             .map_err(|e| value_err!("Conformal state solver failed; error was {e}"))?;
         rf.update_dmolar_t_imposed(rho0 * psi, t0)?;
         let f = self.t / t0;
         let h = rho0 / self.rhomolar;
         let lambda_resid = rf.conductivity_background()?;
         let f_lambda = f.sqrt() * pw(h, -2.0 / 3.0) * (m0 / m).sqrt();
-        let lambda_critical = self.conductivity_critical_os()?;
-        Ok(lambda_int + lambda_dilute + lambda_resid * f_lambda + lambda_critical)
+        let lambda_background = lambda_int + lambda_dilute + lambda_resid * f_lambda;
+        let mut lambda_critical = self.conductivity_critical_os()?;
+        if ecs.refprop.is_some() {
+            lambda_critical = lambda_critical.min(lambda_background);
+        }
+        Ok(lambda_background + lambda_critical)
     }
 }

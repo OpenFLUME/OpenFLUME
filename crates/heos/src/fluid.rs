@@ -207,7 +207,7 @@ impl Fluid {
         if let Some(n) = a.get("melting_line") {
             anc.melting_line = Some(MeltingLine::parse(n)?);
         }
-        let transport = TransportData::parse(doc.get("TRANSPORT"), &eos)?;
+        let transport = TransportData::for_fluid(&name, doc.get("TRANSPORT"), &eos)?;
         Ok(Fluid {
             name,
             cas,
@@ -446,16 +446,21 @@ pub fn catalogue() -> &'static [CatalogueEntry] {
                     .and_then(|e| e.items().into_iter().next())
                     .and_then(|e| e.bool("pseudo_pure").ok())
                     .unwrap_or(false);
+                let name = info.str("NAME").expect("NAME");
                 let tr = root.get("TRANSPORT");
                 let flag = |k: &str| {
-                    if tr.map(|t| t.has(k)).unwrap_or(false) {
+                    let model = match tr {
+                        Some(t) => t.has(k),
+                        None => TransportData::is_supplemented(name),
+                    };
+                    if model {
                         TransportFlag::Yes
                     } else {
                         TransportFlag::No
                     }
                 };
                 CatalogueEntry {
-                    name: info.str("NAME").expect("NAME").to_owned(),
+                    name: name.to_owned(),
                     cas: info.str("CAS").expect("CAS").to_owned(),
                     pure,
                     aliases: info.strings("ALIASES").unwrap_or_default(),

@@ -70,6 +70,12 @@ fn catalogue_matches_typescript_catalogue() {
             "no" => Some(TransportFlag::No),
             _ => None,
         };
+        // CoolProp has no nitrous oxide transport models; this crate adds
+        // the NISTIR 8209 ones (`TransportData::nitrous_oxide`).
+        let flag = |key: &str| match name {
+            "NitrousOxide" => Some(TransportFlag::Yes),
+            _ => flag(key),
+        };
         if let Some(v) = flag("viscosity:") {
             assert_eq!(e.viscosity, v, "{name} viscosity");
         }
