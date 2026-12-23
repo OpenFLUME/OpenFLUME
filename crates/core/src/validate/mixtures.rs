@@ -4,11 +4,11 @@
 //! A mixture node carries its composition as unknowns of the Newton system
 //! (`solver::kernel` species rows), and its properties come from the Dalton
 //! model at that composition (`fluids::real_mixture`).  Components whose
-//! closure needs a single substance (a saturation curve, a liquid, an
-//! isentrope at one composition), the phase-selective draw and the
-//! correlation layer read the node through one fixed fluid model, so they
-//! are refused at a mixture node instead of being evaluated at a composition
-//! the node no longer has.
+//! closure needs a single substance (a pump's liquid, a compressor map's
+//! gas, the capillary channel's incompressible liquid), the phase-selective
+//! draw and the correlation layer read the node through one fixed fluid
+//! model, so they are refused at a mixture node instead of being evaluated
+//! at a composition the node no longer has.
 
 use std::collections::HashSet;
 
@@ -24,8 +24,14 @@ use crate::schema::{
 /// reads the upstream density, viscosity and frozen sound speed, or only the
 /// pressures and the imposed flow (design §1.5 of the mixing work); the
 /// heated pipe and heat exchanger, which read T(P, h) and c_p of the stream
-/// at its composition; and the nozzle, which expands the chamber mixture on
-/// its isentrope at frozen composition.
+/// at its composition; the nozzle and the turbine, which expand the mixture
+/// on its isentrope at frozen composition; and the cavitating venturi and
+/// the injector, which read the vapor pressure of the mixture's single
+/// condensable component (`FluidModel::vapor_pressure`).  Each matches the
+/// pure fluid at Y = 0 of the other components
+/// (`tests/mixture_pure_limit.rs`).  The pump and the compressor are
+/// refused: their mixture solves do not reach the 1e-10 bar of that check
+/// at a liquid feed or above the critical temperature.
 fn supports_mixture(kind: ComponentKind) -> bool {
     match kind {
         ComponentKind::Pipe
@@ -194,8 +200,9 @@ pub fn validate_mixtures(config: &ResolvedNetworkConfig) -> Vec<ValidationIssue>
                 kind,
             });
         }
-        // A mixture state is never a two-phase state of one substance, so
-        // the boiling closures of a heated pipe would never apply.
+        // The boiling closures of a heated pipe are correlations for one
+        // boiling substance on its saturation curve; a mixture stream has
+        // none of its own.
         if let BranchComponent::HeatedPipe {
             boiling_model: Some(_),
             ..

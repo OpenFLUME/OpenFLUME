@@ -79,13 +79,16 @@ is a `failed` row. Run them in release mode.
 
 ## Developer tools
 
-The `openflume-core` feature `pure-limit` builds `tests/mixture_pure_limit.rs`,
-the pure-limit conformance check of every component kind at a `realMixture`
-node. Its ignored cases are known failures, so it belongs to no tier. Run it
-with `cargo test -p openflume-core --features pure-limit --test mixture_pure_limit`,
-and print the matrix of
-[docs/dev/mixture-pure-limit.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/mixture-pure-limit.md)
-with `-- --ignored pure_limit_matrix --nocapture`.
+`tests/mixture_pure_limit.rs` checks every component kind at a `realMixture`
+node against the pure fluid. Its passing cases run in the fast tier, and the
+two-phase cases that take 5 s or more are ignored as slow. The
+`openflume-core` feature `pure-limit` adds the known failures, as ignored
+cases, and the matrix of
+[docs/dev/mixture-pure-limit.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/mixture-pure-limit.md),
+which belong to no tier. Run every ignored case, slow and failing, with
+`cargo test --release -p openflume-core --features pure-limit --test mixture_pure_limit -- --ignored --skip pure_limit_matrix`,
+and print the matrix, about six minutes, with
+`cargo test --release -p openflume-core --features pure-limit --test mixture_pure_limit -- --ignored pure_limit_matrix --nocapture`.
 
 These are examples in `openflume-validation`, run by hand:
 

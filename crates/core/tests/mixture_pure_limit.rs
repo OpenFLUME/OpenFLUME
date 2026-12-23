@@ -25,14 +25,21 @@
 //! enthalpy is the target state's: a mixture node cannot be set by quality
 //! (`enthalpy_pq` needs a saturation curve).
 //!
-//! The six kinds `validate::mixtures` refuses at a mixture node are solved
-//! through the solver kernel without validation (`build_solver_context`,
-//! `solve_state_step`) on both sides, and their node states and flows are
-//! compared.
+//! A continuity disagreement that is the report of a liquid made two-phase
+//! by the trace gas (its label, its quality, the conductivity, sound speed
+//! and Mach number a two-phase state does not publish) is the designed
+//! behavior (#92): the case passes, and the matrix shows it as `J`.
 //!
-//! The target builds with the `pure-limit` feature.  A failing case is
-//! `#[ignore = "pure-limit: <cause>"]`; `pure_limit_matrix` prints the matrix
-//! of every case (`docs/dev/mixture-pure-limit.md`).
+//! The three kinds `validate::mixtures` refuses at a mixture node (pump,
+//! compressor, capillary channel) are solved through the solver kernel
+//! without validation (`build_solver_context`, `solve_state_step`) on both
+//! sides, and their node states and flows are compared.
+//!
+//! The passing cases run in the fast tier; the two-phase cases that take 5 s
+//! or more are ignored as slow.  A failing case is compiled with the
+//! `pure-limit` feature only, as `#[ignore = "pure-limit: <cause>"]`, and so
+//! is `pure_limit_matrix`, which prints the matrix of every case
+//! (`docs/dev/mixture-pure-limit.md`).
 
 mod support;
 

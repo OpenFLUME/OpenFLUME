@@ -1,18 +1,23 @@
 # Mixture pure-limit conformance
 
-`crates/core/tests/mixture_pure_limit.rs` (feature `pure-limit`) solves a
-minimal network around every component kind three ways: on pure HEOS, and as a
-`realMixture` of the same substance with helium at Y_He = 0, 1e-9 and 2e-9.
-At Y_He = 0 the Dalton mixture is the pure substance, so every node state,
-branch flow and component output must agree to 1e-9 relative (1e-12
-absolute). Continuity at Y_He → 0 compares the step from 0 to 1e-9 with the
-step from 1e-9 to 2e-9: a smooth first-order effect passes, a jump at 0⁺
-fails. The six kinds validation refuses at a mixture node run through the
-solver kernel without validation and compare node states and flows only.
+`crates/core/tests/mixture_pure_limit.rs` solves a minimal network around
+every component kind three ways: on pure HEOS, and as a `realMixture` of the
+same substance with helium at Y_He = 0, 1e-9 and 2e-9. At Y_He = 0 the
+Dalton mixture is the pure substance, so every node state, branch flow and
+component output must agree to 1e-9 relative (1e-12 absolute). Continuity at
+Y_He → 0 compares the step from 0 to 1e-9 with the step from 1e-9 to 2e-9: a
+smooth first-order effect passes, a jump at 0⁺ fails. The three kinds
+validation refuses at a mixture node (pump, compressor, capillary channel)
+run through the solver kernel without validation and compare node states and
+flows only.
 
-Base: `release/0.5.3` at 3538463. 192 cases (kind × fluid × inlet), each steady
-and transient; 46 pass or do not apply, 146 fail. Each failing case is an
-`#[ignore = "pure-limit: <cause>"]` test.
+192 cases (kind × fluid × inlet), each steady and transient. 153 pass or do
+not apply; 26 of them pass with the trace-gas report of a liquid (`J`). 39
+fail. The passing cases run in the fast tier (5.6 s), except 26 two-phase
+cases of 5 s or more, ignored as slow (the orifice and valve at x = 0.05
+take about 5 minutes each). The failing cases are
+`#[ignore = "pure-limit: <cause>"]` tests compiled with the `pure-limit`
+feature. Commands: [docs/testing-slow.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/testing-slow.md).
 
 ## Matrix
 
@@ -24,133 +29,106 @@ incompressible fluid).
 | Code | Meaning |
 | --- | --- |
 | ok | agrees |
-| F | the mixture `(P, h)` flash does not converge (compressed liquid) |
+| J | continuity holds but for the report of a liquid that a trace gas makes two-phase: `twoPhase`, quality Y_He, no conductivity, sound speed or Mach number (designed, #92) |
 | N | the mixture solve does not converge where the pure one does |
-| Ecp | error: no c_p for a dome state read as vapor |
-| Q | dome read as `vapor`, quality absent; conductivity, sound speed and Mach published where the pure two-phase state has none |
-| L | gas above T_c below P_c labeled `supercritical` (pure: `vapor`) |
-| M | a liquid labeled `vapor` once a trace gas is present |
-| C | c_p in the dome: absent at Y_He = 0 (or about 1e35), about 1e11 J/(kg·K) at Y_He = 1e-9 |
-| O | a component output of another shape (nozzle regime, thrust reported or not) |
+| Q | a quality that differs numerically (heatedPipe N₂O x = 0.5, 2.4e-8) |
 | X*s* | numeric disagreement, worst relative size *s* |
 
 | kind | fluid | liquid | x=0.05 | x=0.5 | x=0.95 | vapor | hot gas | supercritical |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| pipe | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | N / ok |
-| pipe | N2O | ok c:M | Q c:N / Q,X1e-9 c:C | Q / Q c:C | Q / Q c:C |  |  |  |
-| orifice | N2 | F | Q,X9e-3 c:X3e-4 / C,Q,X9e-3 c:C,X1e0 | Q,X1e-2 c:N / C,Q,X1e-2 c:C,X1e0 | Q,X2e-3 c:N / Q,X2e-3 c:C,X2e-3 | ok | L | ok |
-| orifice | N2O | n/a / ok c:M | n/a / Q,X6e-4 c:C,X4e-5 | n/a / Q,X7e-4 c:C,X6e-4 | n/a / Q,X8e-5 c:C,X8e-5 |  |  |  |
-| cavitatingVenturi | N2 | F | n/a | n/a | n/a | X1e0 | n/a | n/a |
-| cavitatingVenturi | N2O | X1e0 c:M | n/a | n/a | n/a |  |  |  |
-| resistance | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | ok |
-| valve | N2 | F | Q,X4e-2 / Q,X4e-2 c:C | Q,X9e-2 / Q,X9e-2 c:C | Q,X1e-1 / Q,X1e-1 c:C | ok | L | ok |
-| checkValve | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | ok c:N / ok |
-| dynamicCheckValve | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | ok c:N / ok |
-| reliefValve | N2 | F | Q / n/a | Q / n/a | Q / Q c:C | ok | L | ok |
-| pump | N2 | F | Q | Q | Q | X1e-9 / ok | L,X2e-9 / L | n/a / ok |
-| pump | N2O | N / ok c:M | N / Q | N / Q | Q c:N / Q |  |  |  |
-| bend | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | N / ok |
-| areaChange | N2 | F | N / n/a | N / n/a | F / n/a | ok / n/a | L / n/a | N / n/a |
-| flowSource | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | ok |
-| regulator | N2 | F | N / Q c:C | n/a / Q c:C | n/a / Q c:C | ok | L | ok |
-| heatedPipe | N2 | F | Q,X4e-9 c:N / Q c:C | Q / Q c:C,X3e-8 | Q / Q c:C,X8e-8 | X2e-9 / ok | L | ok c:N / ok |
-| heatedPipe | N2O | ok c:M | Q c:N / Q,X1e-9 c:C | N / Q c:C,X7e-9 | Q / Q c:C,X2e-8 |  |  |  |
-| dpTable | N2 | F | N / Q c:C | N / Q c:C | Q / Q c:C | ok | L | ok |
-| customResistance | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | ok |
-| rectChannel | N2 | F | N | n/a | n/a | ok | L | N / ok |
+| pipe | N2 | ok c:J | ok | ok | ok | ok | ok | N / ok |
+| pipe | N2O | N / ok c:J | ok / X1e-9 | ok | ok |  |  |  |
+| orifice | N2 | ok c:N / ok c:X3e-6 | ok | ok | ok | ok | ok | ok c:N / ok |
+| orifice | N2O | n/a / ok c:X2e-5 | n/a / X1e-9 | n/a / ok | n/a / ok |  |  |  |
+| cavitatingVenturi | N2 | ok c:J | n/a | n/a | n/a | ok | n/a | n/a |
+| cavitatingVenturi | N2O | ok c:J | n/a | n/a | n/a |  |  |  |
+| resistance | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| valve | N2 | ok c:N / ok c:X9e-1 | ok | ok | ok | ok | ok | ok |
+| checkValve | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| dynamicCheckValve | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| reliefValve | N2 | ok c:J | ok / n/a | ok / n/a | ok | ok | ok | ok |
+| pump | N2 | N / ok c:J | ok | ok | ok | X1e-9 / ok | X2e-9 / ok | n/a / ok |
+| pump | N2O | N / ok c:J | N / ok | ok | ok c:N / ok |  |  |  |
+| bend | N2 | ok c:J | ok | ok | ok | ok | ok | N / ok |
+| areaChange | N2 | ok c:J | N / n/a | N / n/a | N / n/a | ok / n/a | ok / n/a | ok c:N / n/a |
+| flowSource | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| regulator | N2 | ok c:J | N / ok | n/a / ok | n/a / ok | ok | ok | ok |
+| heatedPipe | N2 | ok c:J | N / ok c:X5e-9 | ok c:N / ok | ok c:N / ok | X2e-9 / ok | ok | ok |
+| heatedPipe | N2O | ok c:J | ok c:N / X1e-9 | Q,X1e-7 c:N / ok | ok |  |  |  |
+| dpTable | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| customResistance | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| rectChannel | N2 | ok c:J | ok c:J / N | n/a | n/a | ok | ok | N / ok |
 | capillaryChannel | N2 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
-| injector | N2 | F | Q,X1e-5 | Q,X9e-5 | Q,X2e-4 | X1e-2 / X2e-2 | L | ok |
-| injector | N2O | ok c:M | n/a / Q,X6e-8 | Q,X3e-7 | Q,X6e-7 / Q,X1e-6 |  |  |  |
-| nozzle | N2 | F | N / O,Q,X3e-8 c:C,O | O,Q c:O / O,Q c:C,O | O,Q c:O / O,Q c:C,O | O c:O | L c:O | O c:O |
-| heatExchanger | N2 | F | N / C,L,Q c:X1e0 | N | Ecp / N | L | L | N / L |
-| turbine | N2 | F | Q | Q | Q | ok | L | ok |
-| compressor | N2 | n/a | n/a / Q | n/a / Q | n/a / Q | n/a / L | L c:N / L | ok c:N / ok |
-| userComponent | N2 | F | Q / Q c:C | Q / Q c:C | Q / Q c:C | ok | L | ok |
+| injector | N2 | ok c:J | ok / X4e-7 | ok / X1e-9 | X1e-8 / ok | ok | ok | ok |
+| injector | N2O | ok c:J | n/a / X5e-8 c:X5e-7 | X8e-9 / X4e-8 | X2e-9 / X1e-9 |  |  |  |
+| nozzle | N2 | X3e-7 c:J | N / X3e-8 | ok | ok | ok | ok | ok |
+| heatExchanger | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| turbine | N2 | ok c:J | ok | X5e-9 / ok | ok | ok | ok | ok |
+| compressor | N2 | n/a | n/a / ok | n/a / ok | n/a / ok | n/a / ok | ok c:N / ok | ok c:N / ok |
+| userComponent | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
 
-## Root causes
+## Causes of the 39 failing cases
 
-**Dome report (Q, 73 cases).** `MixtureState::phase`
-(`fluids/real_mixture.rs:634`) reports `Vapor` for a single component in
-its dome, `MixtureAtComposition::state_ph` sets `quality: None` (:1432),
-and the adapter declares `two_phase: false`, `saturation: false` (:1309,
-:1311). The pure state publishes no conductivity or sound speed in the dome;
-the adapter publishes both (:1476). Every kind with a two-phase inlet shows
-it. Alone it moves no state value: the node P, T, ρ, h and ṁ agree.
+| Cause | Cases |
+| --- | --- |
+| Mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97) | 16 |
+| Differs at the solve tolerance | 16 |
+| Steady mixture solve does not converge in the dome | 6 |
+| A trace-gas liquid takes the HEM law, which jumps at Y_He = 0⁺ (#92) | 3 |
+| Transient mixture step does not converge in the dome | 1 |
+| Choked at the bubble point, where G* is resolved to the search width | 1 |
 
-**Phase label above T_c (L, 26 cases).** `pc_phase` maps
-`Phase::SupercriticalGas` to `Supercritical` (`real_mixture.rs:506`); the
-pure fluid maps it to `Vapor` (`fluids/real_fluid/mod.rs:185`). A one-line
-inconsistency. No component reads it at these states.
+A case can have two causes; each counts once per cause.
 
-**Mixed-phase label (M, 6 cases).** With a trace gas a liquid reports `Vapor`
-(`real_mixture.rs:634`, the phases of the present components differ). The
-steady orifice pressure-drop bound reads it
-(`solver/step/globalization.rs:255`) and limits a liquid node as a gas.
+**Stall at the bar (16).** The residual stops at 1.0e-10 to 6.7e-9 against
+the 1e-10 bar. One ulp of a pressure is 1.2e-10 Pa at 1 MPa and 9.3e-10 Pa at
+5 MPa, the level of the supercritical and two-phase reservoirs, so the bar is
+below the rounding of the Pa rows; the pure solve meets it on its decoupled
+path, the mixture's coupled (P, h, Y) Newton does not.
+`validate::solver_settings::REAL_FLUID_MIN_TOLERANCE` is 1e-9 for this
+reason. Pump, compressor and the supercritical columns.
 
-**c_p in the dome (C, 53; Ecp, 2).** `MixtureState::cp` is `None` where
-(∂p/∂ρ)_T = 0 and finite (1e11 J/(kg·K) and up) once a second component makes
-it non-zero; at Y_He = 0 round-off sometimes leaves it near 1e35.
-`state_cp` (`solver/kernel.rs:219`) returns +∞ for a missing c_p only when
-the phase is `TwoPhase`, so a dome state read as vapor falls through to
-`cp(P, T)`, which fails (heatExchanger x = 0.95 steady, and its transient
-non-convergence). The heated pipe chooses its dome closure on the same two
-signals (`components/heated_pipe.rs:178`), so its result kinks at Y_He = 0⁺
-(3e-8 to 8e-8).
+**Solve tolerance (16).** Pressure drops and flows differ by 1e-9 to 4e-7
+relative where the node pressures agree to 1e-10: a drop is a difference of
+two pressures, each to the solve tolerance (injector at 92 Pa, 3e-5 Pa
+apart). The heated pipe with N₂O at x = 0.5 moves its dome node pressure by
+7.6e-8 relative within the energy rows' tolerance.
 
-**Restriction flow law (orifice, valve: X 2e-3 to 1.3e-1).**
-`two_phase_restriction_inlet` (`solver/kernel.rs:125`) needs
-`capabilities().two_phase` and a quality in (0, 1), so a mixture node never
-takes the HEM law (orifice `kernel.rs:2101`, valve `kernel.rs:2118`). The
-compressible row then takes κ from `orifice_kappa`, which reads a sound speed
-at (P, T) (`components/orifice.rs:96`, `kernel.rs:2302`): a PT state inside
-the dome is degenerate, so the result also jumps at Y_He = 0⁺ (up to 100 % in
-the reported c_p, 2.5e-4 in ΔP).
+**Dome (7).** The steady mixture solve of areaChange (x = 0.05, 0.5, 0.95),
+the regulator, the heated pipe and the nozzle at x = 0.05 stops with a
+residual of 1e-2 to 4e5. The pure solve converges on its decoupled path; the
+mixture's energy is always coupled to its species rows
+(`SolverContext::coupled_energy`). The pure areaChange at x = 0.5 with
+`kineticEnergy`, which also couples it, does not converge either. The
+rectChannel transient at x = 0.05 fails a step. Not traced further.
 
-**No vapor pressure (cavitatingVenturi, injector: X up to 1.0).** The venturi
-returns ṁ = 0 without `capabilities().saturation`
-(`components/cavitating_venturi.rs:54`, `kernel.rs:2352`). The injector's
-Dyer model needs P_v = P_sat(T₁) (`components/injector.rs:109-112`); the
-adapter has no saturation curve and reports T_c = ∞ (`real_mixture.rs:1360`),
-so Dyer falls back to SPI (:82): 1e-2 in ṁ for N₂ vapor, 1e-5 to 2e-4 for N₂
-two-phase.
+**Trace-gas HEM (3).** A liquid with Y_He = 1e-9 is two-phase, so an orifice
+or valve it feeds takes the homogeneous-equilibrium law instead of the
+liquid row: a jump of 3e-6 (N₂) and 2e-5 (N₂O) in ΔP, 0.93 in the valve's
+first-step ΔP. Steady, the HEM law at a small drop cancels h₀ − h(P, s) over
+1e5 J/kg for 100 J/kg, and its row resolves to 3e-8 Pa, above the bar.
 
-**Sound speed in the dome (nozzle: O).** The normal-shock test uses the exit
-sound speed (`components/nozzle.rs:363`). A pure two-phase exit has none and
-the nozzle reports `overExpanded`; the mixture publishes one and reports
-`shockInNozzle`, which withholds thrust. This happens from vapor and
-supercritical chambers too, since the expansion ends in the dome. The
-critical-flow search also switches from the golden search to the sonic root
-(`components/isentrope.rs:146`), 3e-8 apart. At Y_He = 1e-9 the `(P, s)`
-flash fails at the search floor and the nozzle record drops out of the result
-(`solver/derived_properties.rs:394` discards the error).
-
-**Mixture solve fails in the dome (N in a two-phase column, 19 cases).** The
-solver's dome machinery keys on the same flags and labels:
-`any_two_phase_node` (`solver/step/outer_loop.rs:395`), `any_dome_fluid`
-(`solver/step/attempt_setup.rs:132`), the dome-exit restart
-(`solver/step/retry_cascade.rs:282`), the two-phase finite-difference step
-(`kernel.rs:3687`). The mixture Newton leaves the dome and stalls with a
-residual of 1e5 to 1e7. Not traced further.
-
-**Stall at the bar (N in a single-phase column, 11 cases; X at 1e-9, 7
-cases).** The mixture state agrees with the pure one to 1e-11, and the
-residual stops at 1.2e-10 to 1.9e-10 against the 1e-10 bar, where the pure
-solve reaches 4e-11 to 9e-11 (pipe, bend, rectChannel, heatExchanger
-supercritical). A few ṁ agree only to 1e-9 to 4e-9 relative, at the solve
-tolerance. Not a phase question.
-
-**Compressed-liquid flash (F, 23 cases).** `DaltonMixture::state_ph` does not
-converge from its default seed at N₂ 1 MPa, 80 K. It hides every N₂ liquid
-case; N₂O liquid at 5 MPa, 270 K stands in and passes the pure limit for pipe,
-orifice, heated pipe and injector.
+**Bubble-point choke (1).** The nozzle fed by liquid N₂ chokes where its
+isentrope enters the dome. G has a kink there, and the golden search finds
+it to 1e-9 in p; pure and mixture land 1e-8 apart in p*, 1.3e-7 in G*. The
+isentrope states agree to 1e-14.
 
 ## The refused kinds
 
-- **cavitatingVenturi**: ṁ = 0 at every applicable inlet. Needs a vapor
-  pressure.
-- **injector**: Dyer degrades to SPI. Needs a vapor pressure and T_c.
-- **pump, turbine, compressor**: node states and flows agree in every
-  single-phase inlet up to L and the solve tolerance; two-phase inlets show
-  only Q. Their power and map outputs were not compared (kernel path). The
-  N₂O pump steady does not converge as a mixture.
+- **pump**: stalls at the bar at every liquid and N₂O dome inlet, 1e-9 at
+  the vapor inlets. Refused.
+- **compressor**: the continuity runs stall at the bar above T_c. Refused.
 - **capillaryChannel**: no real-fluid form.
+
+The cavitating venturi, the injector and the turbine are supported at a
+mixture node. The venturi and the turbine pass but for the turbine's 5e-9 in
+ΔP at x = 0.5; the injector differs at the solve tolerance in the dome.
+
+## Before
+
+At the merge base (3809c30) 146 of the 192 cases failed: dome read as vapor
+without quality (Q, 74), c_p in the dome (C, 52), a liquid labeled vapor
+with a trace gas (M, 29), stalls and dome failures (N, 28), gas above T_c
+labeled supercritical (L, 27), numeric (X, 24), component output shape (O,
+7), the compressed-liquid flash (F, 1) and a missing c_p (Ecp, 1). Six kinds
+were refused, the venturi gave ṁ = 0 and the injector fell back to SPI.
