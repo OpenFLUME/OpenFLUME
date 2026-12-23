@@ -23,16 +23,18 @@ pub struct MixturePh {
 }
 
 impl MixturePh {
-    /// The state as a [`PHState`]: no quality of its own (a fogged
-    /// component's condensate is in the composition results).
+    /// The state as a [`PHState`], reported as the composition adapter
+    /// reports it: a two-phase state has its gas-phase mass fraction as its
+    /// quality and no c_p ([`MixtureState::quality`],
+    /// [`MixtureState::published_cp`]).
     pub fn ph_state(&self) -> PHState {
         PHState {
             t: self.st.t,
             rho: self.st.rho,
-            quality: None,
+            quality: self.st.quality(),
             mu: self.mu,
             k: None,
-            cp: self.st.cp,
+            cp: self.st.published_cp(),
             phase: self.st.phase(),
         }
     }
@@ -41,6 +43,12 @@ impl MixturePh {
         self.st.phase()
     }
 }
+
+/// First relative rise of a clamped trial pressure above the components'
+/// pressure floor ([`mixture_state_ph`]), and the largest: a factor of two
+/// above the floor.
+const CLAMP_FIRST_RISE: f64 = 1e-6;
+const CLAMP_MAX_RISE: f64 = 1.0;
 
 /// The `(P, h, Y)` state of mixture node `node` (entry `m` of
 /// `ctx.mixtures`).  The flash is seeded from the node's (ρ, T) in `seed`,
@@ -64,24 +72,40 @@ pub fn mixture_state_ph(
     let (rho0, t0) = (seed.node_rho[node], seed.node_t[node]);
     let guess =
         (rho0.is_finite() && rho0 > 0.0 && t0.is_finite() && t0 > 0.0).then_some((rho0, t0));
-    let st = mix.state_ph(p, h, y, guess, false)?;
+    // A Newton trial below the components' range is evaluated on its lower
+    // pressure bound, as `safe_state_ph` clamps a pure real fluid's into its
+    // validity box.  The other components' partial pressures can put the
+    // condensable below its triple point there; the trial is then evaluated
+    // at the lowest pressure above the bound, in steps that double from
+    // 1e-6 of it, at which the state exists.
+    let floor = mix.pressure_floor(y);
+    let st = if p < floor {
+        let mut st = mix.state_ph(floor, h, y, guess, false);
+        let mut rise = CLAMP_FIRST_RISE;
+        while st.is_err() && rise <= CLAMP_MAX_RISE {
+            st = mix.state_ph(floor * (1.0 + rise), h, y, guess, false);
+            rise *= 2.0;
+        }
+        st?
+    } else {
+        mix.state_ph(p, h, y, guess, false)?
+    };
     let with_transport = mix.state_rho_t(st.rho, st.t, y, true)?;
     let mu = mix.transport(&with_transport).mu.unwrap_or(0.0);
     Ok(MixturePh { st, mu })
 }
 
-/// Whether mixture node `node` at its published `(ρ, T, Y)` in `state` has a
-/// component inside its dome ([`MixtureState::has_two_phase_component`]):
-/// the mixture counterpart of a pure node's quality in (0, 1), read from
-/// the same published state.  False for a pure node and for a state that
-/// cannot be evaluated.
+/// Whether mixture node `node` at its published `(ρ, T, Y)` in `state` is
+/// two-phase ([`MixtureState::is_two_phase`]): the mixture counterpart of a
+/// pure node's quality in (0, 1), read from the same published state.
+/// False for a pure node and for a state that cannot be evaluated.
 pub fn mixture_in_dome(ctx: &SolverContext, state: &StepState, node: usize) -> bool {
     let (Some(mix), Some(y)) = (ctx.mixture_of(node), ctx.mixture_y(state, node)) else {
         return false;
     };
     mix.mixture
         .state_rho_t(state.node_rho[node], state.node_t[node], &y, false)
-        .is_ok_and(|st| st.has_two_phase_component())
+        .is_ok_and(|st| st.is_two_phase())
 }
 
 /// The implied last fraction Y_N = 1 − Σ Y_k of the free fractions,
@@ -135,7 +159,18 @@ pub fn project_to_simplex(y: &mut [f64]) {
 /// ([`implied_last`]), so the rounding of the projected sum is guarded: a
 /// negative remainder is taken from the largest free fraction, lowered
 /// further by single ulps until Y_N is not negative.
+///
+/// A free fraction below the unit round-off of ΣY = 1 ([`f64::EPSILON`]) is
+/// set to 0: the species rows do not resolve it, and a linear solve leaves
+/// such residue (1e-24 to 1e-18) in a component no stream carries.  A
+/// present component is a phase of its own to the property layer, so the
+/// residue would read a pure liquid as a trace-gas two-phase state.
 pub fn project_free_fractions(free: &mut [f64]) {
+    for v in free.iter_mut() {
+        if *v > 0.0 && *v < f64::EPSILON {
+            *v = 0.0;
+        }
+    }
     let last = implied_last(free);
     if free.iter().all(|&v| v >= 0.0) && last >= 0.0 {
         return;
@@ -348,6 +383,10 @@ mod tests {
             free.iter().all(|&v| v >= 0.0) && implied_last(&free) >= 0.0,
             "{free:?}"
         );
+        // Residue below the round-off of the sum is no component.
+        let mut free = [3e-20, 0.5];
+        project_free_fractions(&mut free);
+        assert_eq!(free, [0.0, 0.5]);
         // An admissible trial is untouched, bit for bit.
         let mut free = [0.25, 0.5];
         project_free_fractions(&mut free);

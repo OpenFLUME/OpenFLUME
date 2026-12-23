@@ -320,7 +320,10 @@ pub fn validate_branches(
                 if pos(cd) <= 0.0 {
                     sink.problem(param("cd", ParamRule::Positive));
                 }
-                if branch_fluid_model != FluidModelKind::RealFluid {
+                if !matches!(
+                    branch_fluid_model,
+                    FluidModelKind::RealFluid | FluidModelKind::RealMixture
+                ) {
                     sink.problem(ComponentProblem::NeedsRealFluid);
                 }
             }
@@ -662,7 +665,10 @@ pub fn validate_branches(
                 if !(pos(cd).is_finite() && pos(cd) > 0.0) {
                     sink.problem(param("cd", ParamRule::PositiveFinite));
                 }
-                if branch_fluid_model != FluidModelKind::RealFluid {
+                if !matches!(
+                    branch_fluid_model,
+                    FluidModelKind::RealFluid | FluidModelKind::RealMixture
+                ) {
                     sink.problem(ComponentProblem::NeedsRealFluid);
                 }
             }

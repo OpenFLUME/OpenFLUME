@@ -1142,30 +1142,57 @@ branch and the node. Give that node the mixture fluid instead.
 A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
 `dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
 `regulator`, `dpTable`, `customResistance`, `rectChannel`, `userComponent`,
-`heatedPipe`, `heatExchanger` and `nozzle` branches. Each reads the mixture at
-the upstream node's current composition. A heated pipe and a heat exchanger
-heat the stream by its own $c_p$ and outlet temperature at that composition.
-A heated pipe at a mixture node takes no `boilingModel`: a mixture state is
-never a two-phase state of one substance. A heated pipe whose upstream mixture
-has a single present component follows that component's saturation dome, as
-the pure real fluid does: the stream boils, dries out or condenses along the
-pipe (section 4.3.15). With several present components the path has one
-region, and a stream whose components all lie inside their domes has no
-finite $c_p$ and transfers $UA\,(T_\text{wall} - T_\text{in})$. An `orifice` or `valve` fed
-by a mixture node with a
-component inside its dome takes the homogeneous-equilibrium law of section
-4.3.2 on the mixture's isentrope at the node's composition, with each
-condensable component in phase equilibrium at its partial density; a node
-that holds one component passes that fluid's two-phase flow. Fed by a
-mixture with no component in its dome, the orifice takes the expansibility
-factor on the mixture's frozen sound speed and the valve the Bernoulli law.
-A nozzle expands the chamber mixture on its isentrope
-at frozen composition, with each condensable component in phase equilibrium
-at its partial density, as a pure real fluid expands inside its dome; fog
-that forms in the expansion is not reported. The other components,
-`kineticEnergy`, `momentumFlux`, phase draws, convection correlations, gas
-cushions, reacting junctions and `species` are refused at a mixture node with
-a validation message.
+`heatedPipe`, `heatExchanger`, `nozzle`, `turbine`, `cavitatingVenturi` and
+`injector` branches. Each reads the mixture at the upstream node's current
+composition. At a mass fraction of 0 for every component but one, each gives
+the result of that component alone.
+
+A mixture state with a condensed phase next to a gas phase is two-phase: a
+component inside its dome, or a liquid component next to a gas. Its `phase`
+is `twoPhase` and its `quality` is the mass fraction in the gas phase. A
+liquid that carries any trace of helium is therefore two-phase, at a quality
+equal to the helium's mass fraction, where the liquid alone is `liquid`. As
+for a two-phase real fluid, the node reports no conductivity or speed of
+sound, its branches no Mach number, and the node no $c_p$ while a component
+is inside its dome.
+
+A heated pipe and a heat exchanger heat the stream by its own $c_p$ and
+outlet temperature at that composition. A heated pipe at a mixture node
+takes no `boilingModel`: its boiling correlations are for one substance on
+its own saturation curve. A heated pipe whose upstream mixture has a single
+present component follows that component's saturation dome, as the pure
+real fluid does: the stream boils, dries out or condenses along the pipe
+(section 4.3.15). With one condensable component and gases that cannot
+condense, such as nitrogen with helium, the path has the mixture's bubble and
+dew edges at the stream's pressure and composition: the states where the
+condensable is a saturated liquid and a saturated vapor at its partial
+density. Below the bubble edge the stream heats at its $c_p$, between the
+edges its temperature rises linearly in enthalpy from the bubble to the dew
+temperature, and above the dew edge it heats as a gas. When the gases'
+partial pressure over the liquid exceeds the stream's pressure at every
+temperature, the condensable is inside its dome down to its triple point,
+and the region between the edges starts there. With two condensable
+components, such as nitrogen with oxygen, the path has one region, and a
+stream with no finite $c_p$ transfers $UA\,(T_\text{wall} - T_\text{in})$.
+
+An `orifice` or `valve` fed by a two-phase mixture node takes the
+homogeneous-equilibrium law of section 4.3.2 on the mixture's isentrope at
+the node's composition, with each condensable component in phase
+equilibrium at its partial density. A node that holds one component passes
+that fluid's flow. Fed by a mixture in one phase, the orifice takes the
+expansibility factor on the mixture's frozen sound speed and the valve the
+Bernoulli law. A nozzle and a turbine expand the mixture on its isentrope at
+frozen composition, with each condensable component in phase equilibrium at
+its partial density, as a pure real fluid expands inside its dome. A nozzle
+exit inside the dome has no Mach number, and fog that forms in the expansion
+is not reported. A cavitating venturi and an injector take the vapor
+pressure of the mixture's condensable component, the one present component
+whose critical temperature is above the others' triple points. Their inlet
+needs one: at a mixture of two condensable components the solve stops with
+an error that names it. The other components (`pump`, `compressor`,
+`capillaryChannel`), `kineticEnergy`, `momentumFlux`, phase draws,
+convection correlations, gas cushions, reacting junctions and `species` are
+refused at a mixture node with a validation message.
 
 A component with no viscosity model on HEOS, such as xenon, gives the
 mixture a viscosity of 0 while it is present at all. A pipe then takes its
@@ -2214,7 +2241,7 @@ to HEM when the lag vanishes. A lagging quality keeps the mixture denser, so
 $G^\ast$ is a lower bound for a short restriction at low inlet quality.
 OpenFLUME's $G^\ast$ reproduces an independent HEM calculation to 10⁻⁶ on
 the NASA nozzle data of section 8.4. The law needs a `realFluid`, or a
-`realMixture` node with a component inside its dome (section 3.9.3); the
+two-phase `realMixture` node (section 3.9.3); the
 quality is the node's state at the start of the Newton solve. The reported
 $\Delta P$ is $P_\text{from} - P_\text{to}$.
 
@@ -2238,7 +2265,7 @@ The recovery factor $r$ starts at different values depending on how the branch
 is made. Omitting `recoveryFactor` gives the solver default 0.0, no diffuser
 recovery. Placing the component in the editor sets 0.5. Set it explicitly.
 
-The venturi requires `realFluid`, for $P_v$; validation rejects it otherwise.
+The venturi requires `realFluid` or `realMixture`, for $P_v$; validation rejects it otherwise. A `realMixture` inlet takes the vapor pressure of its condensable component (section 3.9.3).
 
 #### 4.3.4 Resistance
 
@@ -2797,7 +2824,7 @@ the critical pressure the flow is choked and does not depend on $P_2$.
 `model` selects `dyer` (default), `spi` or `hem`; `spi` has no critical
 flow. Reverse flow uses the same law from the higher-pressure end.
 
-The injector requires `realFluid`. The row has no analytic derivative, because
+The injector requires `realFluid` or `realMixture`; a `realMixture` inlet takes the vapor pressure and critical temperature of its condensable component (section 3.9.3). The row has no analytic derivative, because
 the isentrope and the critical-flow search are value-only flashes, so the
 Jacobian patches it by finite differences (section 4.6.1). The inlet is the
 upstream node state: a lumped two-phase tank node delivers its mixture
@@ -6116,7 +6143,7 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`, `leakage?` | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1]; `leakage` on (0,1); seated poppet shut without `leakage` |
 | `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
 | `flowSource`        | Flow source         | `massFlow`, `massFlowSchedule?`                                                                      | §4.3.13  | —                                                              |
-| `cavitatingVenturi` | Cavitating venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid`                                           |
+| `cavitatingVenturi` | Cavitating venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid` or `realMixture`                          |
 | `resistance`        | Resistance          | `k`, `area`                                                                                          | §4.3.4   | $k \ge 0$                                                      |
 | `bend`              | Bend                | `diameter`, `angle`, `rOverD`, `roughness?`                                                          | §4.3.11  | angle on (0,180]                                               |
 | `areaChange`        | Area change         | `areaIn`, `areaOut`                                                                                  | §4.3.12  | both positive                                                  |
@@ -6128,14 +6155,13 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `capillaryChannel`  | Capillary channel   | rect fields, `contactAngle` (+ per-wall), `surfaceTension?`, `stopValve?`, `initialFill?`, …         | §4.3.19  | incompressible fluid; angles on [0,180]                        |
 | `heatExchanger`     | Heat exchanger      | `otherBranch`, `arrangement`, `ua`, `k`, `area`, `segments?`                                         | §4.3.20  | internal outlet nodes; `segments` counter/parallel only; no species |
 | `userComponent`     | Local component     | `component`, `params?`, `area?`                                                                      | §4.3.17  | must exist in the library                                      |
-| `injector`          | Injector (two-phase) | `area`, `cd`, `model?` (`dyer`, `spi`, `hem`)                                                       | §4.3.21  | requires `realFluid`                                           |
-| `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
+| `injector`          | Injector (two-phase) | `area`, `cd`, `model?` (`dyer`, `spi`, `hem`)                                                       | §4.3.21  | requires `realFluid` or `realMixture`                          |
+| `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas`, `thermallyPerfectGas`, `realFluid` or `realMixture`; no species; shaft member (§3.15) |
 | `compressor`        | Compressor          | `speed`, `map` (β lines: `speeds`, `betas`, `flow`, `pressureRatio`, `efficiency`, scalers)          | §4.3.24  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
-| `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas`, `thermallyPerfectGas` or `realFluid`; `areaRatio` ≥ 1; efficiencies on (0,1] |
+| `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas`, `thermallyPerfectGas`, `realFluid` or `realMixture`; `areaRatio` ≥ 1; efficiencies on (0,1] |
 
-`cavitatingVenturi`, `pump`, `heatedPipe`, `capillaryChannel`, `injector`,
-`nozzle`, `heatExchanger`, `turbine` and `compressor` cannot touch a
-`realMixture` node (section 3.9.3).
+`pump`, `capillaryChannel` and `compressor` cannot touch a `realMixture`
+node (section 3.9.3).
 
 ## Appendix B. Conductor quick reference
 

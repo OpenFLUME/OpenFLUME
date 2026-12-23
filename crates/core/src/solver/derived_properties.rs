@@ -391,12 +391,14 @@ pub fn branch_derived_properties(
     // state-only quantities and leaves the flow-dependent ones NaN.
     let unsolved_flow = t == Some(0.0) && prev.is_none();
     if b.closure == MomentumClosure::Nozzle {
-        out.nozzle = nozzle_performance(ctx, state, j).ok().map(|p| {
-            if unsolved_flow {
-                flowless_nozzle(p.regime)
-            } else {
-                p
-            }
+        let p = nozzle_performance(ctx, state, j).map_err(|e| SolverError::NozzlePerformance {
+            branch: b.id.clone(),
+            source: Box::new(e),
+        })?;
+        out.nozzle = Some(if unsolved_flow {
+            flowless_nozzle(p.regime)
+        } else {
+            p
         });
     }
     if matches!(

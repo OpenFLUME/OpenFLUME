@@ -90,8 +90,8 @@ pub use real_fluid::{
 };
 pub use real_mixture::{
     ComponentState, DaltonMixture, MIXTURE_FLUID_CAPABILITIES, MixingRule, MixtureAtComposition,
-    MixtureError, MixtureFlashInput, MixturePhPartials, MixturePhScalar, MixtureState,
-    MixtureTransport,
+    MixtureEdge, MixtureEdges, MixtureError, MixtureFlashInput, MixturePhPartials, MixturePhScalar,
+    MixtureState, MixtureTransport,
 };
 pub use thermally_perfect::{TPG_FLUID_CAPABILITIES, ThermallyPerfectGas, TpgFuel};
 
@@ -803,6 +803,30 @@ pub trait FluidModel: Send + Sync + fmt::Debug {
         Err(FluidError::unsupported(
             "this fluid model does not have a saturation curve",
         ))
+    }
+
+    // ---- condensable (cavitation and flashing closures) ----------------------
+
+    /// Whether [`vapor_pressure`](Self::vapor_pressure) is defined: the
+    /// model has a substance that boils at a vapor pressure.  A pure fluid
+    /// with a saturation curve has; a `realMixture` has when one present
+    /// component is its condensable.
+    fn has_vapor_pressure(&self) -> bool {
+        self.capabilities().saturation
+    }
+
+    /// Vapor pressure of the model's condensable substance at `T` \[Pa\]:
+    /// the pressure at which its liquid boils (cavitating venturi, Dyer
+    /// injector).  For a pure fluid its saturation pressure.
+    fn vapor_pressure(&self, t: f64) -> FluidResult<f64> {
+        self.saturation_pressure(t)
+    }
+
+    /// Critical temperature \[K\] of the substance whose vapor pressure
+    /// [`vapor_pressure`](Self::vapor_pressure) gives; above it that
+    /// substance cannot boil.  `+∞` without one.
+    fn condensable_critical_temperature(&self) -> f64 {
+        self.metadata().critical_temperature
     }
 
     /// Saturated-liquid surface tension σ(P) [N/m].  Needed by Weber-number

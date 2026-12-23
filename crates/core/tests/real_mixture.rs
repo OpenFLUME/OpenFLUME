@@ -11,7 +11,7 @@ use openflume_core::dual::Dual;
 use openflume_core::fluids::{
     DaltonMixture, FluidModel, MixingRule, MixtureError, MixtureFlashInput, MixtureState, RealFluid,
 };
-use openflume_core::fluids::{FluidError, FluidPhase};
+use openflume_core::fluids::{FluidError, FluidModelExt, FluidPhase};
 use openflume_heos::{HeosState, InputPair};
 
 fn rel(a: f64, b: f64) -> f64 {
@@ -737,7 +737,10 @@ fn adapter_at_frozen_composition() {
     let f = m.at_composition(&y).unwrap();
     let caps = f.capabilities();
     assert!(caps.enthalpy_state && caps.derivatives_ph);
-    assert!(!caps.two_phase && !caps.saturation && !caps.dual_pt && !caps.bounded);
+    // Two-phase states are reported (a condensed phase next to a gas); the
+    // mixture has no saturation curve P_sat(T) of its own.
+    assert!(caps.two_phase);
+    assert!(!caps.saturation && !caps.dual_pt && !caps.bounded);
     assert!(f.metadata().ideal_gas.is_none());
     let st = m.state_rho_t(155.9, 293.0, &y, true).unwrap();
     let a = f.state_ph(st.p, st.h).unwrap();
@@ -867,4 +870,108 @@ fn absent_component_partials_are_the_ideal_gas_limit() {
     assert!(rel(st.dp_dy[0], (on.p - st.p) / dy) < 1e-7);
     assert!(rel(st.dh_dy[0], (on.h - st.h) / dy) < 1e-7);
     assert!(rel(st.du_dy[0], (on.u - st.u) / dy) < 1e-7);
+}
+
+/// The vapor-pressure queries of the cavitating venturi and the injector.
+/// A pure real fluid answers them with its saturation curve, bit for bit;
+/// a mixture with its single condensable component (`condensable`), whose
+/// P_sat(T) at Y_He = 0 and 1e-2 is nitrogen's own HEOS value, 1e-14
+/// relative.  N₂ with O₂ has two condensables and no vapor pressure.
+#[test]
+fn vapor_pressure_queries_reduce_to_the_pure_fluid() {
+    let f = RealFluid::new("Nitrogen").unwrap();
+    assert_eq!(f.has_vapor_pressure(), f.capabilities().saturation);
+    assert_eq!(
+        f.condensable_critical_temperature().to_bits(),
+        f.metadata().critical_temperature.to_bits()
+    );
+    for t in [70.0, 90.0, 120.0] {
+        assert_eq!(
+            f.vapor_pressure(t).unwrap().to_bits(),
+            f.saturation_pressure(t).unwrap().to_bits()
+        );
+    }
+    let m = Arc::new(mix(&["Helium", "Nitrogen"]));
+    for y in [[0.0, 1.0], [1e-2, 0.99]] {
+        let a = m.at_composition(&y).unwrap();
+        assert!(a.has_vapor_pressure());
+        assert_eq!(
+            a.condensable_critical_temperature(),
+            f.metadata().critical_temperature
+        );
+        let pv = a.vapor_pressure(90.0).unwrap();
+        assert!(
+            rel(pv, f.saturation_pressure(90.0).unwrap()) < 1e-14,
+            "{y:?}"
+        );
+    }
+    let air = Arc::new(mix(&["Nitrogen", "Oxygen"]));
+    let a = air.at_composition(&[0.77, 0.23]).unwrap();
+    assert!(!a.has_vapor_pressure());
+    assert!(a.vapor_pressure(90.0).is_err());
+}
+
+/// The bubble and dew edges of He–N₂ at 2 bar.  Reference: nitrogen's
+/// saturation state at Y_He = 0, 1e-9 relative in T and 1e-12 in h
+/// against the latent heat; continuous at Y_He → 0 (the step from 0 to
+/// 1e-9 at most twice the step from 1e-9 to 2e-9 plus 1e-12 K); the bubble
+/// edge below the dew edge with helium present; and at Y_He = 1e-2, where
+/// the helium's partial pressure over the liquid exceeds 2 bar down to the
+/// triple point, the bubble edge at the triple point.  No edges with two
+/// condensables or above the critical pressure.
+#[test]
+fn saturation_edges_reduce_to_the_pure_dome() {
+    let f = RealFluid::new("Nitrogen").unwrap();
+    let p = 2e5;
+    let s = f.saturation(p).unwrap();
+    let m = mix(&["Helium", "Nitrogen"]);
+    let e = |yh: f64| m.saturation_edges(p, &[yh, 1.0 - yh]).unwrap().unwrap();
+    let e0 = e(0.0);
+    let lat = s.hg - s.hf;
+    assert!(rel(e0.bubble.t, s.tsat) < 1e-9 && rel(e0.dew.t, s.tsat) < 1e-9);
+    assert!((e0.bubble.h - s.hf).abs() < 1e-12 * lat);
+    assert!((e0.dew.h - s.hg).abs() < 1e-12 * lat);
+    let (e1, e2) = (e(1e-9), e(2e-9));
+    for (a, b, c) in [
+        (e0.bubble.t, e1.bubble.t, e2.bubble.t),
+        (e0.dew.t, e1.dew.t, e2.dew.t),
+    ] {
+        assert!((b - a).abs() <= 2.0 * (c - b).abs() + 1e-12, "{a} {b} {c}");
+    }
+    let e3 = e(1e-3);
+    assert!(e3.bubble.t < e3.dew.t && e3.dew.t < s.tsat);
+    let e4 = e(1e-2);
+    let t_triple = f.limits().unwrap().tmin;
+    assert!((e4.bubble.t - t_triple).abs() < 1e-9, "{}", e4.bubble.t);
+    assert!(e4.bubble.h < e4.dew.h);
+    let air = mix(&["Nitrogen", "Oxygen"]);
+    assert!(air.saturation_edges(p, &[0.77, 0.23]).unwrap().is_none());
+    assert!(m.saturation_edges(4e6, &[0.0, 1.0]).unwrap().is_none());
+}
+
+/// A liquid with a trace of gas is two-phase: its quality is the gas mass
+/// fraction (Y_He here), and without helium it is the pure liquid.  The
+/// sensible c_p stays finite and continuous (1e-6 relative at Y_He = 1e-9;
+/// no component is inside its dome).  Nitrogen at 1 MPa and 80 K.
+#[test]
+fn a_liquid_with_a_trace_gas_is_two_phase_at_the_gas_fraction() {
+    let f = RealFluid::new("Nitrogen").unwrap();
+    let h = f.enthalpy(1e6, 80.0).unwrap();
+    let m = Arc::new(mix(&["Helium", "Nitrogen"]));
+    let pure = f.state_ph(1e6, h).unwrap();
+    let a0 = m
+        .at_composition(&[0.0, 1.0])
+        .unwrap()
+        .state_ph(1e6, h)
+        .unwrap();
+    assert_eq!(a0.phase, FluidPhase::Liquid);
+    assert_eq!(a0.quality, None);
+    let a1 = m
+        .at_composition(&[1e-9, 1.0 - 1e-9])
+        .unwrap()
+        .state_ph(1e6, h)
+        .unwrap();
+    assert_eq!(a1.phase, FluidPhase::TwoPhase);
+    assert!(rel(a1.quality.unwrap(), 1e-9) < 1e-12);
+    assert!(rel(a1.cp.unwrap(), pure.cp.unwrap()) < 1e-6);
 }

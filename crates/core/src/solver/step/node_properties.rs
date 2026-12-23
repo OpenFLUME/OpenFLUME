@@ -12,6 +12,14 @@ use crate::solver::types::{SolverContext, SolverError, SolverResult, StepState};
 /// True if any internal node currently sits inside the two-phase dome.
 pub(super) fn any_two_phase_node(ctx: &SolverContext, state: &StepState) -> SolverResult<bool> {
     for &node in &ctx.internal_nodes {
+        // A mixture node's adapter in `node_fluid` holds its initial
+        // composition; its published state is read at its own.
+        if ctx.node_mixture[node].is_some() {
+            if crate::solver::mixture::mixture_in_dome(ctx, state, node) {
+                return Ok(true);
+            }
+            continue;
+        }
         let fluid = &ctx.node_fluid[node];
         if !fluid.capabilities().two_phase {
             continue;

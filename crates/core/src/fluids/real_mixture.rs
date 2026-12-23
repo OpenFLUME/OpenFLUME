@@ -185,6 +185,8 @@ struct Component {
     molar_mass: f64,
     t_min: f64,
     t_max: f64,
+    /// Critical temperature \[K\].
+    t_c: f64,
     /// Density at which an absent component's ideal-gas limit is read
     /// [kg/m³]: 1e-12 of its critical density, where the residual Helmholtz
     /// terms are of that relative size (HEOS refuses ρ = 0 itself).
@@ -268,6 +270,7 @@ impl Component {
             molar_mass,
             t_min: fluid.t_min(),
             t_max: fluid.t_max(),
+            t_c: fluid.t_critical(),
             probe_rho: 1e-12 * fluid.rhomass_critical(),
             has_viscosity: fluid_has_viscosity_model(name),
             has_conductivity: fluid_has_conductivity_model(name),
@@ -357,7 +360,7 @@ impl Component {
         let s = st.get();
         let e = |e: openflume_heos::HeosError| self.err(rho, t, e);
         if s.phase() != Phase::TwoPhase {
-            let ph = pc_phase(s.phase());
+            let (ph, gas_fraction) = pc_phase(s.phase());
             let r = self.read_single(s, transport, t)?;
             let u = s.umass().map_err(e)?;
             let entropy = s.smass().map_err(e)?;
@@ -373,6 +376,7 @@ impl Component {
                 dh_dt: r.h_t(),
                 dh_drho: r.h_rho(t),
                 quality: None,
+                gas_fraction,
                 phase: ph,
                 mu: r.mu,
                 k: r.k,
@@ -410,6 +414,7 @@ impl Component {
             dh_dt: d.dh_dt,
             dh_drho: d.dh_drho,
             quality: Some(q),
+            gas_fraction: q,
             phase: FluidPhase::TwoPhase,
             mu: mcadams(f.mu, g.mu),
             k: mcadams(f.k, g.k),
@@ -435,6 +440,31 @@ impl Component {
                 1.0
             }
         })
+    }
+
+    /// Saturation pressure of the component alone at `t` \[Pa\]: the
+    /// saturated-liquid `(T, Q = 0)` state, as the pure real fluid's
+    /// `saturation_pressure`.
+    fn saturation_pressure(&self, t: f64) -> Result<f64, MixtureError> {
+        let mut st = self.take();
+        self.update(&mut st, InputPair::QT, 0.0, t, f64::NAN)?;
+        let p = st.get().p();
+        if !p.is_finite() || p <= 0.0 {
+            return Err(self.err(f64::NAN, t, format!("invalid saturation pressure {p} Pa")));
+        }
+        Ok(p)
+    }
+
+    /// The saturated liquid (`q = 0`) or vapor (`q = 1`) of the component
+    /// alone at `t`, read as the single-phase state on that edge of the
+    /// dome (the reads `Component::state` takes for its dome partials).
+    fn saturated(&self, t: f64, q: f64) -> Result<PhaseRead, MixtureError> {
+        let mut st = self.take();
+        self.update(&mut st, InputPair::QT, q, t, f64::NAN)?;
+        let rho_molar = st.get().rhomolar();
+        let rho = st.get().rhomass();
+        self.update(&mut st, InputPair::DmolarT, rho_molar, t, rho)?;
+        self.read_single(st.get(), false, t)
     }
 
     /// The ideal-gas limit `ρ_k → 0` of an absent component: `h_k(0, T)`,
@@ -497,18 +527,71 @@ fn dome_partials(rho: f64, t: f64, f: &PhaseRead, g: &PhaseRead) -> DomePartials
     }
 }
 
-fn pc_phase(p: Phase) -> FluidPhase {
+/// The phase label of a single-phase component state and the share of its
+/// mass that belongs to a gas phase.
+///
+/// The labels are the pure real fluid's (`real_fluid::pc_phase` and its
+/// `P ≥ P_c` rule): a gas above the critical temperature below the critical
+/// pressure is vapor, a state at or above the critical pressure is
+/// supercritical.  The gas share separates what can stand as a gas next to a
+/// condensed phase from what is condensed: a liquid is condensed (share 0);
+/// a vapor and a supercritical state are gas (share 1).  A supercritical
+/// state has no dome to separate from, as the pure fluid has none at or
+/// above its critical pressure, so it mixes with a gas into one phase.
+fn pc_phase(p: Phase) -> (FluidPhase, f64) {
     match p {
-        Phase::Liquid => FluidPhase::Liquid,
-        Phase::TwoPhase => FluidPhase::TwoPhase,
-        Phase::Gas => FluidPhase::Vapor,
+        Phase::Liquid => (FluidPhase::Liquid, 0.0),
+        Phase::TwoPhase => unreachable!("a two-phase component reads its quality"),
+        Phase::Gas | Phase::SupercriticalGas => (FluidPhase::Vapor, 1.0),
         Phase::Supercritical
-        | Phase::SupercriticalGas
         | Phase::SupercriticalLiquid
         | Phase::CriticalPoint
-        | Phase::Unknown => FluidPhase::Supercritical,
+        | Phase::Unknown => (FluidPhase::Supercritical, 1.0),
     }
 }
+
+/// One saturation edge of a mixture stream at fixed pressure and
+/// composition ([`DaltonMixture::saturation_edges`]).  Units SI.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MixtureEdge {
+    /// Temperature \[K\].
+    pub t: f64,
+    /// Specific enthalpy \[J/kg\].
+    pub h: f64,
+    /// Isobaric specific heat of the single-phase side [J/(kg·K)].
+    pub cp: f64,
+}
+
+/// The bubble and dew edges of a mixture stream at fixed pressure and
+/// composition: the states where its condensable is a saturated liquid
+/// and a saturated vapor at its partial density.  Between them the
+/// condensable is inside its dome.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MixtureEdges {
+    pub bubble: MixtureEdge,
+    pub dew: MixtureEdge,
+}
+
+/// The edge residual `p_sat(T) + Σ_j p_j − p` at a trial temperature, the
+/// condensable's saturated state there, and the other components' mass
+/// fractions and states ([`DaltonMixture::saturation_edges`]).
+type EdgeAt = (f64, PhaseRead, Vec<(f64, ComponentState)>);
+
+/// Where the edge root of [`DaltonMixture::saturation_edges`] lies on the
+/// condensable's temperature range.
+enum EdgeRoot {
+    At(MixtureEdge),
+    /// The edge's pressure is below `p` up to the critical temperature.
+    AboveCritical,
+    /// The edge's pressure is above `p` from the lowest temperature on.
+    BelowRange,
+}
+
+/// Iteration cap of the edge temperature root (it closes in about ten).
+const EDGE_MAX_ITER: usize = 200;
+/// Fraction of the condensable's critical temperature below which the
+/// edge search stays, where HEOS's saturation solver still converges.
+const EDGE_T_CRIT_FRACTION: f64 = 1.0 - 1e-6;
 
 /// One component of a [`MixtureState`], alone at its partial density and the
 /// mixture temperature.  Units SI, per unit mass of the component.
@@ -533,6 +616,10 @@ pub struct ComponentState {
     /// Vapor mass fraction of the component inside its dome (1 − the
     /// condensate fraction); `None` outside it.
     pub quality: Option<f64>,
+    /// Share of the component's mass in a gas phase: its quality inside
+    /// the dome, 0 for a liquid, 1 for a vapor or a supercritical state
+    /// (`pc_phase`).
+    pub gas_fraction: f64,
     pub phase: FluidPhase,
     /// Viscosity [Pa·s] and conductivity [W/(m·K)] at `(ρ_k, T)`, when read
     /// and available.
@@ -620,8 +707,7 @@ impl MixtureState {
 
     /// Whether a present component lies inside its saturation dome
     /// (`0 < q_k < 1`): its condensate is in phase equilibrium with its
-    /// vapor, so the mixture is two-phase although [`Self::phase`] reports
-    /// a gas carrying fog as vapor.
+    /// vapor.
     pub fn has_two_phase_component(&self) -> bool {
         self.components
             .iter()
@@ -639,16 +725,81 @@ impl MixtureState {
         -self.dp_dt / (self.rho * self.rho)
     }
 
-    /// The phase reported to a [`FluidModel`] caller: liquid or
-    /// supercritical when every present component is, vapor otherwise (a
-    /// gas mixture, possibly carrying fog).
+    /// Whether the state holds a condensed phase next to a gas phase: a
+    /// component inside its dome, or a liquid component next to a gas
+    /// component (a vapor, or a supercritical state).  A liquid carrying a trace of helium is two-phase: the
+    /// helium is a gas dispersed in it.
+    pub fn is_two_phase(&self) -> bool {
+        let mut condensed = false;
+        let mut gas = false;
+        for c in self.components.iter().flatten() {
+            condensed |= c.gas_fraction < 1.0;
+            gas |= c.gas_fraction > 0.0;
+        }
+        condensed && gas
+    }
+
+    /// The quality of a two-phase state: the gas-phase mass fraction
+    /// `Σ Y_k g_k`, with `g_k` the component's gas share
+    /// ([`ComponentState::gas_fraction`]): the non-condensables and the
+    /// condensables' vapor.  With one present component it is that
+    /// component's vapor quality, the pure fluid's.  `None` for a
+    /// single-phase state, as the pure fluid's quality outside its dome.
+    pub fn quality(&self) -> Option<f64> {
+        if !self.is_two_phase() {
+            return None;
+        }
+        let (mut gas, mut total) = (0.0, 0.0);
+        for (c, &y) in self.components.iter().zip(&self.mass_fractions) {
+            if let Some(c) = c {
+                gas += y * c.gas_fraction;
+                total += y;
+            }
+        }
+        Some(gas / total)
+    }
+
+    /// The phase reported to a [`FluidModel`] caller, by the pure real
+    /// fluid's labels: two-phase when [`Self::is_two_phase`]; else liquid
+    /// when a component is liquid (then all are), supercritical when a
+    /// present component is at or above its critical pressure, vapor
+    /// otherwise.  With one present component the label is the pure
+    /// fluid's.
     pub fn phase(&self) -> FluidPhase {
-        let mut present = self.components.iter().flatten().map(|c| c.phase);
-        let first = present.next().unwrap_or(FluidPhase::Vapor);
-        let uniform = present.all(|p| p == first);
-        match first {
-            FluidPhase::Liquid | FluidPhase::Supercritical if uniform => first,
-            _ => FluidPhase::Vapor,
+        if self.is_two_phase() {
+            return FluidPhase::TwoPhase;
+        }
+        let mut present = self.components.iter().flatten();
+        if present.clone().any(|c| c.gas_fraction < 1.0) {
+            FluidPhase::Liquid
+        } else if present.any(|c| c.phase == FluidPhase::Supercritical) {
+            FluidPhase::Supercritical
+        } else {
+            FluidPhase::Vapor
+        }
+    }
+
+    /// The isobaric specific heat a [`FluidModel`] caller sees: none while
+    /// a component is inside its dome ([`Self::has_two_phase_component`]),
+    /// where heat at constant pressure goes into latent heat, as the pure
+    /// fluid publishes none in its dome.  A condensed component next to a
+    /// gas without phase change between them (a liquid carrying helium)
+    /// keeps the sensible `c_p` of its components.
+    pub fn published_cp(&self) -> Option<f64> {
+        if self.has_two_phase_component() {
+            None
+        } else {
+            self.cp
+        }
+    }
+
+    /// The sound speed a [`FluidModel`] caller sees: none in a two-phase
+    /// state, as the pure fluid publishes none in its dome.
+    pub fn published_sound_speed(&self) -> Option<f64> {
+        if self.is_two_phase() {
+            None
+        } else {
+            self.sound_speed
         }
     }
 
@@ -800,6 +951,189 @@ impl DaltonMixture {
     /// Specific gas constant of the composition, Σ Y_k R_k [J/(kg·K)].
     fn r_mix(&self, y: &[f64]) -> f64 {
         self.components.iter().zip(y).map(|(c, &v)| v * c.r).sum()
+    }
+
+    /// The condensable component of composition `y`, whose vapor pressure is
+    /// the mixture's: the present component of the highest critical
+    /// temperature, when every other present component has its critical
+    /// temperature below that component's lowest temperature (its triple
+    /// point).  Those others are then above their critical temperature, and
+    /// so gases that cannot condense, wherever the condensable is a fluid
+    /// (helium or nitrogen with N₂O, helium with N₂ or O₂).  `None` with two
+    /// components that can both condense at one temperature (N₂ and O₂).
+    pub fn condensable(&self, y: &[f64]) -> Option<usize> {
+        let present = || {
+            self.components
+                .iter()
+                .zip(y)
+                .enumerate()
+                .filter(|(_, (_, v))| **v > 0.0)
+                .map(|(k, (c, _))| (k, c))
+        };
+        let (k, c) = present().max_by(|a, b| a.1.t_c.total_cmp(&b.1.t_c))?;
+        present()
+            .all(|(j, d)| j == k || d.t_c < c.t_min)
+            .then_some(k)
+    }
+
+    /// The bubble and dew edges of composition `y` at pressure `p` \[Pa\]
+    /// ([`MixtureEdges`]); `None` without a single condensable
+    /// ([`Self::condensable`]) or where it has no dome at `p`.
+    ///
+    /// On an edge the condensable is a saturated phase of density
+    /// `ρ_sat(T)` at its partial density, so the mixture density is
+    /// `ρ = ρ_sat(T)/Y_c`, and the edge temperature is the root of
+    /// `p_sat(T) + Σ_j p_j(Y_j ρ, T) = p` over the other components `j`.
+    /// Its left side rises with T, so the root is bracketed by the
+    /// condensable's lowest temperature and its critical temperature; when
+    /// even the critical temperature leaves it below `p`, the condensable
+    /// cannot be saturated at `p`, as a pure fluid above its critical
+    /// pressure.  When even the lowest temperature leaves the dew side
+    /// above `p`, the condensable is a vapor at every temperature of its
+    /// range on the isobar and there is no dome either.  When only the
+    /// bubble side is above `p` there, the other components' partial
+    /// pressure over the liquid exceeds `p` at every temperature: the
+    /// condensable is inside its dome down to its lowest temperature, and
+    /// the bubble edge is the isobar's state at that temperature.  With one
+    /// present component the root is `T_sat(p)` and the edges are the pure
+    /// fluid's.
+    pub fn saturation_edges(&self, p: f64, y: &[f64]) -> FluidResult<Option<MixtureEdges>> {
+        self.check_y(y)?;
+        let Some(k) = self.condensable(y) else {
+            return Ok(None);
+        };
+        let EdgeRoot::At(dew) = self.edge(p, y, k, 1.0)? else {
+            return Ok(None);
+        };
+        let bubble = match self.edge(p, y, k, 0.0)? {
+            EdgeRoot::At(e) => e,
+            EdgeRoot::AboveCritical => return Ok(None),
+            EdgeRoot::BelowRange => self.lowest_dome_state(p, y, k, &dew)?,
+        };
+        Ok(Some(MixtureEdges { bubble, dew }))
+    }
+
+    /// The bubble edge of a composition whose condensable `k` is inside its
+    /// dome down to its lowest temperature on the isobar `p`
+    /// ([`Self::saturation_edges`]): the state at that temperature.  No
+    /// liquid side exists; its c_p is the dome chord's
+    /// `(h_dew − h)/(T_dew − T)`, so `T(h)` continues linearly below the
+    /// edge, and only an enthalpy below the components' range reaches it.
+    fn lowest_dome_state(
+        &self,
+        p: f64,
+        y: &[f64],
+        k: usize,
+        dew: &MixtureEdge,
+    ) -> FluidResult<MixtureEdge> {
+        let t = self.components[k].t_min;
+        let st = self.state_pt_mix(p, t, y, false)?;
+        Ok(MixtureEdge {
+            t,
+            h: st.h,
+            cp: (dew.h - st.h) / (dew.t - t),
+        })
+    }
+
+    /// The edge of quality `q` of condensable `k` ([`Self::saturation_edges`]).
+    fn edge(&self, p: f64, y: &[f64], k: usize, q: f64) -> Result<EdgeRoot, MixtureError> {
+        let c = &self.components[k];
+        // The others' partial pressures and state at the condensable's
+        // saturated state at `t`.
+        let at = |t: f64| -> Result<EdgeAt, MixtureError> {
+            let sat = c.saturated(t, q)?;
+            let rho = sat.rho / y[k];
+            let mut total = sat.p;
+            let mut others = Vec::new();
+            for (j, (d, &yj)) in self.components.iter().zip(y).enumerate() {
+                if j == k || yj == 0.0 {
+                    continue;
+                }
+                let cs = d.state(yj * rho, t, false)?;
+                total += cs.p;
+                others.push((yj, cs));
+            }
+            Ok((total - p, sat, others))
+        };
+        let (mut lo, mut hi) = (c.t_min, EDGE_T_CRIT_FRACTION * c.t_c);
+        let (mut f_lo, _, _) = at(lo)?;
+        let (mut f_hi, _, _) = at(hi)?;
+        if f_hi.is_nan() || f_hi < 0.0 {
+            return Ok(EdgeRoot::AboveCritical);
+        }
+        if f_lo.is_nan() || f_lo > 0.0 {
+            return Ok(EdgeRoot::BelowRange);
+        }
+        // Regula falsi with the Illinois modification (Dowell & Jarratt,
+        // BIT 11:168, 1971), bisecting when the interpolate leaves the
+        // bracket interior: the root to the last bit in about ten flashes.
+        let mut side = 0i8;
+        let mut t = lo;
+        for _ in 0..EDGE_MAX_ITER {
+            let interp = (lo * f_hi - hi * f_lo) / (f_hi - f_lo);
+            let next = if interp > lo && interp < hi {
+                interp
+            } else {
+                0.5 * (lo + hi)
+            };
+            if next <= lo || next >= hi || next == t {
+                t = next;
+                break;
+            }
+            t = next;
+            let f = at(t)?.0;
+            if f == 0.0 {
+                break;
+            }
+            if f < 0.0 {
+                lo = t;
+                f_lo = f;
+                if side == -1 {
+                    f_hi *= 0.5;
+                }
+                side = -1;
+            } else {
+                hi = t;
+                f_hi = f;
+                if side == 1 {
+                    f_lo *= 0.5;
+                }
+                side = 1;
+            }
+            if hi - lo <= 4.0 * f64::EPSILON * hi {
+                break;
+            }
+        }
+        let (_, sat, others) = at(t)?;
+        let rho = sat.rho / y[k];
+        let mut h = y[k] * sat.h;
+        let mut cv = y[k] * sat.cv;
+        let mut dp_dt = sat.p_t;
+        let mut dp_drho = y[k] * sat.p_rho;
+        for (yj, cs) in &others {
+            h += yj * cs.h;
+            cv += yj * cs.cv;
+            dp_dt += cs.dp_dt;
+            dp_drho += yj * cs.dp_drho;
+        }
+        Ok(EdgeRoot::At(MixtureEdge {
+            t,
+            h,
+            cp: cv + t * dp_dt * dp_dt / (rho * rho * dp_drho),
+        }))
+    }
+
+    /// The highest lowest-valid pressure of the components present in `y`
+    /// \[Pa\], at least 1 Pa: with one present component the pure real
+    /// fluid's lower pressure bound (`clamp::compute_fluid_limits`).
+    pub fn pressure_floor(&self, y: &[f64]) -> f64 {
+        let mut pmin: f64 = 1.0;
+        for (c, &v) in self.components.iter().zip(y) {
+            if v > 0.0 {
+                pmin = js_max(pmin, c.p_min());
+            }
+        }
+        pmin
     }
 
     /// Temperature range \[K\] in which every present component is
@@ -1044,23 +1378,50 @@ impl DaltonMixture {
             r1.abs() <= FLASH_TOLERANCE * js_max(1.0, s.rho * s.dp_drho / p)
                 && r2.abs() <= FLASH_TOLERANCE
         };
+        // The Newton step (Δ ln ρ, ΔT) at `s`, or `None` on a singular
+        // Jacobian.
+        let step = |s: &MixtureState, rho: f64, r1: f64, r2: f64| {
+            let (e_rho, e_t) = s.flash_partials(input);
+            let j11 = rho * s.dp_drho / p;
+            let j12 = s.dp_dt / p;
+            let j21 = rho * e_rho / e_scale;
+            let j22 = e_t / e_scale;
+            let det = j11 * j22 - j12 * j21;
+            (det.is_finite() && det != 0.0)
+                .then(|| (-(j22 * r1 - j12 * r2) / det, -(-j21 * r1 + j11 * r2) / det))
+        };
+        // A converged state is taken one Newton step further when that
+        // lowers the residual: the step squares the error of a state at the
+        // bar, which leaves the flash at its rounding floor.  The result
+        // then no longer depends on the seed, and the solver's residuals,
+        // in Pa and kg/s, are smooth in the unknowns down to their own
+        // rounding instead of to the bar (1e-13 relative in h is 1e-8 J/kg).
+        let polish = |st: MixtureState, rho: f64, t: f64, r1: f64, r2: f64| {
+            let Some((dl, dt)) = step(&st, rho, r1, r2) else {
+                return st;
+            };
+            let tn = js_clamp(t + dt, t_lo, t_hi);
+            match self.state_rho_t_checked(rho * crate::math::exp(dl), tn, y, transport) {
+                Ok(sn) => {
+                    let (a, b) = resid(&sn);
+                    if a * a + b * b < r1 * r1 + r2 * r2 {
+                        sn
+                    } else {
+                        st
+                    }
+                }
+                Err(_) => st,
+            }
+        };
         let mut st = self.state_rho_t_checked(rho, t, y, transport)?;
         let (mut r1, mut r2) = resid(&st);
         for _ in 0..MAX_FLASH_ITERATIONS {
             if converged(&st, r1, r2) {
-                return Ok(self.with_ph_partials(st, input));
+                return Ok(self.with_ph_partials(polish(st, rho, t, r1, r2), input));
             }
-            let (e_rho, e_t) = st.flash_partials(input);
-            let j11 = rho * st.dp_drho / p;
-            let j12 = st.dp_dt / p;
-            let j21 = rho * e_rho / e_scale;
-            let j22 = e_t / e_scale;
-            let det = j11 * j22 - j12 * j21;
-            if !det.is_finite() || det == 0.0 {
+            let Some((mut dl, mut dt)) = step(&st, rho, r1, r2) else {
                 return Err(MixtureError::SingularJacobian { input, rho, t });
-            }
-            let mut dl = -(j22 * r1 - j12 * r2) / det;
-            let mut dt = -(-j21 * r1 + j11 * r2) / det;
+            };
             let cap = js_max(dl.abs() / MAX_LN_RHO_STEP, dt.abs() / (MAX_REL_T_STEP * t));
             if cap > 1.0 {
                 dl /= cap;
@@ -1088,7 +1449,7 @@ impl DaltonMixture {
             (rho, t, st, r1, r2) = (rn, tn, sn, a, b);
         }
         if converged(&st, r1, r2) {
-            return Ok(self.with_ph_partials(st, input));
+            return Ok(self.with_ph_partials(polish(st, rho, t, r1, r2), input));
         }
         Err(MixtureError::FlashNotConverged {
             input,
@@ -1394,9 +1755,14 @@ const PH_CACHE_CAPACITY: usize = 64;
 /// A [`DaltonMixture`] at a frozen composition, as a [`FluidModel`].
 ///
 /// Capabilities: an enthalpy state with exact `(P, h)` derivatives
-/// (implicit-function partials of the flash); no saturation curve and no
-/// two-phase dome of its own (a condensable component's fog is inside the
-/// mixture state, reported as vapor); no validity box; no ideal-gas
+/// (implicit-function partials of the flash) that can be two-phase
+/// ([`MixtureState::is_two_phase`]): a two-phase state reports the phase
+/// `twoPhase`, its gas-phase mass fraction as its quality, and no c_p, sound
+/// speed or conductivity where the pure real fluid reports none in its dome.
+/// No saturation curve of its own: the dew and bubble points move with the
+/// composition, so the `saturation` methods stay unsupported, and the
+/// closures that need a vapor pressure read the condensable component's
+/// ([`FluidModel::vapor_pressure`]).  No validity box; no ideal-gas
 /// constants, so the constant-γ closures stay out.  `c_p` carries no
 /// derivative: [`PHDerivatives::dcp_dp_h`] is `None`, and the provided
 /// [`FluidModel::state_ph_dual`] freezes it, as it freezes μ.
@@ -1409,7 +1775,7 @@ pub struct MixtureAtComposition {
 
 /// Capabilities of [`MixtureAtComposition`].
 pub const MIXTURE_FLUID_CAPABILITIES: FluidCapabilities = FluidCapabilities {
-    two_phase: false,
+    two_phase: true,
     enthalpy_state: true,
     saturation: false,
     bounded: false,
@@ -1476,11 +1842,10 @@ impl FluidModel for MixtureAtComposition {
     /// [`bounded`](FluidCapabilities::bounded): no `(P, h)` clamp reads it,
     /// and its enthalpy and upper pressure bounds are open.
     fn limits(&self) -> Option<FluidLimits> {
-        let mut pmin: f64 = 1.0;
+        let pmin = self.mixture.pressure_floor(&self.y);
         let (mut tmin, mut tmax) = (f64::NEG_INFINITY, f64::INFINITY);
         for (c, &y) in self.mixture.components.iter().zip(&self.y) {
             if y > 0.0 {
-                pmin = js_max(pmin, c.p_min());
                 tmin = js_max(tmin, c.t_min);
                 tmax = js_min(tmax, c.t_max);
             }
@@ -1519,8 +1884,13 @@ impl FluidModel for MixtureAtComposition {
 
     fn reporting_pt(&self, p: f64, t: f64, prop: ReportingProperty) -> FluidResult<f64> {
         let (st, tr) = self.pt(p, t)?;
+        // A two-phase state has no sound speed or conductivity, as the pure
+        // real fluid has none in its dome.
+        let two_phase = || undefined("sound speed or conductivity in a two-phase state");
         match prop {
             ReportingProperty::Entropy => Ok(st.s),
+            ReportingProperty::SpeedOfSound if st.is_two_phase() => Err(two_phase()),
+            ReportingProperty::ThermalConductivity if st.is_two_phase() => Err(two_phase()),
             ReportingProperty::SpeedOfSound => st.sound_speed.ok_or_else(|| prop.unsupported()),
             ReportingProperty::ThermalConductivity => tr.k.ok_or_else(|| prop.unsupported()),
         }
@@ -1532,10 +1902,10 @@ impl FluidModel for MixtureAtComposition {
         Ok(PHState {
             t: st.t,
             rho: st.rho,
-            quality: None,
+            quality: st.quality(),
             mu: tr.mu.unwrap_or(0.0),
             k: tr.k,
-            cp: st.cp,
+            cp: st.published_cp(),
             phase: st.phase(),
         })
     }
@@ -1570,6 +1940,19 @@ impl FluidModel for MixtureAtComposition {
             return ReportingPropertiesPH::default();
         };
         let (st, tr) = &*v;
+        // A two-phase state has no sound speed or conductivity, as the pure
+        // real fluid has none in its dome (`EosFluid::reporting_ph`), and
+        // its c_p and c_v follow `MixtureState::published_cp`.
+        if st.is_two_phase() {
+            let cp = st.published_cp();
+            return ReportingPropertiesPH {
+                internal_energy: Some(st.u),
+                entropy: Some(st.s),
+                specific_heat: cp,
+                cv: cp.map(|_| st.cv),
+                ..ReportingPropertiesPH::default()
+            };
+        }
         ReportingPropertiesPH {
             internal_energy: Some(st.u),
             entropy: Some(st.s),
@@ -1598,9 +1981,31 @@ impl FluidModel for MixtureAtComposition {
             t: st.t,
             rho: st.rho,
             h: st.h,
-            quality: None,
-            speed_of_sound: st.sound_speed,
+            quality: st.quality(),
+            speed_of_sound: st.published_sound_speed(),
         })
+    }
+
+    fn has_vapor_pressure(&self) -> bool {
+        self.mixture.condensable(&self.y).is_some()
+    }
+
+    /// The vapor pressure of the mixture's condensable component at `t`
+    /// ([`DaltonMixture::condensable`]): the Dalton model has no
+    /// vapor-pressure enhancement and no solubility of the other components
+    /// (module docs), so the condensable boils at its own `P_sat(T)`.
+    fn vapor_pressure(&self, t: f64) -> FluidResult<f64> {
+        let k = self
+            .mixture
+            .condensable(&self.y)
+            .ok_or_else(|| undefined("single condensable component"))?;
+        Ok(self.mixture.components[k].saturation_pressure(t)?)
+    }
+
+    fn condensable_critical_temperature(&self) -> f64 {
+        self.mixture
+            .condensable(&self.y)
+            .map_or(f64::INFINITY, |k| self.mixture.components[k].t_c)
     }
 
     fn as_any(&self) -> &dyn Any {
