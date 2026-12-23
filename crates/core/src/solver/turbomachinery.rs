@@ -220,7 +220,7 @@ pub(crate) fn machine_in_at_state(
 ) -> SolverResult<MachineIn<f64>> {
     let b = &ctx.branches[j];
     let i = b.from_idx;
-    let fluid = &*ctx.node_fluid[i];
+    let fluid = &*ctx.fluid_of(state, i)?;
     let p_in = state.node_p[i];
     let h_in = node_h(ctx, state, i)?;
     let st = safe_state_ph(fluid, p_in, h_in)?;
@@ -243,7 +243,7 @@ pub fn work_by_outlet(ctx: &SolverContext, state: &StepState) -> SolverResult<Ve
     for &j in &ctx.turbomachines {
         let b = &ctx.branches[j];
         let m = machine_in_at_state(ctx, state, j)?;
-        let w = work_into_fluid(b, &*ctx.node_fluid[b.from_idx], &m)?;
+        let w = work_into_fluid(b, &*ctx.fluid_of(state, b.from_idx)?, &m)?;
         out.push((b.to_idx, w));
     }
     for &j in &ctx.pumps {
@@ -280,7 +280,7 @@ pub fn performance(
     j: usize,
 ) -> SolverResult<TurbomachinePerformance> {
     let b = &ctx.branches[j];
-    let fluid = &*ctx.node_fluid[b.from_idx];
+    let fluid = &*ctx.fluid_of(state, b.from_idx)?;
     let m = machine_in_at_state(ctx, state, j)?;
     let inlet = MachineInlet {
         p: m.p_in,

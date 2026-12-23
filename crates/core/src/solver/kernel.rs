@@ -2673,6 +2673,18 @@ impl NewtonKernel {
         }
     }
 
+    /// The mass fractions of mixture node `node` at the iterate (values),
+    /// `None` for a node of a pure fluid.
+    fn iterate_y_values<S: DropScalar, M: Mode<S>>(
+        io: &KernelIo<'_>,
+        mode: &M,
+        node: usize,
+    ) -> Option<Vec<f64>> {
+        io.ctx.node_mixture[node]
+            .and(mode.mixture_y(node))
+            .map(|y| y.iter().map(|v| v.value()).collect())
+    }
+
     /// The fluid model of `node` at the iterate: the composition adapter at
     /// the iterate's Y (values) for a mixture node, else `node_fluid`.  For
     /// the value-only closures, whose dual-path entries are FD-patched over
@@ -2736,11 +2748,24 @@ impl NewtonKernel {
         };
         let sign = if from_is_high { 1.0 } else { -1.0 };
         let turbine = b.turbine()?;
-        let fluid = &ctx.node_fluid[hi];
+        // A mixture inlet expands at the iterate's composition.
+        let fluid = &self.fluid_at_iterate(io, mode, hi)?;
         let gas = ideal_gas(&**fluid);
         if gas.is_none() && matches!(turbine.flow, TurbineFlow::Nozzle(_)) {
             let h = self.node_h_from_x(io, hi, x)?;
-            let inputs = [p_hi.value(), h.value(), p_lo.value()];
+            let mut inputs = vec![p_hi.value(), h.value(), p_lo.value()];
+            let mixture_y = Self::iterate_y_values(io, mode, hi);
+            // The law carries no composition partial: on the dual path a
+            // mixture inlet's row is left to the finite-difference patch
+            // over the node's columns, mass fractions included.
+            if let Some(y) = &mixture_y {
+                if S::HAS_DERIVATIVE {
+                    self.mark_law_fd(io, mode, j, sc);
+                    r[row] = S::constant(0.0);
+                    return Ok(());
+                }
+                inputs.extend_from_slice(y);
+            }
             let memo = self.flow_memo.get_mut();
             if S::HAS_DERIVATIVE {
                 match memo.value_with_partials(j, &inputs, || {
@@ -2783,7 +2808,9 @@ impl NewtonKernel {
         for &j in &ctx.turbomachines {
             let b = &ctx.branches[j];
             let up = b.from_idx;
-            let fluid = &*ctx.node_fluid[up];
+            // A mixture inlet's isentrope is at the iterate's composition.
+            let fluid = &*self.fluid_at_iterate(io, mode, up)?;
+            let mixture_y = Self::iterate_y_values(io, mode, up);
             // The constant-γ and thermally perfect isentropes are closed
             // form in the evaluation scalar; only a real fluid's goes
             // through the memoized (p, s) flash.
@@ -2802,7 +2829,17 @@ impl NewtonKernel {
                 };
             let mut dh_real = None;
             if real && needs_dh {
-                let inputs = [p_in.value(), h_in.value(), p_out.value()];
+                // The isentrope carries no composition partial: on the dual
+                // path a mixture inlet's energy entries are left to the
+                // finite-difference patch, mass-fraction columns included.
+                if S::HAS_DERIVATIVE && mixture_y.is_some() {
+                    out.push((S::constant(0.0), true));
+                    continue;
+                }
+                let mut inputs = vec![p_in.value(), h_in.value(), p_out.value()];
+                if let Some(y) = &mixture_y {
+                    inputs.extend_from_slice(y);
+                }
                 let mut memo = self.work_memo.borrow_mut();
                 if S::HAS_DERIVATIVE {
                     match memo.value_with_partials(j, &inputs, || {
