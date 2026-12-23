@@ -524,8 +524,15 @@ case!(
         ..tol(1.2e-6)
     }
 );
-// Measured 8.37e-8 (.tanks.runTank.qLiquidSide[1]); rain-out 9.8e-8 of its
-// peak (/tanks/runTank/rainOutRate[6]); Newton 1349 → 1349.  The ullage
+// Measured 2.4e-8 (.branches.feedLine.dynamicPressure[2]); the surface heats
+// 1.5e-7 of their peak (/tanks/runTank/qVaporSide[3]); Newton 1409 → 1410.  Both
+// surfaces take the natural-convection law.  Its liquid side ties the surface
+// to the liquid at about 500 W/(m²·K), so the tabular liquid temperature's
+// offset of 3.4e-7 K (TL[1]) moves T_s by 4.9e-7 K, and the early surface
+// heats, h·ΔT with ΔT near 1 K and h ∝ ΔT^(1/3), carry it at 5.8e-7
+// (qVaporSide[1]) and 4.3e-7 (qLiquidSide[1]) relative.  The vapor-side heat
+// changes sign at 0.07 s, so both are held to their peaks, as conductor heat
+// that changes sign is.  The ullage
 // mixture is helium over N₂O vapor that rain-out holds on its saturation
 // line, and the liquid sits on its saturated-liquid line once it flashes, so
 // both zones are dome edges as in the two-zone tank of one fluid; for the
@@ -544,6 +551,8 @@ case!(
                 "/tanks/*/rainOutRate",
                 "/tanks/*/gasIngestionRate",
                 "/tanks/*/evaporationRate",
+                "/tanks/*/qLiquidSide",
+                "/tanks/*/qVaporSide",
             ],
             tol: 2e-7,
         }),
