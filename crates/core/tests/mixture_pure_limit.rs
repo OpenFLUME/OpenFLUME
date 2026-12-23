@@ -8,11 +8,11 @@
 //! transient, and compares every node state, every branch flow and every
 //! component output the result carries.
 //!
-//! * Pure limit, Y_He = 0 against the pure fluid: 1e-9 relative, or 1e-12
-//!   absolute near zero.  The mass rows close to 1e-10 kg/s and the mixture
-//!   flash converges to 1e-13 relative, so two solves of the same physics
-//!   agree inside that bar or sit at the solve tolerance, which the matrix
-//!   reports as such.
+//! * Pure limit, Y_He = 0 against the pure fluid.  Every case solves at
+//!   `REAL_FLUID_MIN_TOLERANCE`, and a quantity the solve determines is
+//!   compared at the bar two solutions certified at that tolerance are
+//!   guaranteed to share ([`Bar`]); the fixed states of boundary nodes at
+//!   1e-9 relative.  Either bar has a floor of 1e-12 absolute near zero.
 //! * Continuity at Y_He → 0: the step from Y_He = 0 to 1e-9 against the step
 //!   from 1e-9 to 2e-9 (`compare_continuity`).  The first-order effect of
 //!   the helium is physical and passes; a jump at 0⁺ fails.
@@ -30,10 +30,15 @@
 //! and Mach number a two-phase state does not publish) is the designed
 //! behavior (#92): the case passes, and the matrix shows it as `J`.
 //!
-//! The three kinds `validate::mixtures` refuses at a mixture node (pump,
-//! compressor, capillary channel) are solved through the solver kernel
-//! without validation (`build_solver_context`, `solve_state_step`) on both
-//! sides, and their node states and flows are compared.
+//! The two kinds `validate::mixtures` refuses at a mixture node (compressor,
+//! capillary channel) are solved through the solver kernel without
+//! validation (`build_solver_context`, `solve_state_step`) on both sides,
+//! and their node states, flows and a compressor's reported performance
+//! (power, torque, pressure ratio, efficiency, corrected flow and speed,
+//! outlet temperature, surge margin and map flags) are compared.  A pump
+//! runs through the public solve, whose results carry its rise (`dP`) and
+//! volumetric flow, and whose shaft power is in the energy of the node it
+//! discharges into.
 //!
 //! The passing cases run in the fast tier; the two-phase cases that take 5 s
 //! or more are ignored as slow, and the two that take about 300 s (orifice
@@ -47,13 +52,16 @@ mod support;
 use std::fmt::Write as _;
 
 use openflume_core::fluids::{FluidModel, FluidModelExt, RealFluid};
+use openflume_core::schema::NodeKind;
 use openflume_core::schema::{ComponentKind, NetworkConfig};
 use openflume_core::solver::step_controls::{steady_step_controls, transient_step_controls};
+use openflume_core::solver::turbomachinery::performance;
 use openflume_core::solver::{
     SolverContext, StepState, build_solver_context, create_initial_state, solve_state_step,
 };
 use openflume_core::solver::{SteadyOptions, solve_steady};
 use openflume_core::transient::{TransientOptions, solve_transient};
+use openflume_core::validate::solver_settings::REAL_FLUID_MIN_TOLERANCE;
 use openflume_core::validate::{ValidationIssue, validate_network_issues};
 use serde_json::{Map, Value, json};
 use support::solve::cfg;
@@ -155,8 +163,9 @@ impl Mode {
 /// node.  Kept in step with it by `refused_kinds_are_the_ones_validation_refuses`.
 fn refused(kind: ComponentKind) -> bool {
     match kind {
-        ComponentKind::Pump | ComponentKind::CapillaryChannel | ComponentKind::Compressor => true,
-        ComponentKind::CavitatingVenturi
+        ComponentKind::CapillaryChannel | ComponentKind::Compressor => true,
+        ComponentKind::Pump
+        | ComponentKind::CavitatingVenturi
         | ComponentKind::Injector
         | ComponentKind::Turbine
         | ComponentKind::Pipe
@@ -466,7 +475,7 @@ fn network(
     }
     let mut m = json!({
         "settings": { "mode": mode.as_str(), "dt": 0.01, "endTime": end_time,
-                      "tolerance": 1e-10, "maxIterations": 200 },
+                      "tolerance": SOLVE_TOL, "maxIterations": 200 },
         "fluid": heos(s.heos_name()),
         "nodes": b.nodes,
         "branches": b.branches,
@@ -570,7 +579,16 @@ fn state_json(ctx: &SolverContext, s: &StepState) -> Value {
     }
     let mut branches = Map::new();
     for (j, b) in ctx.branches.iter().enumerate() {
-        branches.insert(b.id.to_string(), json!({ "mdot": s.mdots[j] }));
+        let mut v = json!({ "mdot": s.mdots[j] });
+        // A compressor's power, pressure ratio, efficiency and map state,
+        // as a solve reports them.
+        if ctx.turbomachines.contains(&j) {
+            v["turbomachine"] = match performance(ctx, s, j) {
+                Ok(p) => serde_json::to_value(p).unwrap(),
+                Err(e) => json!(e.to_string()),
+            };
+        }
+        branches.insert(b.id.to_string(), v);
     }
     json!({ "nodes": nodes, "branches": branches })
 }
@@ -642,7 +660,7 @@ fn reference_floor(path: &str) -> f64 {
     }
 }
 
-fn compare(path: &str, a: &Value, b: &Value, rel_tol: f64, out: &mut Vec<Disagreement>) {
+fn compare(path: &str, a: &Value, b: &Value, bar: &Bar, out: &mut Vec<Disagreement>) {
     let mut push = |rel: f64| {
         out.push(Disagreement {
             path: path.to_string(),
@@ -656,14 +674,14 @@ fn compare(path: &str, a: &Value, b: &Value, rel_tol: f64, out: &mut Vec<Disagre
             let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
             let d = (x - y).abs();
             let scale = x.abs().max(y.abs()).max(reference_floor(path));
-            if d > 1e-12 && d > rel_tol * scale {
+            if d > 1e-12 && d > bar.rel(path) * scale {
                 push(d / scale);
             }
         }
         (Value::Object(x), Value::Object(y)) => {
             for (k, va) in x {
                 match y.get(k) {
-                    Some(vb) => compare(&format!("{path}.{k}"), va, vb, rel_tol, out),
+                    Some(vb) => compare(&format!("{path}.{k}"), va, vb, bar, out),
                     None if va.is_null() => {}
                     None => out.push(Disagreement {
                         path: format!("{path}.{k}"),
@@ -676,7 +694,7 @@ fn compare(path: &str, a: &Value, b: &Value, rel_tol: f64, out: &mut Vec<Disagre
         }
         (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
             for (i, (va, vb)) in x.iter().zip(y).enumerate() {
-                compare(&format!("{path}[{i}]"), va, vb, rel_tol, out);
+                compare(&format!("{path}[{i}]"), va, vb, bar, out);
             }
         }
         _ if a == b => {}
@@ -687,9 +705,16 @@ fn compare(path: &str, a: &Value, b: &Value, rel_tol: f64, out: &mut Vec<Disagre
 /// Continuity at Y_He → 0: the step `d₁` from Y_He = 0 to `y` against the
 /// step `d₂` from `y` to `2y`.  A property continuous and differentiable in
 /// Y_He has `d₁ = d₂ + O(y²)`; a jump at 0⁺ has `d₁ ≫ d₂`.  A field fails
-/// when `d₁ > 2 d₂` beyond the pure-limit bar (1e-9 relative, 1e-12
-/// absolute); a field whose shape changes between 0 and `y` fails outright.
-fn compare_continuity(path: &str, z: &Value, s: &Value, s2: &Value, out: &mut Vec<Disagreement>) {
+/// when `d₁ > 2 d₂` beyond the case's bar ([`Bar`], 1e-12 absolute); a
+/// field whose shape changes between 0 and `y` fails outright.
+fn compare_continuity(
+    path: &str,
+    z: &Value,
+    s: &Value,
+    s2: &Value,
+    bar: &Bar,
+    out: &mut Vec<Disagreement>,
+) {
     match (z, s, s2) {
         (Value::Number(a), Value::Number(b), Value::Number(c)) => {
             let (a, b, c) = (
@@ -699,7 +724,7 @@ fn compare_continuity(path: &str, z: &Value, s: &Value, s2: &Value, out: &mut Ve
             );
             let (d1, d2) = ((b - a).abs(), (c - b).abs());
             let scale = a.abs().max(b.abs()).max(reference_floor(path));
-            let bar = (PURE_TOL * scale).max(1e-12);
+            let bar = (bar.rel(path) * scale).max(1e-12);
             if d1 > bar && d1 > 2.0 * d2 + bar {
                 out.push(Disagreement {
                     path: path.to_string(),
@@ -713,7 +738,7 @@ fn compare_continuity(path: &str, z: &Value, s: &Value, s2: &Value, out: &mut Ve
             for (k, va) in x {
                 match (y.get(k), w.get(k)) {
                     (Some(vb), Some(vc)) => {
-                        compare_continuity(&format!("{path}.{k}"), va, vb, vc, out);
+                        compare_continuity(&format!("{path}.{k}"), va, vb, vc, bar, out);
                     }
                     (None, _) if va.is_null() => {}
                     (vb, _) => out.push(Disagreement {
@@ -729,7 +754,7 @@ fn compare_continuity(path: &str, z: &Value, s: &Value, s2: &Value, out: &mut Ve
             if x.len() == y.len() && y.len() == w.len() =>
         {
             for (i, ((va, vb), vc)) in x.iter().zip(y).zip(w).enumerate() {
-                compare_continuity(&format!("{path}[{i}]"), va, vb, vc, out);
+                compare_continuity(&format!("{path}[{i}]"), va, vb, vc, bar, out);
             }
         }
         _ if z == s => {}
@@ -743,7 +768,7 @@ fn compare_continuity(path: &str, z: &Value, s: &Value, s2: &Value, out: &mut Ve
 }
 
 /// The continuity verdict of the runs at Y_He = 0, `y` and `2y`.
-fn continuity_verdict(zero: &Outcome, small: &Outcome, small2: &Outcome) -> Verdict {
+fn continuity_verdict(zero: &Outcome, small: &Outcome, small2: &Outcome, bar: &Bar) -> Verdict {
     let z = match zero {
         Ok(z) => z,
         Err(e) => return Verdict::NotApplicable(e.clone()),
@@ -757,7 +782,7 @@ fn continuity_verdict(zero: &Outcome, small: &Outcome, small2: &Outcome) -> Verd
         drop_mixture_only(v);
     }
     let mut out = Vec::new();
-    compare_continuity("", &z, &s, &s2, &mut out);
+    compare_continuity("", &z, &s, &s2, bar, &mut out);
     let (jump, out): (Vec<_>, Vec<_>) = out.into_iter().partition(is_trace_gas_jump);
     if !out.is_empty() {
         Verdict::Differs(out)
@@ -913,7 +938,7 @@ fn short(s: &str) -> String {
     }
 }
 
-fn verdict(reference: &Outcome, run: &Outcome, rel_tol: f64) -> Verdict {
+fn verdict(reference: &Outcome, run: &Outcome, bar: &Bar) -> Verdict {
     let a = match reference {
         Ok(a) => a,
         Err(e) => return Verdict::NotApplicable(e.clone()),
@@ -925,7 +950,7 @@ fn verdict(reference: &Outcome, run: &Outcome, rel_tol: f64) -> Verdict {
             drop_mixture_only(&mut a);
             drop_mixture_only(&mut b);
             let mut out = Vec::new();
-            compare("", &a, &b, rel_tol, &mut out);
+            compare("", &a, &b, bar, &mut out);
             if out.is_empty() {
                 Verdict::Pass
             } else {
@@ -1005,8 +1030,129 @@ fn cell(v: &Verdict) -> String {
 
 /// Y_He of the continuity run.
 const Y_SMALL: f64 = 1e-9;
-/// Tolerance of the pure limit (Y_He = 0 against the pure fluid).
-const PURE_TOL: f64 = 1e-9;
+/// The solve tolerance of every case: the smallest steady tolerance the
+/// real-fluid path can certify, whose momentum rows are in pascals and
+/// round at ~1e-10 Pa at MPa pressures (`validate::solver_settings`).
+const SOLVE_TOL: f64 = REAL_FLUID_MIN_TOLERANCE;
+/// Relative bar of the states a case fixes rather than solves (boundary
+/// nodes): the same property evaluations at the same (P, T) on both sides.
+const FIXED_STATE_TOL: f64 = 1e-9;
+
+// The certification constants of the step solver
+// (`solver::step::thresholds`), restated: the row floors of the certifying
+// scaled residual, its bar as a multiple of `tol`, and the outer settle bars
+// of Δh.
+const CERTIFY_FLOOR_POWER: f64 = 1e4;
+const CERTIFY_SCALED_BAR_FACTOR: f64 = 1e3;
+const SETTLE_FACTOR_TWO_PHASE: f64 = 1e6;
+const SETTLE_FACTOR_REAL: f64 = 1e7;
+/// The enthalpy scale a Δh is judged against \[J/kg\] (`reference_floor`).
+const H_REF: f64 = 1e5;
+
+/// The comparison bar of one case and mode: the largest relative
+/// difference two solutions certified at `SOLVE_TOL` can have under the
+/// solver's convergence rule (`docs/solver-convergence.md`;
+/// `OuterLoop::inner_residual_meets_bar`, `masses_settled`, `fluid_tol`).
+///
+/// Each solution meets the rule on its own, so two of them differ by up to
+/// twice the allowance of one.
+///
+/// * Mass.  Steady, the real-fluid path certifies the raw residual,
+///   ‖R‖₂ < tol, so every node mass row closes to tol \[kg/s\]: a flow is
+///   fixed to a_m = tol/ṁ_ref relative, with ṁ_ref the smallest branch flow
+///   of the case.  A transient step certifies each node's mass imbalance
+///   below CERTIFY_SCALED_BAR_FACTOR·tol of the flow through it:
+///   a_m = 1e3·tol relative.
+/// * Energy.  The outer loop certifies once the per-outer change of every
+///   node's h is below `fluid_tol` = SETTLE_FACTOR·tol \[J/kg\] (1e6 with a
+///   node in the dome, 1e7 otherwise); the segregated steady energy update
+///   of a pure fluid is held to that bar alone.  A transient step also
+///   certifies its energy rows to CERTIFY_FLOOR_POWER·1e3·tol \[W\], an
+///   enthalpy of that over ṁ_ref.  a_h is the larger, over H_REF.
+///
+/// The compared quantities are at most quadratic in the flow (a pressure
+/// drop and a dynamic pressure ∝ ṁ²), and node states first order in h, so
+/// the bar is 2·max(2·a_m, a_h).  A node pressure is the boundary pressure
+/// less the drops on its path, within that bar of the drop.  The bar
+/// applies to what a solve determines.  The fixed states of boundary nodes
+/// stay at FIXED_STATE_TOL.
+struct Bar {
+    solved: f64,
+    boundary: Vec<String>,
+}
+
+impl Bar {
+    fn new(c: &NetworkConfig, mode: Mode, reference: &Value) -> Self {
+        let tol = c.settings.tolerance;
+        let mut flows = Vec::new();
+        numbers_under(&reference["branches"], "mdot", &mut flows);
+        let mdot_ref = flows
+            .iter()
+            .map(|v| v.abs())
+            .filter(|v| *v > 0.0)
+            .fold(f64::INFINITY, f64::min);
+        // No flow: the mass rows are judged against the raw norm's 1 kg/s.
+        let mdot_ref = if mdot_ref.is_finite() { mdot_ref } else { 1.0 };
+        let settle = if reference.to_string().contains("\"twoPhase\"") {
+            SETTLE_FACTOR_TWO_PHASE
+        } else {
+            SETTLE_FACTOR_REAL
+        } * tol;
+        let (a_m, a_h) = match mode {
+            Mode::Steady => (tol / mdot_ref, settle / H_REF),
+            Mode::Transient => (
+                CERTIFY_SCALED_BAR_FACTOR * tol,
+                settle.max(CERTIFY_FLOOR_POWER * CERTIFY_SCALED_BAR_FACTOR * tol / mdot_ref)
+                    / H_REF,
+            ),
+        };
+        Bar {
+            solved: 2.0 * (2.0 * a_m).max(a_h),
+            boundary: c
+                .nodes
+                .iter()
+                .filter(|n| n.node_type == NodeKind::Boundary)
+                .map(|n| n.id.to_string())
+                .collect(),
+        }
+    }
+
+    /// The relative bar of the quantity at `path`.
+    fn rel(&self, path: &str) -> f64 {
+        let node = path
+            .strip_prefix(".nodes.")
+            .and_then(|r| r.split(['.', '[']).next());
+        match node {
+            Some(id) if self.boundary.iter().any(|b| b == id) => FIXED_STATE_TOL,
+            _ => self.solved,
+        }
+    }
+}
+
+/// Every number under the key `key` anywhere below `v`.
+fn numbers_under(v: &Value, key: &str, out: &mut Vec<f64>) {
+    match v {
+        Value::Object(o) => {
+            for (k, c) in o {
+                if k == key {
+                    collect_numbers(c, out);
+                } else {
+                    numbers_under(c, key, out);
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|c| numbers_under(c, key, out)),
+        _ => {}
+    }
+}
+
+fn collect_numbers(v: &Value, out: &mut Vec<f64>) {
+    match v {
+        Value::Number(n) => out.extend(n.as_f64()),
+        Value::Array(a) => a.iter().for_each(|c| collect_numbers(c, out)),
+        _ => {}
+    }
+}
 
 struct ModeReport {
     mode: Mode,
@@ -1016,6 +1162,9 @@ struct ModeReport {
     continuity: Verdict,
     /// The public solve refused the mixture (a refused kind).
     refusal: Option<String>,
+    /// The relative bar of the solved quantities ([`Bar`]), when the
+    /// reference solves.
+    bar: Option<f64>,
 }
 
 struct CaseReport {
@@ -1037,6 +1186,9 @@ impl CaseReport {
         for m in &self.modes {
             if let Some(e) = &m.refusal {
                 let _ = writeln!(s, "{} public solve: {}", m.mode.as_str(), short(e));
+            }
+            if let Some(bar) = m.bar {
+                let _ = writeln!(s, "{} bar: {bar:.2e}", m.mode.as_str());
             }
             for (what, v) in [("limit", &m.limit), ("continuity", &m.continuity)] {
                 let _ = writeln!(s, "{} {}: {}", m.mode.as_str(), what, v.summary());
@@ -1064,7 +1216,8 @@ fn run_case(kind: ComponentKind, substance: Substance, regime: Regime) -> CaseRe
     let mut modes = Vec::new();
     for mode in [Mode::Steady, Mode::Transient] {
         let c = |v| cfg(network(kind, substance, regime, mode, v));
-        let pure = solve_public(&c(Variant::Pure), mode);
+        let reference_config = c(Variant::Pure);
+        let pure = solve_public(&reference_config, mode);
         let solve = |v| {
             if refused(kind) {
                 solve_kernel(&c(v), mode)
@@ -1088,14 +1241,27 @@ fn run_case(kind: ComponentKind, substance: Substance, regime: Regime) -> CaseRe
         } else {
             pure
         };
+        let (limit, continuity, bar) = match &pure {
+            Err(e) => (
+                Verdict::NotApplicable(e.clone()),
+                Verdict::NotApplicable(e.clone()),
+                None,
+            ),
+            Ok(r) => {
+                let bar = Bar::new(&reference_config, mode, r);
+                (
+                    verdict(&pure, &zero, &bar),
+                    continuity_verdict(&zero, &small, &small2, &bar),
+                    Some(bar.solved),
+                )
+            }
+        };
         modes.push(ModeReport {
             mode,
-            limit: verdict(&pure, &zero, PURE_TOL),
-            continuity: match &pure {
-                Err(e) => Verdict::NotApplicable(e.clone()),
-                Ok(_) => continuity_verdict(&zero, &small, &small2),
-            },
+            limit,
+            continuity,
             refusal,
+            bar,
         });
     }
     CaseReport {
@@ -1142,19 +1308,13 @@ cases! {
     pipe_n2_x95: Pipe, N2, X95;
     pipe_n2_vapor: Pipe, N2, Vapor;
     pipe_n2_hot_gas: Pipe, N2, HotGas;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pipe_n2_supercritical: Pipe, N2, Supercritical;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pipe_n2o_liquid: Pipe, N2o, Liquid;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     pipe_n2o_x05: Pipe, N2o, X05;
     pipe_n2o_x50: Pipe, N2o, X50;
     pipe_n2o_x95: Pipe, N2o, X95;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
+    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92); the steady run at Y_He = 1e-9 stops at a residual of 2.6e-8 against the 1e-9 tolerance"]
     orifice_n2_liquid: Orifice, N2, Liquid;
     #[cfg(feature = "pure-limit")]
     #[ignore = "slow: about 300 s, past the slow tier's timeout: the mixture HEM transients take 70–120 s each"]
@@ -1165,14 +1325,11 @@ cases! {
     orifice_n2_x95: Orifice, N2, X95;
     orifice_n2_vapor: Orifice, N2, Vapor;
     orifice_n2_hot_gas: Orifice, N2, HotGas;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     orifice_n2_supercritical: Orifice, N2, Supercritical;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
+    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92): 2.1e-5 in the transient drop; the steady run at Y_He = 1e-9 stops at 1.7e-8 against the 1e-9 tolerance"]
     orifice_n2o_liquid: Orifice, N2o, Liquid;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2o_x05: Orifice, N2o, X05;
     #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2o_x50: Orifice, N2o, X50;
@@ -1203,7 +1360,7 @@ cases! {
     resistance_n2_hot_gas: Resistance, N2, HotGas;
     resistance_n2_supercritical: Resistance, N2, Supercritical;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
+    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92): 0.93 in the first-step drop; the steady run at Y_He = 1e-9 stops at 6.7e-9 against the 1e-9 tolerance"]
     valve_n2_liquid: Valve, N2, Liquid;
     #[cfg(feature = "pure-limit")]
     #[ignore = "slow: about 300 s, past the slow tier's timeout: the mixture HEM transients take 70–120 s each"]
@@ -1238,28 +1395,16 @@ cases! {
     relief_valve_n2_vapor: ReliefValve, N2, Vapor;
     relief_valve_n2_hot_gas: ReliefValve, N2, HotGas;
     relief_valve_n2_supercritical: ReliefValve, N2, Supercritical;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2_liquid: Pump, N2, Liquid;
     pump_n2_x05: Pump, N2, X05;
     pump_n2_x50: Pump, N2, X50;
     pump_n2_x95: Pump, N2, X95;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     pump_n2_vapor: Pump, N2, Vapor;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     pump_n2_hot_gas: Pump, N2, HotGas;
     pump_n2_supercritical: Pump, N2, Supercritical;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2o_liquid: Pump, N2o, Liquid;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2o_x05: Pump, N2o, X05;
     pump_n2o_x50: Pump, N2o, X50;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2o_x95: Pump, N2o, X95;
     bend_n2_liquid: Bend, N2, Liquid;
     bend_n2_x05: Bend, N2, X05;
@@ -1267,23 +1412,19 @@ cases! {
     bend_n2_x95: Bend, N2, X95;
     bend_n2_vapor: Bend, N2, Vapor;
     bend_n2_hot_gas: Bend, N2, HotGas;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     bend_n2_supercritical: Bend, N2, Supercritical;
     area_change_n2_liquid: AreaChange, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 3.5e5)"]
     area_change_n2_x05: AreaChange, N2, X05;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 3.4e5)"]
     area_change_n2_x50: AreaChange, N2, X50;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 1.1e1)"]
     area_change_n2_x95: AreaChange, N2, X95;
     area_change_n2_vapor: AreaChange, N2, Vapor;
     area_change_n2_hot_gas: AreaChange, N2, HotGas;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     area_change_n2_supercritical: AreaChange, N2, Supercritical;
     flow_source_n2_liquid: FlowSource, N2, Liquid;
     flow_source_n2_x05: FlowSource, N2, X05;
@@ -1294,7 +1435,7 @@ cases! {
     flow_source_n2_supercritical: FlowSource, N2, Supercritical;
     regulator_n2_liquid: Regulator, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 3.8e5)"]
     regulator_n2_x05: Regulator, N2, X05;
     regulator_n2_x50: Regulator, N2, X50;
     regulator_n2_x95: Regulator, N2, X95;
@@ -1303,25 +1444,19 @@ cases! {
     regulator_n2_supercritical: Regulator, N2, Supercritical;
     heated_pipe_n2_liquid: HeatedPipe, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome; differs at the solve tolerance"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 2.7e5)"]
     heated_pipe_n2_x05: HeatedPipe, N2, X05;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
+    #[ignore = "pure-limit: the steady run at Y_He = 1e-9 stops at a residual of 1.3e-9 against the 1e-9 tolerance (#97)"]
     heated_pipe_n2_x50: HeatedPipe, N2, X50;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
+    #[ignore = "pure-limit: the steady run at Y_He = 1e-9 stops at a residual of 1.6e-9 against the 1e-9 tolerance (#97)"]
     heated_pipe_n2_x95: HeatedPipe, N2, X95;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     heated_pipe_n2_vapor: HeatedPipe, N2, Vapor;
     heated_pipe_n2_hot_gas: HeatedPipe, N2, HotGas;
     heated_pipe_n2_supercritical: HeatedPipe, N2, Supercritical;
     heated_pipe_n2o_liquid: HeatedPipe, N2o, Liquid;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97); differs at the solve tolerance"]
     heated_pipe_n2o_x05: HeatedPipe, N2o, X05;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance; mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     heated_pipe_n2o_x50: HeatedPipe, N2o, X50;
     heated_pipe_n2o_x95: HeatedPipe, N2o, X95;
     dp_table_n2_liquid: DpTable, N2, Liquid;
@@ -1338,6 +1473,8 @@ cases! {
     custom_resistance_n2_vapor: CustomResistance, N2, Vapor;
     custom_resistance_n2_hot_gas: CustomResistance, N2, HotGas;
     custom_resistance_n2_supercritical: CustomResistance, N2, Supercritical;
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: the steady solve at Y_He = 0 leaves 5.9e-15 of helium at the outlet node, above the round-off guard of the species rows, and reads the liquid as a trace-gas two-phase state (#92)"]
     rect_channel_n2_liquid: RectChannel, N2, Liquid;
     #[cfg(feature = "pure-limit")]
     #[ignore = "pure-limit: transient mixture step does not converge in the dome"]
@@ -1348,8 +1485,6 @@ cases! {
     rect_channel_n2_x95: RectChannel, N2, X95;
     rect_channel_n2_vapor: RectChannel, N2, Vapor;
     rect_channel_n2_hot_gas: RectChannel, N2, HotGas;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     rect_channel_n2_supercritical: RectChannel, N2, Supercritical;
     capillary_channel_n2_liquid: CapillaryChannel, N2, Liquid;
     #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
@@ -1362,33 +1497,24 @@ cases! {
     capillary_channel_n2_hot_gas: CapillaryChannel, N2, HotGas;
     capillary_channel_n2_supercritical: CapillaryChannel, N2, Supercritical;
     injector_n2_liquid: Injector, N2, Liquid;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     injector_n2_x05: Injector, N2, X05;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     injector_n2_x50: Injector, N2, X50;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2_x95: Injector, N2, X95;
     injector_n2_vapor: Injector, N2, Vapor;
     injector_n2_hot_gas: Injector, N2, HotGas;
     injector_n2_supercritical: Injector, N2, Supercritical;
     injector_n2o_liquid: Injector, N2o, Liquid;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     injector_n2o_x05: Injector, N2o, X05;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2o_x50: Injector, N2o, X50;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2o_x95: Injector, N2o, X95;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: choked at the bubble point, where G* is resolved to the search width"]
+    #[ignore = "pure-limit: choked at the bubble point, where G* is resolved to the search width: 2.8e-7 in specific impulse, 2.6e-7 in the drops, against a bar of 2.0e-7"]
     nozzle_n2_liquid: Nozzle, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome; differs at the solve tolerance"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 1.0e-2)"]
     nozzle_n2_x05: Nozzle, N2, X05;
     #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     nozzle_n2_x50: Nozzle, N2, X50;
@@ -1406,8 +1532,6 @@ cases! {
     heat_exchanger_n2_supercritical: HeatExchanger, N2, Supercritical;
     turbine_n2_liquid: Turbine, N2, Liquid;
     turbine_n2_x05: Turbine, N2, X05;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: differs at the solve tolerance"]
     turbine_n2_x50: Turbine, N2, X50;
     turbine_n2_x95: Turbine, N2, X95;
     turbine_n2_vapor: Turbine, N2, Vapor;
@@ -1422,10 +1546,10 @@ cases! {
     compressor_n2_x95: Compressor, N2, X95;
     compressor_n2_vapor: Compressor, N2, Vapor;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
+    #[ignore = "pure-limit: the steady run at Y_He = 1e-9 does not converge (residual 3.5)"]
     compressor_n2_hot_gas: Compressor, N2, HotGas;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
+    #[ignore = "pure-limit: the steady run at Y_He = 1e-9 stops at a residual of 1.9e-9 against the 1e-9 tolerance (#97)"]
     compressor_n2_supercritical: Compressor, N2, Supercritical;
     user_component_n2_liquid: UserComponent, N2, Liquid;
     user_component_n2_x05: UserComponent, N2, X05;

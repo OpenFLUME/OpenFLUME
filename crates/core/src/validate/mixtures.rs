@@ -3,12 +3,11 @@
 //!
 //! A mixture node carries its composition as unknowns of the Newton system
 //! (`solver::kernel` species rows), and its properties come from the Dalton
-//! model at that composition (`fluids::real_mixture`).  Components whose
-//! closure needs a single substance (a pump's liquid, a compressor map's
-//! gas, the capillary channel's incompressible liquid), the phase-selective
-//! draw and the correlation layer read the node through one fixed fluid
-//! model, so they are refused at a mixture node instead of being evaluated
-//! at a composition the node no longer has.
+//! model at that composition (`fluids::real_mixture`).  The capillary
+//! channel needs an incompressible liquid, and the phase-selective draw and
+//! the correlation layer read the node through one fixed fluid model, so
+//! they are refused at a mixture node instead of being evaluated at a
+//! composition the node no longer has.
 
 use std::collections::HashSet;
 
@@ -27,11 +26,14 @@ use crate::schema::{
 /// at its composition; the nozzle and the turbine, which expand the mixture
 /// on its isentrope at frozen composition; and the cavitating venturi and
 /// the injector, which read the vapor pressure of the mixture's single
-/// condensable component (`FluidModel::vapor_pressure`).  Each matches the
-/// pure fluid at Y = 0 of the other components
-/// (`tests/mixture_pure_limit.rs`).  The pump and the compressor are
-/// refused: their mixture solves do not reach the 1e-10 bar of that check
-/// at a liquid feed or above the critical temperature.
+/// condensable component (`FluidModel::vapor_pressure`); and the pump,
+/// whose rise reads the volumetric flow at the upstream mixture density.
+/// The turbomachines read the inlet at the iterate's composition.  Each
+/// matches the pure fluid at Y = 0 of the other components
+/// (`tests/mixture_pure_limit.rs`).  The compressor is refused: fed by
+/// nitrogen above its critical temperature with a 1e-9 trace of helium, its
+/// steady mixture solve does not converge (residual 3.5 at 1 MPa, 1.9e-9
+/// against the 1e-9 tolerance at 5 MPa) where the pure solve does.
 fn supports_mixture(kind: ComponentKind) -> bool {
     match kind {
         ComponentKind::Pipe
@@ -54,8 +56,9 @@ fn supports_mixture(kind: ComponentKind) -> bool {
         | ComponentKind::Nozzle
         | ComponentKind::CavitatingVenturi
         | ComponentKind::Injector
-        | ComponentKind::Turbine => true,
-        ComponentKind::Pump | ComponentKind::CapillaryChannel | ComponentKind::Compressor => false,
+        | ComponentKind::Turbine
+        | ComponentKind::Pump => true,
+        ComponentKind::CapillaryChannel | ComponentKind::Compressor => false,
     }
 }
 
