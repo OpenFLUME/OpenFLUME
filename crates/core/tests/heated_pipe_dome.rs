@@ -715,3 +715,33 @@ fn a_heated_pipe_at_a_pure_nitrogen_mixture_stream_takes_the_pure_fluids_heat() 
         assert!(rel(qm, qp) < 1e-9, "h {h}: mixture {qm} vs pure {qp}");
     }
 }
+
+#[test]
+fn the_heat_through_dry_out_is_continuous_as_helium_vanishes() {
+    // A dome inlet that dries out, one near the dew edge, and a subcooled
+    // liquid, as He–N₂ streams at Y_He = 0, 1e-9 and 2e-9.  Continuity at
+    // Y_He → 0, as `mixture_pure_limit`'s: the step from 0 to 1e-9 is at
+    // most twice the step from 1e-9 to 2e-9 plus 1e-9 of Q (a jump at 0⁺
+    // makes the first step the larger; the flashes resolve Q to about
+    // 1e-12).  At Y_He = 1e-2 the bubble edge lies below nitrogen's triple
+    // point and the heat is still finite.
+    let f = n2();
+    let mix = Arc::new(DaltonMixture::new(&["Helium", "Nitrogen"]).unwrap());
+    let at = |yh: f64| -> SharedFluid { Arc::new(mix.at_composition(&[yh, 1.0 - yh]).unwrap()) };
+    for (h, mdot, ua, t_w) in [
+        (f.enthalpy_pq(P, 0.5).unwrap(), 2e-4, UA, 120.0),
+        (f.enthalpy_pq(P, 0.98).unwrap(), 1e-4, 20.0, 120.0),
+        (f.enthalpy(P, 80.0).unwrap(), 1e-4, 20.0, 120.0),
+    ] {
+        let hp = pipe_with(ua, t_w);
+        let q: Vec<f64> = [0.0, 1e-9, 2e-9]
+            .iter()
+            .map(|&yh| heat_at(&hp, &at(yh), mdot, h))
+            .collect();
+        let (d1, d2) = ((q[1] - q[0]).abs(), (q[2] - q[1]).abs());
+        assert!(d1 <= 2.0 * d2 + 1e-9 * q[0].abs(), "h {h}: {q:?}");
+        assert!(d1 > 0.0, "h {h}: the helium moves the heat");
+        assert!(rel(q[0], heat_at(&hp, &f, mdot, h)) < 1e-9, "h {h}");
+        assert!(heat_at(&hp, &at(1e-2), mdot, h).is_finite(), "h {h}");
+    }
+}

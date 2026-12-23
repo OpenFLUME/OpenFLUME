@@ -13,9 +13,9 @@ authors.workspace = true
 default = []
 # Enables the scientific/expensive test targets (the old `test:all` tier).
 scientific = []
-# Builds the mixture pure-limit conformance diagnostic
-# (`tests/mixture_pure_limit.rs`).  Its known failures are ignored cases, so
-# it stays out of `scientific`, whose slow tier runs every ignored case.
+# Adds the known failures of the mixture pure-limit conformance check
+# (`tests/mixture_pure_limit.rs`) as ignored cases, and its matrix.  It stays
+# out of `scientific`, whose slow tier runs every ignored case.
 pure-limit = []
 
 [dependencies]
@@ -117,6 +117,3 @@ required-features = ["scientific"]
 name = "tabular_vs_heos"
 required-features = ["scientific"]
 
-[[test]]
-name = "mixture_pure_limit"
-required-features = ["pure-limit"]

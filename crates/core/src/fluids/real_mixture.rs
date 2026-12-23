@@ -572,6 +572,21 @@ pub struct MixtureEdges {
     pub dew: MixtureEdge,
 }
 
+/// The edge residual `p_sat(T) + Σ_j p_j − p` at a trial temperature, the
+/// condensable's saturated state there, and the other components' mass
+/// fractions and states ([`DaltonMixture::saturation_edges`]).
+type EdgeAt = (f64, PhaseRead, Vec<(f64, ComponentState)>);
+
+/// Where the edge root of [`DaltonMixture::saturation_edges`] lies on the
+/// condensable's temperature range.
+enum EdgeRoot {
+    At(MixtureEdge),
+    /// The edge's pressure is below `p` up to the critical temperature.
+    AboveCritical,
+    /// The edge's pressure is above `p` from the lowest temperature on.
+    BelowRange,
+}
+
 /// Iteration cap of the edge temperature root (it closes in about ten).
 const EDGE_MAX_ITER: usize = 200;
 /// Fraction of the condensable's critical temperature below which the
@@ -973,34 +988,59 @@ impl DaltonMixture {
     /// condensable's lowest temperature and its critical temperature; when
     /// even the critical temperature leaves it below `p`, the condensable
     /// cannot be saturated at `p`, as a pure fluid above its critical
-    /// pressure.  With one present component the root is `T_sat(p)` and
-    /// the edges are the pure fluid's.
+    /// pressure.  When even the lowest temperature leaves the dew side
+    /// above `p`, the condensable is a vapor at every temperature of its
+    /// range on the isobar and there is no dome either.  When only the
+    /// bubble side is above `p` there, the other components' partial
+    /// pressure over the liquid exceeds `p` at every temperature: the
+    /// condensable is inside its dome down to its lowest temperature, and
+    /// the bubble edge is the isobar's state at that temperature.  With one
+    /// present component the root is `T_sat(p)` and the edges are the pure
+    /// fluid's.
     pub fn saturation_edges(&self, p: f64, y: &[f64]) -> FluidResult<Option<MixtureEdges>> {
         self.check_y(y)?;
         let Some(k) = self.condensable(y) else {
             return Ok(None);
         };
-        let Some(bubble) = self.edge(p, y, k, 0.0)? else {
+        let EdgeRoot::At(dew) = self.edge(p, y, k, 1.0)? else {
             return Ok(None);
         };
-        let Some(dew) = self.edge(p, y, k, 1.0)? else {
-            return Ok(None);
+        let bubble = match self.edge(p, y, k, 0.0)? {
+            EdgeRoot::At(e) => e,
+            EdgeRoot::AboveCritical => return Ok(None),
+            EdgeRoot::BelowRange => self.lowest_dome_state(p, y, k, &dew)?,
         };
         Ok(Some(MixtureEdges { bubble, dew }))
     }
 
-    /// The edge of quality `q` of condensable `k` ([`Self::saturation_edges`]).
-    fn edge(
+    /// The bubble edge of a composition whose condensable `k` is inside its
+    /// dome down to its lowest temperature on the isobar `p`
+    /// ([`Self::saturation_edges`]): the state at that temperature.  No
+    /// liquid side exists; its c_p is the dome chord's
+    /// `(h_dew − h)/(T_dew − T)`, so `T(h)` continues linearly below the
+    /// edge, and only an enthalpy below the components' range reaches it.
+    fn lowest_dome_state(
         &self,
         p: f64,
         y: &[f64],
         k: usize,
-        q: f64,
-    ) -> Result<Option<MixtureEdge>, MixtureError> {
+        dew: &MixtureEdge,
+    ) -> FluidResult<MixtureEdge> {
+        let t = self.components[k].t_min;
+        let st = self.state_pt_mix(p, t, y, false)?;
+        Ok(MixtureEdge {
+            t,
+            h: st.h,
+            cp: (dew.h - st.h) / (dew.t - t),
+        })
+    }
+
+    /// The edge of quality `q` of condensable `k` ([`Self::saturation_edges`]).
+    fn edge(&self, p: f64, y: &[f64], k: usize, q: f64) -> Result<EdgeRoot, MixtureError> {
         let c = &self.components[k];
         // The others' partial pressures and state at the condensable's
         // saturated state at `t`.
-        let at = |t: f64| -> Result<(f64, PhaseRead, Vec<(f64, ComponentState)>), MixtureError> {
+        let at = |t: f64| -> Result<EdgeAt, MixtureError> {
             let sat = c.saturated(t, q)?;
             let rho = sat.rho / y[k];
             let mut total = sat.p;
@@ -1018,13 +1058,11 @@ impl DaltonMixture {
         let (mut lo, mut hi) = (c.t_min, EDGE_T_CRIT_FRACTION * c.t_c);
         let (mut f_lo, _, _) = at(lo)?;
         let (mut f_hi, _, _) = at(hi)?;
-        if !(f_hi >= 0.0) {
-            return Ok(None);
+        if f_hi.is_nan() || f_hi < 0.0 {
+            return Ok(EdgeRoot::AboveCritical);
         }
-        if !(f_lo <= 0.0) {
-            return Err(MixtureError::Undefined(
-                "saturation edge at this pressure (below the condensable's triple point)",
-            ));
+        if f_lo.is_nan() || f_lo > 0.0 {
+            return Ok(EdgeRoot::BelowRange);
         }
         // Regula falsi with the Illinois modification (Dowell & Jarratt,
         // BIT 11:168, 1971), bisecting when the interpolate leaves the
@@ -1078,11 +1116,24 @@ impl DaltonMixture {
             dp_dt += cs.dp_dt;
             dp_drho += yj * cs.dp_drho;
         }
-        Ok(Some(MixtureEdge {
+        Ok(EdgeRoot::At(MixtureEdge {
             t,
             h,
             cp: cv + t * dp_dt * dp_dt / (rho * rho * dp_drho),
         }))
+    }
+
+    /// The highest lowest-valid pressure of the components present in `y`
+    /// \[Pa\], at least 1 Pa: with one present component the pure real
+    /// fluid's lower pressure bound (`clamp::compute_fluid_limits`).
+    pub fn pressure_floor(&self, y: &[f64]) -> f64 {
+        let mut pmin: f64 = 1.0;
+        for (c, &v) in self.components.iter().zip(y) {
+            if v > 0.0 {
+                pmin = js_max(pmin, c.p_min());
+            }
+        }
+        pmin
     }
 
     /// Temperature range \[K\] in which every present component is
@@ -1327,23 +1378,50 @@ impl DaltonMixture {
             r1.abs() <= FLASH_TOLERANCE * js_max(1.0, s.rho * s.dp_drho / p)
                 && r2.abs() <= FLASH_TOLERANCE
         };
+        // The Newton step (Δ ln ρ, ΔT) at `s`, or `None` on a singular
+        // Jacobian.
+        let step = |s: &MixtureState, rho: f64, r1: f64, r2: f64| {
+            let (e_rho, e_t) = s.flash_partials(input);
+            let j11 = rho * s.dp_drho / p;
+            let j12 = s.dp_dt / p;
+            let j21 = rho * e_rho / e_scale;
+            let j22 = e_t / e_scale;
+            let det = j11 * j22 - j12 * j21;
+            (det.is_finite() && det != 0.0)
+                .then(|| (-(j22 * r1 - j12 * r2) / det, -(-j21 * r1 + j11 * r2) / det))
+        };
+        // A converged state is taken one Newton step further when that
+        // lowers the residual: the step squares the error of a state at the
+        // bar, which leaves the flash at its rounding floor.  The result
+        // then no longer depends on the seed, and the solver's residuals,
+        // in Pa and kg/s, are smooth in the unknowns down to their own
+        // rounding instead of to the bar (1e-13 relative in h is 1e-8 J/kg).
+        let polish = |st: MixtureState, rho: f64, t: f64, r1: f64, r2: f64| {
+            let Some((dl, dt)) = step(&st, rho, r1, r2) else {
+                return st;
+            };
+            let tn = js_clamp(t + dt, t_lo, t_hi);
+            match self.state_rho_t_checked(rho * crate::math::exp(dl), tn, y, transport) {
+                Ok(sn) => {
+                    let (a, b) = resid(&sn);
+                    if a * a + b * b < r1 * r1 + r2 * r2 {
+                        sn
+                    } else {
+                        st
+                    }
+                }
+                Err(_) => st,
+            }
+        };
         let mut st = self.state_rho_t_checked(rho, t, y, transport)?;
         let (mut r1, mut r2) = resid(&st);
         for _ in 0..MAX_FLASH_ITERATIONS {
             if converged(&st, r1, r2) {
-                return Ok(self.with_ph_partials(st, input));
+                return Ok(self.with_ph_partials(polish(st, rho, t, r1, r2), input));
             }
-            let (e_rho, e_t) = st.flash_partials(input);
-            let j11 = rho * st.dp_drho / p;
-            let j12 = st.dp_dt / p;
-            let j21 = rho * e_rho / e_scale;
-            let j22 = e_t / e_scale;
-            let det = j11 * j22 - j12 * j21;
-            if !det.is_finite() || det == 0.0 {
+            let Some((mut dl, mut dt)) = step(&st, rho, r1, r2) else {
                 return Err(MixtureError::SingularJacobian { input, rho, t });
-            }
-            let mut dl = -(j22 * r1 - j12 * r2) / det;
-            let mut dt = -(-j21 * r1 + j11 * r2) / det;
+            };
             let cap = js_max(dl.abs() / MAX_LN_RHO_STEP, dt.abs() / (MAX_REL_T_STEP * t));
             if cap > 1.0 {
                 dl /= cap;
@@ -1371,7 +1449,7 @@ impl DaltonMixture {
             (rho, t, st, r1, r2) = (rn, tn, sn, a, b);
         }
         if converged(&st, r1, r2) {
-            return Ok(self.with_ph_partials(st, input));
+            return Ok(self.with_ph_partials(polish(st, rho, t, r1, r2), input));
         }
         Err(MixtureError::FlashNotConverged {
             input,
@@ -1764,11 +1842,10 @@ impl FluidModel for MixtureAtComposition {
     /// [`bounded`](FluidCapabilities::bounded): no `(P, h)` clamp reads it,
     /// and its enthalpy and upper pressure bounds are open.
     fn limits(&self) -> Option<FluidLimits> {
-        let mut pmin: f64 = 1.0;
+        let pmin = self.mixture.pressure_floor(&self.y);
         let (mut tmin, mut tmax) = (f64::NEG_INFINITY, f64::INFINITY);
         for (c, &y) in self.mixture.components.iter().zip(&self.y) {
             if y > 0.0 {
-                pmin = js_max(pmin, c.p_min());
                 tmin = js_max(tmin, c.t_min);
                 tmax = js_min(tmax, c.t_max);
             }

@@ -147,13 +147,11 @@ impl Mode {
 /// node.  Kept in step with it by `refused_kinds_are_the_ones_validation_refuses`.
 fn refused(kind: ComponentKind) -> bool {
     match kind {
+        ComponentKind::Pump | ComponentKind::CapillaryChannel | ComponentKind::Compressor => true,
         ComponentKind::CavitatingVenturi
-        | ComponentKind::Pump
-        | ComponentKind::CapillaryChannel
         | ComponentKind::Injector
         | ComponentKind::Turbine
-        | ComponentKind::Compressor => true,
-        ComponentKind::Pipe
+        | ComponentKind::Pipe
         | ComponentKind::Orifice
         | ComponentKind::Resistance
         | ComponentKind::Valve
@@ -516,6 +514,11 @@ fn strip(v: &mut Value) {
     }
 }
 
+/// The error of a solve that did not converge, with its final residual.
+fn not_converged(residual: f64) -> String {
+    format!("not converged (residual {residual:.1e})")
+}
+
 /// The public solve: the full result as JSON.
 fn solve_public(c: &NetworkConfig, mode: Mode) -> Outcome {
     let r = match mode {
@@ -525,7 +528,7 @@ fn solve_public(c: &NetworkConfig, mode: Mode) -> Outcome {
                 if r.converged {
                     serde_json::to_value(&r).map_err(|e| e.to_string())
                 } else {
-                    Err("not converged".into())
+                    Err(not_converged(r.residual))
                 }
             }),
         Mode::Transient => solve_transient(c, TransientOptions::default())
@@ -574,7 +577,7 @@ fn solve_kernel(c: &NetworkConfig, mode: Mode) -> Outcome {
             let mut o = steady_step_controls(&c.settings).options();
             let r = solve_state_step(&mut ctx, &mut state, &mut o).map_err(|e| e.to_string())?;
             if !r.converged() {
-                return Err("not converged".into());
+                return Err(not_converged(r.residual));
             }
             Ok(state_json(&ctx, &state))
         }
@@ -747,10 +750,30 @@ fn continuity_verdict(zero: &Outcome, small: &Outcome, small2: &Outcome) -> Verd
     }
     let mut out = Vec::new();
     compare_continuity("", &z, &s, &s2, &mut out);
-    if out.is_empty() {
-        Verdict::Pass
-    } else {
+    let (jump, out): (Vec<_>, Vec<_>) = out.into_iter().partition(is_trace_gas_jump);
+    if !out.is_empty() {
         Verdict::Differs(out)
+    } else if !jump.is_empty() {
+        Verdict::TraceGasJump(jump)
+    } else {
+        Verdict::Pass
+    }
+}
+
+/// Whether a continuity disagreement is the report of a liquid that a trace
+/// gas makes two-phase (#92): a condensed phase next to a gas phase is a
+/// two-phase state at any Y_He > 0, labeled `twoPhase`, with the gas mass
+/// fraction as its quality, and without the conductivity, sound speed and
+/// Mach number a pure two-phase state does not publish.
+fn is_trace_gas_jump(d: &Disagreement) -> bool {
+    let leaf = field_of(&d.path);
+    let leaf = leaf.rsplit('.').next().unwrap_or("");
+    let (a, b) = (d.reference.as_str(), d.value.as_str());
+    match leaf {
+        "phase" => a == "\"liquid\"" && b == "\"twoPhase\"",
+        "quality" => a == "null",
+        "thermalConductivity" | "speedOfSound" | "mach" => b == "absent" || b == "null",
+        _ => false,
     }
 }
 
@@ -777,6 +800,9 @@ enum Verdict {
     /// The pure reference itself does not solve: not applicable.
     NotApplicable(String),
     Pass,
+    /// Continuity holds but for the trace-gas report of a liquid
+    /// ([`is_trace_gas_jump`]).
+    TraceGasJump(Vec<Disagreement>),
     /// The mixture run errs where the pure one solves.
     Error(String),
     Differs(Vec<Disagreement>),
@@ -791,6 +817,9 @@ impl Verdict {
         match self {
             Verdict::NotApplicable(e) => format!("n/a ({})", short(e)),
             Verdict::Pass => "pass".into(),
+            Verdict::TraceGasJump(d) => {
+                format!("pass; the trace-gas report of a liquid ×{}", d.len())
+            }
             Verdict::Error(e) => format!("error: {}", short(e)),
             Verdict::Differs(d) => groups(d)
                 .iter()
@@ -911,6 +940,7 @@ fn verdict(reference: &Outcome, run: &Outcome, rel_tol: f64) -> Verdict {
 /// * `O` a component output of another shape (a nozzle regime, a thrust
 ///   reported or not, a warning).
 /// * `X` a numeric disagreement; the matrix gives the worst relative size.
+#[cfg(feature = "pure-limit")]
 fn class_of(g: &Group) -> char {
     let leaf = g.field.rsplit('.').next().unwrap_or("");
     let (a, b) = (g.worst.reference.as_str(), g.worst.value.as_str());
@@ -926,14 +956,16 @@ fn class_of(g: &Group) -> char {
     }
 }
 
-/// The matrix cell of one verdict: `ok`, `n/a`, an error code (`F` the
-/// mixture `(P, h)` flash fails, `N` the mixture solve does not converge,
-/// `E` another error), or the disagreement classes with the worst numeric
-/// size.
+/// The matrix cell of one verdict: `ok`, `n/a`, `J` (continuity holds but
+/// for the trace-gas report of a liquid), an error code (`F` the mixture
+/// `(P, h)` flash fails, `N` the mixture solve does not converge, `E`
+/// another error), or the disagreement classes with the worst numeric size.
+#[cfg(feature = "pure-limit")]
 fn cell(v: &Verdict) -> String {
     match v {
         Verdict::NotApplicable(_) => "n/a".into(),
         Verdict::Pass => "ok".into(),
+        Verdict::TraceGasJump(_) => "J".into(),
         Verdict::Error(e) if e.contains("flash did not converge") => "F".into(),
         Verdict::Error(e) if e.contains("not converged") => "N".into(),
         Verdict::Error(e) if e.contains("isobaric specific heat") => "Ecp".into(),
@@ -1071,9 +1103,9 @@ fn check(kind: ComponentKind, substance: Substance, regime: Regime) {
     assert!(
         !r.failed(),
         "{} {} {}:\n{}",
-        kind.as_str(),
-        substance.label(),
-        regime.label(),
+        r.kind.as_str(),
+        r.substance.label(),
+        r.regime.label(),
         r.details()
     );
 }
@@ -1096,342 +1128,300 @@ macro_rules! cases {
 }
 
 cases! {
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     pipe_n2_liquid: Pipe, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     pipe_n2_x05: Pipe, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     pipe_n2_x50: Pipe, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     pipe_n2_x95: Pipe, N2, X95;
     pipe_n2_vapor: Pipe, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     pipe_n2_hot_gas: Pipe, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pipe_n2_supercritical: Pipe, N2, Supercritical;
-    #[ignore = "pure-limit: liquid labeled vapor with a trace gas"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pipe_n2o_liquid: Pipe, N2o, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; differs at the solve tolerance"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     pipe_n2o_x05: Pipe, N2o, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     pipe_n2o_x50: Pipe, N2o, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     pipe_n2o_x95: Pipe, N2o, X95;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
     orifice_n2_liquid: Orifice, N2, Liquid;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2_x05: Orifice, N2, X05;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2_x50: Orifice, N2, X50;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2_x95: Orifice, N2, X95;
     orifice_n2_vapor: Orifice, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     orifice_n2_hot_gas: Orifice, N2, HotGas;
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     orifice_n2_supercritical: Orifice, N2, Supercritical;
-    #[ignore = "pure-limit: liquid labeled vapor with a trace gas"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
     orifice_n2o_liquid: Orifice, N2o, Liquid;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     orifice_n2o_x05: Orifice, N2o, X05;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2o_x50: Orifice, N2o, X50;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2o_x95: Orifice, N2o, X95;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     cavitating_venturi_n2_liquid: CavitatingVenturi, N2, Liquid;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     cavitating_venturi_n2_x05: CavitatingVenturi, N2, X05;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     cavitating_venturi_n2_x50: CavitatingVenturi, N2, X50;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     cavitating_venturi_n2_x95: CavitatingVenturi, N2, X95;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported)"]
     cavitating_venturi_n2_vapor: CavitatingVenturi, N2, Vapor;
     cavitating_venturi_n2_hot_gas: CavitatingVenturi, N2, HotGas;
     cavitating_venturi_n2_supercritical: CavitatingVenturi, N2, Supercritical;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported); liquid labeled vapor with a trace gas"]
     cavitating_venturi_n2o_liquid: CavitatingVenturi, N2o, Liquid;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     cavitating_venturi_n2o_x05: CavitatingVenturi, N2o, X05;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     cavitating_venturi_n2o_x50: CavitatingVenturi, N2o, X50;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     cavitating_venturi_n2o_x95: CavitatingVenturi, N2o, X95;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     resistance_n2_liquid: Resistance, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     resistance_n2_x05: Resistance, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     resistance_n2_x50: Resistance, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     resistance_n2_x95: Resistance, N2, X95;
     resistance_n2_vapor: Resistance, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     resistance_n2_hot_gas: Resistance, N2, HotGas;
     resistance_n2_supercritical: Resistance, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
     valve_n2_liquid: Valve, N2, Liquid;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     valve_n2_x05: Valve, N2, X05;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     valve_n2_x50: Valve, N2, X50;
-    #[ignore = "pure-limit: restriction misses the HEM law (no two-phase flag, no quality); dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     valve_n2_x95: Valve, N2, X95;
     valve_n2_vapor: Valve, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     valve_n2_hot_gas: Valve, N2, HotGas;
     valve_n2_supercritical: Valve, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     check_valve_n2_liquid: CheckValve, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     check_valve_n2_x05: CheckValve, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     check_valve_n2_x50: CheckValve, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     check_valve_n2_x95: CheckValve, N2, X95;
     check_valve_n2_vapor: CheckValve, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     check_valve_n2_hot_gas: CheckValve, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
     check_valve_n2_supercritical: CheckValve, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     dynamic_check_valve_n2_liquid: DynamicCheckValve, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     dynamic_check_valve_n2_x05: DynamicCheckValve, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     dynamic_check_valve_n2_x50: DynamicCheckValve, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     dynamic_check_valve_n2_x95: DynamicCheckValve, N2, X95;
     dynamic_check_valve_n2_vapor: DynamicCheckValve, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     dynamic_check_valve_n2_hot_gas: DynamicCheckValve, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
     dynamic_check_valve_n2_supercritical: DynamicCheckValve, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     relief_valve_n2_liquid: ReliefValve, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     relief_valve_n2_x05: ReliefValve, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     relief_valve_n2_x50: ReliefValve, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     relief_valve_n2_x95: ReliefValve, N2, X95;
     relief_valve_n2_vapor: ReliefValve, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     relief_valve_n2_hot_gas: ReliefValve, N2, HotGas;
     relief_valve_n2_supercritical: ReliefValve, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2_liquid: Pump, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
     pump_n2_x05: Pump, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
     pump_n2_x50: Pump, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
     pump_n2_x95: Pump, N2, X95;
+    #[cfg(feature = "pure-limit")]
     #[ignore = "pure-limit: differs at the solve tolerance"]
     pump_n2_vapor: Pump, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical; differs at the solve tolerance"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     pump_n2_hot_gas: Pump, N2, HotGas;
     pump_n2_supercritical: Pump, N2, Supercritical;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar; liquid labeled vapor with a trace gas"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2o_liquid: Pump, N2o, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2o_x05: Pump, N2o, X05;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality"]
     pump_n2o_x50: Pump, N2o, X50;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     pump_n2o_x95: Pump, N2o, X95;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     bend_n2_liquid: Bend, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     bend_n2_x05: Bend, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     bend_n2_x50: Bend, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     bend_n2_x95: Bend, N2, X95;
     bend_n2_vapor: Bend, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     bend_n2_hot_gas: Bend, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     bend_n2_supercritical: Bend, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     area_change_n2_liquid: AreaChange, N2, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
     area_change_n2_x05: AreaChange, N2, X05;
-    #[ignore = "pure-limit: mixture solve fails in the dome"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
     area_change_n2_x50: AreaChange, N2, X50;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
     area_change_n2_x95: AreaChange, N2, X95;
     area_change_n2_vapor: AreaChange, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     area_change_n2_hot_gas: AreaChange, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     area_change_n2_supercritical: AreaChange, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     flow_source_n2_liquid: FlowSource, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     flow_source_n2_x05: FlowSource, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     flow_source_n2_x50: FlowSource, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     flow_source_n2_x95: FlowSource, N2, X95;
     flow_source_n2_vapor: FlowSource, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     flow_source_n2_hot_gas: FlowSource, N2, HotGas;
     flow_source_n2_supercritical: FlowSource, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     regulator_n2_liquid: Regulator, N2, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome"]
     regulator_n2_x05: Regulator, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     regulator_n2_x50: Regulator, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     regulator_n2_x95: Regulator, N2, X95;
     regulator_n2_vapor: Regulator, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     regulator_n2_hot_gas: Regulator, N2, HotGas;
     regulator_n2_supercritical: Regulator, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     heated_pipe_n2_liquid: HeatedPipe, N2, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; differs at the solve tolerance"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome; differs at the solve tolerance"]
     heated_pipe_n2_x05: HeatedPipe, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; dome closure switches at Y_He = 0+"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     heated_pipe_n2_x50: HeatedPipe, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; dome closure switches at Y_He = 0+"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     heated_pipe_n2_x95: HeatedPipe, N2, X95;
+    #[cfg(feature = "pure-limit")]
     #[ignore = "pure-limit: differs at the solve tolerance"]
     heated_pipe_n2_vapor: HeatedPipe, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     heated_pipe_n2_hot_gas: HeatedPipe, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
     heated_pipe_n2_supercritical: HeatedPipe, N2, Supercritical;
-    #[ignore = "pure-limit: liquid labeled vapor with a trace gas"]
     heated_pipe_n2o_liquid: HeatedPipe, N2o, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; differs at the solve tolerance"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97); differs at the solve tolerance"]
     heated_pipe_n2o_x05: HeatedPipe, N2o, X05;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; differs at the solve tolerance"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance; mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     heated_pipe_n2o_x50: HeatedPipe, N2o, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; dome closure switches at Y_He = 0+"]
     heated_pipe_n2o_x95: HeatedPipe, N2o, X95;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     dp_table_n2_liquid: DpTable, N2, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     dp_table_n2_x05: DpTable, N2, X05;
-    #[ignore = "pure-limit: mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     dp_table_n2_x50: DpTable, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     dp_table_n2_x95: DpTable, N2, X95;
     dp_table_n2_vapor: DpTable, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     dp_table_n2_hot_gas: DpTable, N2, HotGas;
     dp_table_n2_supercritical: DpTable, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     custom_resistance_n2_liquid: CustomResistance, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     custom_resistance_n2_x05: CustomResistance, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     custom_resistance_n2_x50: CustomResistance, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     custom_resistance_n2_x95: CustomResistance, N2, X95;
     custom_resistance_n2_vapor: CustomResistance, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     custom_resistance_n2_hot_gas: CustomResistance, N2, HotGas;
     custom_resistance_n2_supercritical: CustomResistance, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     rect_channel_n2_liquid: RectChannel, N2, Liquid;
-    #[ignore = "pure-limit: mixture solve fails in the dome"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: transient mixture step does not converge in the dome"]
     rect_channel_n2_x05: RectChannel, N2, X05;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     rect_channel_n2_x50: RectChannel, N2, X50;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     rect_channel_n2_x95: RectChannel, N2, X95;
     rect_channel_n2_vapor: RectChannel, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     rect_channel_n2_hot_gas: RectChannel, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     rect_channel_n2_supercritical: RectChannel, N2, Supercritical;
     capillary_channel_n2_liquid: CapillaryChannel, N2, Liquid;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     capillary_channel_n2_x05: CapillaryChannel, N2, X05;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     capillary_channel_n2_x50: CapillaryChannel, N2, X50;
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     capillary_channel_n2_x95: CapillaryChannel, N2, X95;
     capillary_channel_n2_vapor: CapillaryChannel, N2, Vapor;
     capillary_channel_n2_hot_gas: CapillaryChannel, N2, HotGas;
     capillary_channel_n2_supercritical: CapillaryChannel, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     injector_n2_liquid: Injector, N2, Liquid;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported); dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2_x05: Injector, N2, X05;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported); dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2_x50: Injector, N2, X50;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported); dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2_x95: Injector, N2, X95;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported)"]
     injector_n2_vapor: Injector, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     injector_n2_hot_gas: Injector, N2, HotGas;
     injector_n2_supercritical: Injector, N2, Supercritical;
-    #[ignore = "pure-limit: liquid labeled vapor with a trace gas"]
     injector_n2o_liquid: Injector, N2o, Liquid;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported); dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2o_x05: Injector, N2o, X05;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported); dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2o_x50: Injector, N2o, X50;
-    #[ignore = "pure-limit: no vapor pressure (saturation unsupported); dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     injector_n2o_x95: Injector, N2o, X95;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: choked at the bubble point, where G* is resolved to the search width"]
     nozzle_n2_liquid: Nozzle, N2, Liquid;
-    #[ignore = "pure-limit: sound speed published in the dome; (P, s) flash fails at Y_He > 0; mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome; differs at the solve tolerance"]
     nozzle_n2_x05: Nozzle, N2, X05;
-    #[ignore = "pure-limit: sound speed published in the dome; (P, s) flash fails at Y_He > 0; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     nozzle_n2_x50: Nozzle, N2, X50;
-    #[ignore = "pure-limit: sound speed published in the dome; (P, s) flash fails at Y_He > 0; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     nozzle_n2_x95: Nozzle, N2, X95;
-    #[ignore = "pure-limit: sound speed published in the dome; (P, s) flash fails at Y_He > 0"]
     nozzle_n2_vapor: Nozzle, N2, Vapor;
-    #[ignore = "pure-limit: sound speed published in the dome; (P, s) flash fails at Y_He > 0; gas above T_c labeled supercritical"]
     nozzle_n2_hot_gas: Nozzle, N2, HotGas;
-    #[ignore = "pure-limit: sound speed published in the dome; (P, s) flash fails at Y_He > 0"]
     nozzle_n2_supercritical: Nozzle, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     heat_exchanger_n2_liquid: HeatExchanger, N2, Liquid;
-    #[ignore = "pure-limit: c_p of a dome state read as vapor; mixture solve fails in the dome; dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+; gas above T_c labeled supercritical"]
     heat_exchanger_n2_x05: HeatExchanger, N2, X05;
-    #[ignore = "pure-limit: mixture solve fails in the dome"]
     heat_exchanger_n2_x50: HeatExchanger, N2, X50;
-    #[ignore = "pure-limit: c_p of a dome state read as vapor; mixture solve fails in the dome"]
     heat_exchanger_n2_x95: HeatExchanger, N2, X95;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     heat_exchanger_n2_vapor: HeatExchanger, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     heat_exchanger_n2_hot_gas: HeatExchanger, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar; gas above T_c labeled supercritical"]
     heat_exchanger_n2_supercritical: HeatExchanger, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     turbine_n2_liquid: Turbine, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
     turbine_n2_x05: Turbine, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: differs at the solve tolerance"]
     turbine_n2_x50: Turbine, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
     turbine_n2_x95: Turbine, N2, X95;
     turbine_n2_vapor: Turbine, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     turbine_n2_hot_gas: Turbine, N2, HotGas;
     turbine_n2_supercritical: Turbine, N2, Supercritical;
     compressor_n2_liquid: Compressor, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     compressor_n2_x05: Compressor, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     compressor_n2_x50: Compressor, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality"]
+    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     compressor_n2_x95: Compressor, N2, X95;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     compressor_n2_vapor: Compressor, N2, Vapor;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar; gas above T_c labeled supercritical"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     compressor_n2_hot_gas: Compressor, N2, HotGas;
-    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: mixture solve stalls at the 1e-10 bar, at the rounding of its Pa rows (#97)"]
     compressor_n2_supercritical: Compressor, N2, Supercritical;
-    #[ignore = "pure-limit: compressed-liquid (P, h) flash does not converge"]
     user_component_n2_liquid: UserComponent, N2, Liquid;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     user_component_n2_x05: UserComponent, N2, X05;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     user_component_n2_x50: UserComponent, N2, X50;
-    #[ignore = "pure-limit: dome read as vapor without quality; c_p in the dome jumps at Y_He = 0+"]
     user_component_n2_x95: UserComponent, N2, X95;
     user_component_n2_vapor: UserComponent, N2, Vapor;
-    #[ignore = "pure-limit: gas above T_c labeled supercritical"]
     user_component_n2_hot_gas: UserComponent, N2, HotGas;
     user_component_n2_supercritical: UserComponent, N2, Supercritical;
 }
@@ -1458,6 +1448,7 @@ fn every_component_kind_and_regime_is_a_case() {
     }
 }
 
+#[cfg(feature = "pure-limit")]
 #[test]
 #[ignore = "slow: prints the kind × regime matrix of docs/dev/mixture-pure-limit.md"]
 fn pure_limit_matrix() {

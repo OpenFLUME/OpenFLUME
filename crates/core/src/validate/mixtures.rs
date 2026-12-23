@@ -45,13 +45,11 @@ fn supports_mixture(kind: ComponentKind) -> bool {
         | ComponentKind::UserComponent
         | ComponentKind::HeatedPipe
         | ComponentKind::HeatExchanger
-        | ComponentKind::Nozzle => true,
-        ComponentKind::CavitatingVenturi
-        | ComponentKind::Pump
-        | ComponentKind::CapillaryChannel
+        | ComponentKind::Nozzle
+        | ComponentKind::CavitatingVenturi
         | ComponentKind::Injector
-        | ComponentKind::Turbine
-        | ComponentKind::Compressor => false,
+        | ComponentKind::Turbine => true,
+        ComponentKind::Pump | ComponentKind::CapillaryChannel | ComponentKind::Compressor => false,
     }
 }
 

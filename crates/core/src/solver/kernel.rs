@@ -2477,6 +2477,11 @@ impl NewtonKernel {
             ctx.branch_fluid[j].clone()
         };
         if !bf.has_vapor_pressure() {
+            // A mixture without a single condensable component has no
+            // vapor pressure to cavitate at: its error names the cause.
+            if ctx.node_mixture[up_node].is_some() {
+                bf.vapor_pressure(up_t)?;
+            }
             r[row] = mdot; // should not happen if validation is correct
         } else if S::HAS_DERIVATIVE {
             // Cavitation closure calls saturationPressure + density
@@ -2606,9 +2611,14 @@ impl NewtonKernel {
                 rho: rho1,
                 t: t1,
             };
-            // A mixture inlet's flow also depends on its composition.
+            // A mixture inlet's flow also depends on its composition, and
+            // its vapor pressure is that of its single condensable
+            // component: a mixture without one fails with that cause.
             let mut key = vec![p1, h1, rho1, t1, p_out];
             if let Some(y) = &mixture_y {
+                if !fluid.has_vapor_pressure() {
+                    fluid.vapor_pressure(t1)?;
+                }
                 key.extend_from_slice(y);
             }
             memo.value(j, &key, || injector.mass_flow(&inlet, p_out, &**fluid))?
