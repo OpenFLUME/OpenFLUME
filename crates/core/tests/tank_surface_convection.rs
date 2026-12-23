@@ -166,9 +166,8 @@ fn the_branch_follows_the_buoyancy_and_the_rayleigh_number() {
 /// with no floor or smoothing: h itself falls to zero with ΔT, as
 /// |ΔT|^(1/5) on the stable side and as 1/ln(1/|ΔT|) in the unstable
 /// thick-layer form (eq. 8.37b), so q″ = o(ΔT).  Checked over ΔT = 1e-3 …
-/// 1e-12 K: h is positive and falls at every decade, and below 1.1 W/(m²·K)
-/// at 1e-12 K (the thick-layer value there, 1.4·k/L*/ln(1 + 1.4/Nu_T) with
-/// Nu_T = 0.084, is 0.98).  At ΔT = 0 the flux is exactly 0 with a zero
+/// 1e-12 K: h is positive and falls at every decade, to below 1.1 W/(m²·K)
+/// at 1e-12 K.  At ΔT = 0 the flux is exactly 0 with a zero
 /// derivative on the dual path, the limit dq″/dΔT → h → 0.
 #[test]
 fn the_flux_is_continuous_through_zero_temperature_difference() {
@@ -327,29 +326,6 @@ fn surface_heat_matches(r: &TransientResult, gas: bool) -> Vec<(Branch, Branch)>
             assert!(
                 (got - want).abs() <= 1e-9 * want.abs() + 1e-12,
                 "{name} side, sample {k}: {got:e} vs {want:e}"
-            );
-        }
-        if std::env::var("NC_DIAG").is_ok() {
-            let ra = |f: &FilmProps<f64>, dt: f64, len: f64| {
-                f.beta * dt.abs() * G0 * len.powi(3) / (f.nu * f.alpha)
-            };
-            let (d, ls) = (surface.diameter(), surface.length_scale());
-            eprintln!(
-                "t={:.2} dTL={:+.4} RaL*={:.3e} RaD={:.3e} PrL={:.3} hL={:.1} {:?} | dTU={:+.4} RaU*={:.3e} RaUD={:.3e} PrU={:.3} hU={:.2} {:?} kU={:.4}",
-                r.times[k],
-                tl - t_s,
-                ra(&liquid, tl - t_s, ls),
-                ra(&liquid, tl - t_s, d),
-                liquid.nu / liquid.alpha,
-                ql.flux / (tl - t_s),
-                ql.branch,
-                tu - t_s,
-                ra(&vapor, tu - t_s, ls),
-                ra(&vapor, tu - t_s, d),
-                vapor.nu / vapor.alpha,
-                qv.flux / (tu - t_s),
-                qv.branch,
-                vapor.k
             );
         }
         branches.push((ql.branch, qv.branch));
@@ -511,4 +487,31 @@ fn rho_d12_reproduces_the_diffusion_coefficient_at_the_same_density() {
         4298612.9810827635
     );
     assert_eq!(t.evaporation_rate[0], 3.2677947628133934e-05);
+}
+
+/// The constant law: the tank of [`pure_tank`] at h = 100 and
+/// 20 W/(m²·K), 1 s at 0.05 s,
+/// reproduces the 7ccaf99 command line (HEOS) to the bit in the final
+/// ullage pressure and temperature, liquid temperature, surface heat,
+/// evaporation rate and surface temperature.  The run ends with the
+/// ullage on its saturation line (q_v = 0).
+#[test]
+fn the_constant_law_reproduces_the_previous_solver_to_the_bit() {
+    let mut doc = pure_tank(0.05, 1.0);
+    doc["tanks"][0]["interface"] = json!({
+        "liquidSide": { "law": "constant", "h": 100.0 },
+        "vaporSide": { "law": "constant", "h": 20.0 }
+    });
+    let r = transient_json(doc);
+    assert!(r.converged);
+    assert_eq!(r.times.len(), 21);
+    let t = tank_of(&r, "run");
+    let last = |v: &[f64]| *v.last().unwrap();
+    assert_eq!(last(&r.nodes["ull"].pressure), 3448875.947036245);
+    assert_eq!(last(&r.nodes["ull"].temperature), 277.0838160151593);
+    assert_eq!(last(&r.nodes["liq"].temperature), 276.7926083884861);
+    assert_eq!(last(&t.q_liquid_side), -0.9190078395288167);
+    assert_eq!(last(&t.q_vapor_side), 0.0);
+    assert_eq!(last(&t.evaporation_rate), -4.132721820530007e-06);
+    assert_eq!(last(&t.surface_temperature), 277.0838160151593);
 }

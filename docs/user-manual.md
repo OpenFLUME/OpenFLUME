@@ -1546,21 +1546,35 @@ equations.
 | `liquid`, `ullage`     | string                   | —        | The two zone nodes: internal, one `realFluid` (the ullage may be a `realMixture` with a gas), the same initial pressure |
 | `geometry`             | object                   | —        | The shape the tank volume fills (below)                                         |
 | `fillLimits`           | `[min, max]`             | —        | Liquid volume fractions of the two stops; 0 < min < initial fill < max < 1      |
-| `interface.liquidSide` | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the liquid and its surface                                |
-| `interface.vaporSide`  | `{law: "constant", h}`   | W/(m²·K) | Heat transfer between the ullage and the surface                                |
-| `interface.massTransfer` | `{diffusionCoefficient, filmThickness}` | m²/s, m | Diffusion of the vapor through the gas of a `realMixture` ullage; required with one, refused without |
+| `interface.liquidSide` | `{law: "constant", h}` or `{law: "naturalConvection"}` | W/(m²·K) | Heat transfer between the liquid and its surface                                |
+| `interface.vaporSide`  | `{law: "constant", h}` or `{law: "naturalConvection"}` | W/(m²·K) | Heat transfer between the ullage and the surface                                |
+| `interface.massTransfer` | `{rhoD12, filmThickness}` | kg/(m·s), m | Diffusion of the vapor through the gas of a `realMixture` ullage; required with one, refused without |
 | `separation`           | `instant`                | —        | Vapor formed in the liquid and condensate formed in the ullage cross within the step (default) |
 | `acceleration`         | number                   | m/s²     | Body force along the tank axis, bottom to top; 9.80665 at standard gravity      |
 | `accelerationSchedule` | `[[t, a], …]`            | s, m/s²  | Flight acceleration; replaces `acceleration`                                    |
 | `wallBands`            | `[{…}]`                  | —        | Wall bands whose conductors follow the level (below)                            |
 | `x`, `y`               | number                   | px       | Optional diagram position; never a solver input                                 |
 
-`fillLimits`, both `interface` coefficients and `acceleration` (or
-`accelerationSchedule`) are required and have no default. Surface
-coefficients are empirical and depend on the tank, the
-fluid and the flow; `h = 0` on both sides gives zones that exchange only
-boundary work, and a large `h` approaches the equilibrium of one lumped
-node.
+`fillLimits`, both `interface` laws and `acceleration` (or
+`accelerationSchedule`) are required and have no default. A `constant` law
+takes a coefficient `h`. Surface coefficients are empirical and depend on
+the tank, the fluid and the flow; `h = 0` on both sides gives zones that
+exchange only boundary work, and a large `h` approaches the equilibrium of
+one lumped node.
+
+The `naturalConvection` law has no parameters. It computes $h$ from the
+natural-convection correlations for a horizontal plate (Lienhard [71],
+§8.4), with the zone's properties at the film temperature and the tank's
+acceleration in place of $g$. The liquid below a surface colder than
+itself, and an ullage above a surface warmer than itself, are unstable and
+take the plume correlations; the other two cases are stably stratified and
+take the much weaker $Ra^{1/5}$ law. In a tank of one fluid the surface is
+at the saturation temperature, the warmest liquid and the coldest vapor
+the tank can hold, so both sides are stable. With a gas in the ullage the
+surface sits below the liquid's temperature and the liquid side is
+unstable. The law needs a `sphere`, `spheroid` or `verticalCylinder`:
+their circular surface gives the length scales, and a `table` gives no
+perimeter. Section 4.5.5 gives the equations and their ranges.
 
 `geometry.shape` selects the shape:
 
@@ -1585,14 +1599,15 @@ alone, and the gas neither condenses nor dissolves in the liquid. The
 surface sits at the saturation temperature of the vapor's partial pressure
 there, which is below the ullage pressure. The vapor reaches the bulk
 ullage by diffusion through a stagnant gas film, so
-`interface.massTransfer` needs the binary diffusion coefficient $D_{12}$ of
-the vapor in the gas [m²/s] at the tank's conditions and the film
-thickness $\delta$ [m]. Both are required and have no default. The
-evaporation rate scales with $D_{12}/\delta$; $D_{12}$ falls roughly as
-$1/P$, so take it at the tank pressure. The row multiplies $D_{12}$ by the
-bulk ullage density. For a dense ullage, take the dilute-gas $\rho D_{12}$
-over that density, which carries the gas's compressibility factor
-(section 7.31). Give the ullage's initial state as
+`interface.massTransfer` needs `rhoD12`, the product $\rho D_{12}$ of the
+density and the binary diffusion coefficient of the vapor in the gas
+[kg/(m·s)] at the tank's temperature, and the film thickness $\delta$ [m].
+Both are required and have no default. The evaporation rate scales with
+$\rho D_{12}/\delta$. Dilute-gas kinetic theory makes $\rho D_{12}$
+independent of density, so the film conductance stays fixed as the ullage
+expands; take the Chapman–Enskog value at the tank's temperature
+(section 7.31). A film-theory estimate of $\delta$ is $k_U/h_U$, the
+ullage's conductivity over its surface coefficient [71, Eq. 11.87]. Give the ullage's initial state as
 `partialPressures` or `massFractions` with a `temperature`, the sum of the
 partial pressures equal to the liquid's `pressure`. A vapor partial
 pressure above the saturation pressure at the ullage temperature is
@@ -1643,8 +1658,10 @@ fraction. Dragging the glyph moves both zones. Select the glyph to edit the
 tank in the property panel: **Geometry**, **Fill limits**, **Liquid
 surface**, **Separation**, **Acceleration** with its **Schedule**, and
 **Wall bands**, where **Pick on canvas** sets a band's solid node and
-conductors by clicking them. With a `realMixture` ullage, **Liquid
-surface** adds **Diffusion coefficient** and **Film thickness**. Deleting a zone node deletes its tank, and
+conductors by clicking them. **Liquid side law** and **Vapor side law** choose
+**Constant h** or **Natural convection**, and **Constant h** shows the
+side's coefficient. With a `realMixture` ullage,
+**Liquid surface** adds **ρD₁₂** and **Film thickness**. Deleting a zone node deletes its tank, and
 deleting a band's solid node removes the band. **Duplicate** copies a tank
 with both zones. **Repeat as chain** does not copy tanks. The Results views
 list tank histories under **Tanks**.
@@ -3480,7 +3497,8 @@ zone exchanges heat with it over the surface area $A_i$:
 
 $$q_v = h_v A_i (T_U - T_s), \qquad q_l = h_l A_i (T_L - T_s)$$
 
-The surface stores nothing, so the evaporation rate (negative for
+with $h_v$ and $h_l$ the sides' constants or their natural-convection
+coefficients (below). The surface stores nothing, so the evaporation rate (negative for
 condensation) is
 
 $$\dot m_i\,(h_{g,s} - h_{f,s}) = q_v + q_l$$
@@ -3534,10 +3552,10 @@ binary pair, $j_v = -\rho D_{12}\,dy/dz$ in the mass-average frame, with
 the gas at rest gives the vapor flux $n_v = -\rho D_{12}/(1 - y)\,dy/dz$.
 At constant $\rho D_{12}$ across the film it integrates to
 
-$$\dot m_i'' = g \ln\frac{1 - y_\infty}{1 - y_s}, \qquad g = \frac{\rho_U D_{12}}{\delta}$$
+$$\dot m_i'' = g \ln\frac{1 - y_\infty}{1 - y_s}, \qquad g = \frac{\rho D_{12}}{\delta}$$
 
-with $y$ the vapor mass fraction, $y_\infty$ that of the bulk ullage and
-$y_s$ that of the surface, where the saturated vapor $\rho_g(P_s)$ and
+with $\rho D_{12}$ the input `rhoD12`, $y$ the vapor mass fraction,
+$y_\infty$ that of the bulk ullage and $y_s$ that of the surface, where the saturated vapor $\rho_g(P_s)$ and
 the gas at $(P_{g,s}, T_s)$ mix by Dalton's law. The row of $P_{g,s}$ is
 the same law in exponential form, regular as the gas vanishes,
 
@@ -3552,6 +3570,47 @@ vapor's extended quality at its partial density,
 $x = (1/\rho_v - v_f(T_U))/(v_g(T_U) - v_f(T_U))$, and condensate
 leaves at $h_f(T_U)$. Above the liquid's critical temperature no
 condensate forms and $\dot m_r = 0$.
+
+**Natural convection at the surface.** The `naturalConvection` law treats
+the surface as an isothermal horizontal plate seen by each zone (Lienhard
+[71], §8.4). With $\Delta T = T_\text{zone} - T_s$ and the zone's
+properties at the film temperature $T_f = (T_\text{zone} + T_s)/2$,
+
+$$Ra = \frac{a\,|\beta\,\Delta T|\,L^3}{\nu\,\alpha}, \qquad Pr = \frac{\nu}{\alpha}, \qquad h = \frac{Nu\,k}{L}$$
+
+with $a$ the tank's acceleration and $\beta = -(1/\rho)(\partial\rho/\partial T)_P$
+from the equation of state. A zone is unstable when the fluid at the
+surface is lighter than the zone below it ($\beta\Delta T > 0$ for the
+liquid) or heavier than the zone above it ($\beta\Delta T < 0$ for the
+ullage), and stable otherwise:
+
+| Case | Correlation | Length $L$ | Stated range |
+| ---- | ----------- | ---------- | ------------ |
+| Unstable, $Ra < 10^7$ | $Nu = 0.560\,Ra^{1/4}/[1 + (0.492/Pr)^{9/16}]^{4/9}$ [71, Eq. 8.37a] | $L^* = A/P = D/4$ | $1 < Ra < 10^7$ |
+| … and $Nu < 10$ | $Nu \leftarrow 1.4/\ln(1 + 1.4/Nu)$, thick boundary layers [71, Eq. 8.37b] | $L^*$ | as above |
+| Unstable, $Ra \ge 10^7$ | $Nu = 0.14\,Ra^{1/3}(1 + 0.0107\,Pr)/(1 + 0.01\,Pr)$ [71, Eq. 8.35] | $L^*$ ($h$ does not depend on it) | $Ra \le 2\cdot10^{11}$, $0.024 \le Pr \le 2000$ |
+| Stable | $Nu = 0.82\,Ra^{1/5}\,Pr^{0.034}$, circular plates [71, Eq. 8.39] | $D$ | none stated |
+
+$D = 2\sqrt{A_i/\pi}$ is the diameter of the circular surface and
+$L^* = A/P$ the length scale of Lloyd and Moran. The liquid takes its
+properties at $P_L$, the ullage at $P_U$, a `realMixture` ullage at its
+bulk composition with its Wilke viscosity and Mason–Saxena conductivity
+(Lienhard allows the free-stream composition where the composition varies
+little, §11.9). A zone of one fluid keeps its film temperature 0.25 K
+inside its own side of the dome for the property call, which fails on the
+saturation line: the guard moves $h$ only, and only within 0.5 K of
+saturation. Outside the stated ranges the forms extend. There is no
+conduction limit, which does not exist for a plane in an infinite medium
+[71, §8.4, footnote 6], so $h \to 0$ with $\Delta T$: as
+$|\Delta T|^{1/5}$ when stable and as $1/\ln(1/|\Delta T|)$ in the
+thick-layer form. $q = h A_i \Delta T$ is continuous through
+$\Delta T = 0$ with a zero slope there, without a floor or a smoothing
+width. At $Ra = 10^7$ and at $Nu = 10$ the unstable forms do not meet, and
+$h$ steps there as Lienhard's ranges switch. The stable correlation
+assumes the flow is free at the plate's edges; the tank wall blocks that
+circulation, which lowers $h$ [71, §8.4]. On the Jacobian path the film
+properties carry their derivatives in $P$, $T$ and the mass fraction by
+central differences of the property calls.
 
 **Geometry and head.** $A_i$ and the level $z$ follow $V_L$ through the
 geometry: closed forms for spheres, spheroids and cylinder heads, a
@@ -3606,10 +3665,21 @@ $T_s = T_\text{sat}(P_s)$, the surface balance and the film law,
 recomputed from the helium and N₂O fluids, to 1e-9. The analytic Jacobian
 of the surface column matches finite differences.
 
-The zones are uniform: the model does not resolve thermal stratification,
-and the surface coefficients are constants. Natural-convection laws for
-them, a diffusion coefficient computed from the gas pair, the gas's
-solubility in the liquid and finite-rate separation are not modeled.
+`crates/core/tests/tank_surface_convection.rs` verifies the
+natural-convection law. Each branch matches its closed form to 1e-14, and
+a hand-worked state (liquid N₂O properties, a 0.2 m surface, 1 K) gives
+$h$ = 278.57 W/(m²·K) to 1e-4. The branch follows the sign of
+$\beta\Delta T$ and switches at $Ra = 10^7$ and $Nu = 10$; the flux is
+exactly 0 with a zero derivative at $\Delta T = 0$, and $h$ falls at every
+decade of $\Delta T$ down to 1e-12 K. In an N₂O tank of one fluid and in
+the helium-pressurized tank, the reported surface heat of every sample
+matches the correlation recomputed from the fluids and the mixture to
+1e-9. The analytic Jacobian of both tanks matches central differences of
+the residual to 1e-5. A constant-law tank run is pinned to the bit.
+
+The zones are uniform: the model does not resolve thermal stratification.
+A diffusion coefficient computed from the gas pair, the gas's solubility
+in the liquid and finite-rate separation are not modeled.
 
 ### 4.6 Solution procedure
 
@@ -5831,53 +5901,59 @@ helium: 5 L, 80 % full of N₂O liquid at 288 K, the ullage 17 bar of helium
 over 43 bar of N₂O vapor, 60 bar in all.
 
 **Model.** The ullage node is a `realMixture` of helium and N₂O, the
-liquid node the named fluid N₂O (section 3.16). Surface coefficients
-100 W/(m²·K) on the liquid side and 20 W/(m²·K) on the vapor side. Fixed
-step of 0.1 s to 8 s.
+liquid node the named fluid N₂O (section 3.16). Both sides of the surface
+take the `naturalConvection` law. Fixed step of 0.1 s to 8 s.
 
-The diffusion coefficient $D_{12}$ = 6.9e-7 m²/s is a Chapman–Enskog
-estimate. The first approximation [69, Eq. 8.2-44] gives 0.572 cm²/s for
+$\rho D_{12}$ = 8.70e-5 kg/(m·s) is a Chapman–Enskog estimate. The first
+approximation [69, Eq. 8.2-44] gives $D_{12}$ = 0.572 cm²/s for
 helium–N₂O at 288 K and 1 atm. It takes the Lennard-Jones parameters of
 Svehla [70, Table I]: 2.551 Å and 10.22 K for helium, 3.828 Å and
 232.4 K for N₂O. The pair values follow the combining rules $\sigma_{12} = (\sigma_1 + \sigma_2)/2$ and
 $\epsilon_{12} = \sqrt{\epsilon_1 \epsilon_2}$ [69, Eqs. 8.4-8, 8.4-9], so
 $T^* = kT/\epsilon_{12}$ = 5.91 and $\Omega^{(1,1)*}$ = 0.815,
 interpolated in [69, Table I-M]. Dilute-gas theory makes $\rho D_{12}$
-independent of density. The ullage at 60 bar is far from an ideal gas: at
-the start, Z = 0.72 at 125.3 kg/m³. $D_{12}$ is therefore the dilute value of
-$\rho D_{12}$, 8.70e-5 kg/(m·s), over that density; scaling with 1/P alone
-would give 9.7e-7 m²/s. Enskog's rigid-sphere theory [69, Eq. 9.3-41] puts
-$\rho D_{12}$ 9–15 % below its dilute value at this density, a correction
-the estimate leaves out. The tank multiplies $D_{12}$ by the current ullage
-density, which falls to 77 kg/m³ by 8 s, so its film conductance
-$\rho_U D_{12}/\delta$ falls by 38 % where dilute-gas theory holds it
-nearly constant.
+independent of density. The ideal-gas density at 1 atm and 288 K of the
+ullage's composition, 20 % helium by mole, is 1.52 kg/m³, which turns
+0.572 cm²/s into 8.70e-5 kg/(m·s). The ullage at 60 bar is far
+from an ideal gas: at the start, Z = 0.72 at 125.3 kg/m³. Enskog's
+rigid-sphere theory [69, Eq. 9.3-41] puts $\rho D_{12}$ 9–15 % below its
+dilute value at this density, a correction the estimate leaves out. The
+film conductance $\rho D_{12}/\delta$ stays fixed as the ullage expands
+from 125 kg/m³ to 77 kg/m³ by 8 s.
 
-The film thickness $\delta$ = 1.64 mm is $k_U/h_U$: the ullage's thermal
-conductivity at the start, 0.0328 W/(m·K), over the vapor-side
-coefficient. A stagnant film of thickness $\delta$ has
+The film thickness $\delta$ = 1.66 mm is $k_U/h_U$ at the start: the
+ullage's film conductivity, 0.0329 W/(m·K), over its natural-convection
+coefficient, 19.9 W/(m²·K). A stagnant film of thickness $\delta$ has
 $h = k/\delta$ [71, Eq. 11.87], and the evaporation law carries the vapor
 across the same film, the heat and mass transfer analogy at a Lewis number
 of 1. The ullage's Lewis number is 0.20, and the Chilton–Colburn form of
-the analogy [71, Eq. 11.73] gives a diffusion film of 2.8 mm. Halving or
-doubling $\delta$ moves the surface temperature at 8 s by −0.12 K or
-+0.21 K and the surface vapor pressure by −0.3 % or +0.5 %. The ullage
-pressure and the injector flow move by less than 1e-6 relative: the
-evaporation, 5e-5 kg/s at 8 s, is 0.4 % of the vapor the flashing liquid
-sends to the ullage.
+the analogy [71, Eq. 11.73] gives a diffusion film of 2.8 mm. $\delta$ is
+held at its starting value while $h_U$ changes. Halving or doubling
+$\delta$ moves the surface temperature at 8 s by −0.30 K or +0.43 K and
+the surface vapor pressure by −0.8 % or +1.1 %. The ullage pressure and
+the injector flow move by less than 1e-5 relative: the evaporation,
+2.3e-4 kg/s at 8 s, is 2 % of the vapor the flashing liquid sends to the
+ullage.
 
-**Check.** The liquid starts subcooled: the surface sits at 43.0 bar of
-N₂O vapor and 286.2 K, below the liquid's 288 K. The expanding helium
-cools the ullage, and from 0.2 s N₂O rains out of it. By 1 s the tank
-pressure, 42.6 bar, is below the liquid's vapor pressure, and the liquid
-flashes. At 8 s the fill is 15.7 %, the ullage pressure 32.1 bar with
-28.6 bar of N₂O at the surface, and the injector flow 0.27 kg/s. The
-helium mass in the ullage is constant to 2e-13 relative.
+**Check.** The liquid starts subcooled: the surface sits at 43.4 bar of
+N₂O vapor and 286.6 K, below the liquid's 288 K. The liquid side is
+unstable from the start, at $Ra$ between 3e9 and 2e10 on $L^*$, and its
+coefficient rises from 385 W/(m²·K) to 698 W/(m²·K) at 1 s. The ullage
+starts 1.4 K above the surface, stably stratified at 19.9 W/(m²·K). The
+expanding helium cools it below the surface by 0.1 s, and the vapor side
+turns unstable at 37–87 W/(m²·K), $Ra$ up to 1.1e9. From 0.2 s N₂O rains
+out of the ullage. By 1 s the tank pressure, 42.6 bar, is below the
+liquid's vapor pressure, and the liquid flashes. At 8 s the fill is
+15.7 %, the ullage pressure 32.1 bar with 28.9 bar of N₂O at the surface,
+and the injector flow 0.27 kg/s. The helium mass in the ullage is
+constant to 2e-13 relative.
 
 **Caveat.** The run ends before the liquid reaches its 2 % fill limit:
 there the feed line would ingest helium, which stops the solve. The
-diffusion coefficient and film thickness are inputs; set them for your
-tank. The example cites no test data.
+stable start of the vapor side assumes free circulation at the edges of
+the surface, which the tank wall blocks. $\rho D_{12}$ and the film
+thickness are inputs; set them for your tank. The example cites no test
+data.
 
 ### 7.32 Additional configurations
 
@@ -6457,7 +6533,7 @@ the active one first. Runs are filed under the variant that produced them.
     Gases at High Temperatures_, NASA TR R-132, 1962, Table I.
     [https://ntrs.nasa.gov/citations/19630012982](https://ntrs.nasa.gov/citations/19630012982)
 71. Lienhard, J. H., V, and Lienhard, J. H., IV, _A Heat Transfer
-    Textbook_, 6th ed., Phlogiston Press, 2024, sections 11.7–11.9.
+    Textbook_, 6th ed., Phlogiston Press, 2024, sections 8.4 and 11.7–11.9.
     [https://ahtt.mit.edu/](https://ahtt.mit.edu/)
 
 ## Companion documentation

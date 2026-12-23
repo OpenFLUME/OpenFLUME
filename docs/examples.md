@@ -93,12 +93,14 @@ The same feed from a run tank topped up with helium to 60 bar. The ullage is
 a `realMixture` of helium and N₂O vapor, and the vapor diffuses through the
 helium to the liquid surface. The liquid starts subcooled under the helium.
 The expanding ullage rains out N₂O, and from 0.9 s the liquid flashes. At
-8 s the ullage is at 32.1 bar and the injector flow 0.27 kg/s. The diffusion
-coefficient is a Chapman–Enskog estimate and the film thickness follows from
-the vapor-side coefficient (user manual §7.31).
+8 s the ullage is at 32.1 bar and the injector flow 0.27 kg/s. Natural
+convection sets both surface coefficients. ρD₁₂ is a Chapman–Enskog estimate
+and the film thickness follows from the vapor-side coefficient at the start
+(user manual §7.31).
 
-Shows: a gas in the ullage, `interface.massTransfer`, and the surface vapor
-pressure against the ullage pressure.
+Shows: a gas in the ullage, the `naturalConvection` surface law,
+`interface.massTransfer`, and the surface vapor pressure against the ullage
+pressure.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-helium-pressurized-feed-two-zone-tank)
 
