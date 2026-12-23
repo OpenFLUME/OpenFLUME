@@ -157,7 +157,7 @@ impl HorizontalSurface {
             branch: HorizontalSurfaceBranch::Still,
         };
         let buoyancy = film.beta.value() * dt.value();
-        if buoyancy == 0.0 || !(self.acceleration > 0.0) || !(self.area > 0.0) {
+        if buoyancy == 0.0 || !(self.acceleration > 0.0 && self.area > 0.0) {
             return still;
         }
         // The fluid at the surface is lighter than the zone (β·ΔT < 0)
