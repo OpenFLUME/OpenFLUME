@@ -93,7 +93,10 @@ The [tabular backend](tabular-backend.md) interpolates bicubic tables in
 and 1e-6 in cp, μ and k away from the critical band. Steady solves pass it
 through about 1:1; transients integrate it; dome crossings amplify it. Three
 subcooled-LN₂ builders split onto another branch at a dome-crossing step, the
-mechanism of finding 1, and are compared up to the split.
+mechanism of finding 1, and are compared up to the split. A tank surface
+heat q = hA·(T_zone − T_s) on the natural-convection law is held per sample to
+hA·δT + the relative bar·|q|, δT being the largest relative temperature error
+of the tables times T_zone (5.0e-9 for NitrousOxide).
 
 ### Reports
 
