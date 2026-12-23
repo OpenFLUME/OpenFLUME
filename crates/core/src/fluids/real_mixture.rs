@@ -187,6 +187,8 @@ struct Component {
     t_max: f64,
     /// Critical temperature \[K\].
     t_c: f64,
+    /// Critical pressure \[Pa\].
+    p_c: f64,
     /// Density at which an absent component's ideal-gas limit is read
     /// [kg/m³]: 1e-12 of its critical density, where the residual Helmholtz
     /// terms are of that relative size (HEOS refuses ρ = 0 itself).
@@ -271,6 +273,7 @@ impl Component {
             t_min: fluid.t_min(),
             t_max: fluid.t_max(),
             t_c: fluid.t_critical(),
+            p_c: fluid.p_critical(),
             probe_rho: 1e-12 * fluid.rhomass_critical(),
             has_viscosity: fluid_has_viscosity_model(name),
             has_conductivity: fluid_has_conductivity_model(name),
@@ -378,6 +381,7 @@ impl Component {
                 quality: None,
                 gas_fraction,
                 phase: ph,
+                above_critical: ph == FluidPhase::Supercritical,
                 mu: r.mu,
                 k: r.k,
             });
@@ -416,6 +420,7 @@ impl Component {
             quality: Some(q),
             gas_fraction: q,
             phase: FluidPhase::TwoPhase,
+            above_critical: false,
             mu: mcadams(f.mu, g.mu),
             k: mcadams(f.k, g.k),
         })
@@ -621,6 +626,14 @@ pub struct ComponentState {
     /// (`pc_phase`).
     pub gas_fraction: f64,
     pub phase: FluidPhase,
+    /// Whether the component is above its critical point, where it cannot
+    /// form a phase of its own: above its critical temperature at a mixture
+    /// pressure above its critical pressure, or at a partial state the
+    /// component alone labels supercritical (`phase`, at or above its
+    /// critical pressure at any temperature, as the pure real fluid).  The
+    /// mixture pressure is set by [`DaltonMixture::state_rho_t`]; a
+    /// component state read on its own carries the second test only.
+    pub above_critical: bool,
     /// Viscosity [Pa·s] and conductivity [W/(m·K)] at `(ρ_k, T)`, when read
     /// and available.
     pub mu: Option<f64>,
@@ -761,10 +774,14 @@ impl MixtureState {
 
     /// The phase reported to a [`FluidModel`] caller, by the pure real
     /// fluid's labels: two-phase when [`Self::is_two_phase`]; else liquid
-    /// when a component is liquid (then all are), supercritical when a
-    /// present component is at or above its critical pressure, vapor
-    /// otherwise.  With one present component the label is the pure
-    /// fluid's.
+    /// when a component is liquid (then all are), supercritical when every
+    /// present component is above its critical point
+    /// ([`ComponentState::above_critical`]), vapor otherwise.  A gas that
+    /// holds a component below its critical point is vapor, as that
+    /// component can still condense from it: helium with N₂O vapor at
+    /// 288 K and 6 MPa, where helium alone is supercritical and N₂O is
+    /// below its critical temperature.  With one present component the
+    /// label is the pure fluid's.
     pub fn phase(&self) -> FluidPhase {
         if self.is_two_phase() {
             return FluidPhase::TwoPhase;
@@ -772,7 +789,7 @@ impl MixtureState {
         let mut present = self.components.iter().flatten();
         if present.clone().any(|c| c.gas_fraction < 1.0) {
             FluidPhase::Liquid
-        } else if present.any(|c| c.phase == FluidPhase::Supercritical) {
+        } else if present.all(|c| c.above_critical) {
             FluidPhase::Supercritical
         } else {
             FluidPhase::Vapor
@@ -1228,6 +1245,11 @@ impl DaltonMixture {
             st.dh_dy.push(cs.h + rk * cs.dh_drho);
             st.du_dy.push(cs.u + rk * du_drho);
             st.components.push(Some(cs));
+        }
+        for (c, cs) in self.components.iter().zip(st.components.iter_mut()) {
+            if let Some(cs) = cs {
+                cs.above_critical |= t > c.t_c && st.p > c.p_c;
+            }
         }
         let tp2 = t * st.dp_dt * st.dp_dt / (rho * rho);
         if st.dp_drho > 0.0 {

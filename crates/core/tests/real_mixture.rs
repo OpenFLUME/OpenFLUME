@@ -975,3 +975,59 @@ fn a_liquid_with_a_trace_gas_is_two_phase_at_the_gas_fraction() {
     assert!(rel(a1.quality.unwrap(), 1e-9) < 1e-12);
     assert!(rel(a1.cp.unwrap(), pure.cp.unwrap()) < 1e-6);
 }
+
+/// A mixture is supercritical only when every present component is above
+/// its critical point; a gas that holds a component below it is vapor, or
+/// two-phase once that component is inside its dome.  Critical points
+/// (HEOS): He 5.195 K, 0.2276 MPa; N₂ 126.19 K, 3.396 MPa; N₂O 309.52 K,
+/// 7.245 MPa.  The labels are exact: no tolerance.
+#[test]
+fn a_mixture_is_supercritical_only_when_every_component_is() {
+    let label = |names: &[&str], p: f64, t: f64, y: [f64; 2]| {
+        let st = mix(names).state_pt(p, t, &y, false).unwrap();
+        (st.phase(), st)
+    };
+    let he_n2o = ["Helium", "NitrousOxide"];
+    // N₂O at 288 K is below T_c; its saturation pressure there is 4.9 MPa.
+    // Half the moles helium: N₂O vapor at about 3 MPa partial pressure.
+    let (phase, st) = label(&he_n2o, 6e6, 288.0, [0.0833, 0.9167]);
+    assert_eq!(phase, FluidPhase::Vapor);
+    let [he, n2o] = [st.components[0].unwrap(), st.components[1].unwrap()];
+    assert!(he.above_critical && !n2o.above_critical);
+    assert_eq!(n2o.phase, FluidPhase::Vapor);
+    // Less helium: N₂O condenses at its partial density (fog).
+    let (phase, st) = label(&he_n2o, 6e6, 288.0, [0.004, 0.996]);
+    assert_eq!(phase, FluidPhase::TwoPhase);
+    assert!(st.has_two_phase_component());
+    // Above both critical points.
+    let (phase, _) = label(&he_n2o, 9e6, 350.0, [0.05, 0.95]);
+    assert_eq!(phase, FluidPhase::Supercritical);
+    let he_n2 = ["Helium", "Nitrogen"];
+    assert_eq!(
+        label(&he_n2, 5e6, 200.0, [0.1, 0.9]).0,
+        FluidPhase::Supercritical
+    );
+    // N₂ above T_c below P_c is a vapor, as the pure fluid labels it.
+    assert_eq!(label(&he_n2, 1e6, 200.0, [0.1, 0.9]).0, FluidPhase::Vapor);
+}
+
+/// The label of a trace of helium is the pure fluid's on both sides of
+/// N₂'s critical pressure: above T_c (200 K) and below it (90 K, where the
+/// pure fluid labels a state at or above P_c supercritical), and below P_c.
+#[test]
+fn the_mixture_label_is_the_pure_label_at_a_trace_of_helium() {
+    let f = RealFluid::new("Nitrogen").unwrap();
+    let m = mix(&["Helium", "Nitrogen"]);
+    for (p, t, expected) in [
+        (5e6, 200.0, FluidPhase::Supercritical),
+        (5e6, 90.0, FluidPhase::Supercritical),
+        (1e6, 200.0, FluidPhase::Vapor),
+    ] {
+        let pure = f.state_ph(p, f.enthalpy(p, t).unwrap()).unwrap().phase;
+        assert_eq!(pure, expected, "pure N2 at {p} Pa, {t} K");
+        for y in [0.0, 1e-9] {
+            let st = m.state_pt(p, t, &[y, 1.0 - y], false).unwrap();
+            assert_eq!(st.phase(), pure, "Y_He = {y} at {p} Pa, {t} K");
+        }
+    }
+}
