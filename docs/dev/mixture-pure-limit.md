@@ -14,8 +14,10 @@ flows only.
 192 cases (kind × fluid × inlet), each steady and transient. 153 pass or do
 not apply; 26 of them pass with the trace-gas report of a liquid (`J`). 39
 fail. The passing cases run in the fast tier (5.6 s), except 26 two-phase
-cases of 5 s or more, ignored as slow (the orifice and valve at x = 0.05
-take about 5 minutes each). The failing cases are
+cases of 5 s or more, ignored as slow. The orifice and valve at x = 0.05
+take about 5 minutes each, past the slow tier's 300 s timeout, and are
+compiled with the `pure-limit` feature only: their mixture transients take
+70–120 s where the pure fluid's take 2 s, in the HEM law's (P, s) flashes. The failing cases are
 `#[ignore = "pure-limit: <cause>"]` tests compiled with the `pure-limit`
 feature. Commands: [docs/testing-slow.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/testing-slow.md).
 

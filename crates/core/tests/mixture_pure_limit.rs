@@ -36,7 +36,8 @@
 //! sides, and their node states and flows are compared.
 //!
 //! The passing cases run in the fast tier; the two-phase cases that take 5 s
-//! or more are ignored as slow.  A failing case is compiled with the
+//! or more are ignored as slow, and the two that take about 300 s (orifice
+//! and valve at x = 0.05) are compiled with the `pure-limit` feature only.  A failing case is compiled with the
 //! `pure-limit` feature only, as `#[ignore = "pure-limit: <cause>"]`, and so
 //! is `pure_limit_matrix`, which prints the matrix of every case
 //! (`docs/dev/mixture-pure-limit.md`).
@@ -1155,7 +1156,8 @@ cases! {
     #[cfg(feature = "pure-limit")]
     #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
     orifice_n2_liquid: Orifice, N2, Liquid;
-    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "slow: about 300 s, past the slow tier's timeout: the mixture HEM transients take 70–120 s each"]
     orifice_n2_x05: Orifice, N2, X05;
     #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     orifice_n2_x50: Orifice, N2, X50;
@@ -1203,7 +1205,8 @@ cases! {
     #[cfg(feature = "pure-limit")]
     #[ignore = "pure-limit: a trace-gas liquid takes the HEM law, which jumps at Y_He = 0+ (#92)"]
     valve_n2_liquid: Valve, N2, Liquid;
-    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "slow: about 300 s, past the slow tier's timeout: the mixture HEM transients take 70–120 s each"]
     valve_n2_x05: Valve, N2, X05;
     #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     valve_n2_x50: Valve, N2, X50;
