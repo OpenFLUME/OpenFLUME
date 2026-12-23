@@ -37,6 +37,7 @@ use crate::components::{
     Orifice, Regulator, SharedFluid, Turbine, Valve,
 };
 use crate::controller_runtime::ControllerError;
+use crate::correlations::horizontal_surface::ZoneSide;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
 use crate::fluid_assignment::{FluidAssignment, FluidAssignmentError};
 use crate::fluids::{
@@ -190,6 +191,18 @@ pub enum SolverError {
         js_number_to_string(*.p)
     )]
     TankSupercritical { tank: TankId, p: f64 },
+    /// The natural-convection law at an unstable side of a tank's surface
+    /// met a Prandtl number outside the range of its turbulent form.
+    #[error(
+        "tank {tank}: the zone {} its liquid surface is unstable at a Prandtl number of {}, outside 0.024–2000, the range of the naturalConvection law (Lienhard eq. 8.35); give that side a constant coefficient",
+        side.as_str(),
+        js_number_to_string(*pr)
+    )]
+    TankSurfacePrandtl {
+        tank: TankId,
+        side: ZoneSide,
+        pr: f64,
+    },
     /// The liquid of a tank with a non-condensable gas reached its lower
     /// fill limit: its outlets would take ullage gas into a zone and a line
     /// of one fluid, which cannot hold the gas.

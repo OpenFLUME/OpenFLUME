@@ -9,8 +9,8 @@
 mod support;
 
 use openflume_core::correlations::horizontal_surface::{
-    FilmProps, HorizontalSurface, HorizontalSurfaceBranch as Branch, THICK_LAYER_NU,
-    UNSTABLE_TURBULENT_RA, ZoneSide,
+    FilmProps, HorizontalSurface, HorizontalSurfaceBranch as Branch, HorizontalSurfaceError,
+    UNSTABLE_PRANDTL_RANGE, ZoneSide, unstable_crossing_rayleigh,
 };
 use openflume_core::dual::Dual;
 use openflume_core::fluids::{DaltonMixture, FluidModel, FluidModelExt, RealFluid};
@@ -49,14 +49,54 @@ fn rel(a: f64, b: f64) -> f64 {
     (a / b - 1.0).abs()
 }
 
+/// Eq. 8.37a with 8.37b, written out here: Nu_c on L*.
+fn laminar_closed(ra: f64, pr: f64) -> f64 {
+    let nu = 0.560 * ra.dpowf(0.25) / (1.0 + (0.492 / pr).dpowf(9.0 / 16.0)).dpowf(4.0 / 9.0);
+    1.4 / (1.0 + 1.4 / nu).dln()
+}
+
+/// Eq. 8.35, written out here: Nu_t on L*.
+fn turbulent_closed(ra: f64, pr: f64) -> f64 {
+    0.14 * ra.dpowf(1.0 / 3.0) * (1.0 + 0.0107 * pr) / (1.0 + 0.01 * pr)
+}
+
+/// [`liquid_film`] at the Prandtl number `pr`, ν held.
+fn film_at(pr: f64) -> FilmProps<f64> {
+    let f = liquid_film();
+    FilmProps {
+        alpha: f.nu / pr,
+        ..f
+    }
+}
+
+/// Ra_L* on [`disk`] per kelvin of |ΔT| for `f`.
+fn ra_per_kelvin(f: &FilmProps<f64>) -> f64 {
+    let l = disk().length_scale();
+    f.beta * G0 * l * l * l / (f.nu * f.alpha)
+}
+
+/// h = q″/ΔT of the liquid below [`disk`] \[W/(m²·K)\].
+fn h_below(f: &FilmProps<f64>, dt: f64) -> (f64, Branch) {
+    let out = disk().flux(ZoneSide::Below, dt, f).unwrap();
+    (out.flux / dt, out.branch)
+}
+
+/// The Prandtl numbers the crossing is checked at: both sides of 17.6 and
+/// of 447, where it passes through Ra = 1e7, and the ends of 0.024–2000.
+const PRS: [f64; 11] = [
+    0.024, 0.2, 0.88, 2.2, 10.0, 17.0, 18.5, 50.0, 440.0, 460.0, 2000.0,
+];
+
 /// Each branch against its closed form, written out here from Lienhard's
-/// equations, at ΔT that place it in its range: the liquid below a surface
-/// colder than itself at Ra_L* = gβΔT L*³/(να) on L* = A/P = D/4, and the
-/// stable case on D.  Agreement to 1e-14 relative (the same arithmetic in
-/// a different order).  The first case is also checked against a value
-/// worked by hand: ΔT = 1 K gives Ra = 9.80665·4e-3·0.05³/(1e-7·5e-8) =
-/// 9.80665e8, Ra^(1/3) = 993.51, Nu = 0.14·993.51·(1.0214/1.02) = 139.28
-/// and h = Nu·k/L* = 278.57 W/(m²·K), to 1e-4.
+/// equations, at ΔT that place it on its side of the crossing Ra_x: the
+/// liquid below a surface colder than itself at Ra_L* = gβΔT L*³/(να) on
+/// L* = A/P = D/4, and the stable case on D.  The laminar form carries the
+/// thick-layer correction 8.37b at every Nu, checked at Nu_l = 18 and 1.8.
+/// Agreement to 1e-14 relative (the same arithmetic in a different order).
+/// The first case is also checked against a value worked by hand:
+/// ΔT = 1 K gives Ra = 9.80665·4e-3·0.05³/(1e-7·5e-8) = 9.80665e8,
+/// Ra^(1/3) = 993.51, Nu = 0.14·993.51·(1.0214/1.02) = 139.28 and
+/// h = Nu·k/L* = 278.57 W/(m²·K), to 1e-4.
 #[test]
 fn each_branch_matches_its_closed_form() {
     let s = disk();
@@ -65,49 +105,43 @@ fn each_branch_matches_its_closed_form() {
     assert!(rel(d, 0.2) < 1e-15 && rel(l, 0.05) < 1e-15, "{d} {l}");
     let pr: f64 = f.nu / f.alpha;
     let ra = |dt: f64, len: f64| f.beta * dt.abs() * G0 * len * len * len / (f.nu * f.alpha);
-    let shape = (1.0 + (0.492 / pr).dpowf(9.0 / 16.0)).dpowf(4.0 / 9.0);
+    let ra_x = unstable_crossing_rayleigh(pr);
 
     // Unstable, turbulent (eq. 8.35): the liquid warmer than the surface.
     let dt = 1.0;
-    let out = s.flux(ZoneSide::Below, dt, &f);
+    let out = s.flux(ZoneSide::Below, dt, &f).unwrap();
     assert_eq!(out.branch, Branch::UnstableTurbulent);
-    let nu = 0.14 * ra(dt, l).dpowf(1.0 / 3.0) * (1.0 + 0.0107 * pr) / (1.0 + 0.01 * pr);
+    assert!(ra(dt, l) > ra_x);
+    let nu = turbulent_closed(ra(dt, l), pr);
     assert!(rel(out.flux, nu * f.k / l * dt) < 1e-14);
     assert!(rel(out.flux / dt, 278.57) < 1e-4, "h = {}", out.flux / dt);
 
-    // Unstable, laminar (eq. 8.37a), Nu ≥ 10: Ra_L* = 9.8e6 at ΔT = 0.01 K.
-    let dt = 0.01;
-    let out = s.flux(ZoneSide::Below, dt, &f);
-    assert_eq!(out.branch, Branch::UnstableLaminar);
-    let nu = 0.560 * ra(dt, l).dpowf(0.25) / shape;
-    assert!(nu >= THICK_LAYER_NU && ra(dt, l) < UNSTABLE_TURBULENT_RA);
-    assert!(rel(out.flux, nu * f.k / l * dt) < 1e-14);
-
-    // Unstable, thick layer (eq. 8.37b), Nu < 10: Ra_L* = 9.8e3.
-    let dt = 1e-5;
-    let out = s.flux(ZoneSide::Below, dt, &f);
-    assert_eq!(out.branch, Branch::UnstableThickLayer);
-    let nu_t = 0.560 * ra(dt, l).dpowf(0.25) / shape;
-    assert!(nu_t < THICK_LAYER_NU);
-    let nu = 1.4 / (1.0 + 1.4 / nu_t).dln();
-    assert!(rel(out.flux, nu * f.k / l * dt) < 1e-14);
+    // Unstable, laminar (eqs. 8.37a, 8.37b) above and below Nu_l = 10:
+    // Ra_L* = 9.8e5 and 9.8e1.
+    for dt in [1e-3, 1e-7] {
+        let out = s.flux(ZoneSide::Below, dt, &f).unwrap();
+        assert_eq!(out.branch, Branch::UnstableLaminar);
+        assert!(ra(dt, l) < ra_x);
+        let nu = laminar_closed(ra(dt, l), pr);
+        assert!(rel(out.flux, nu * f.k / l * dt) < 1e-14, "{dt}");
+    }
 
     // Stable (eq. 8.39): the liquid colder than the surface, on D.
     let dt = -2.0;
-    let out = s.flux(ZoneSide::Below, dt, &f);
+    let out = s.flux(ZoneSide::Below, dt, &f).unwrap();
     assert_eq!(out.branch, Branch::Stable);
     let nu = 0.82 * ra(dt, d).dpowf(0.2) * pr.dpowf(0.034);
     assert!(rel(out.flux, nu * f.k / d * dt) < 1e-14);
     assert!(out.flux < 0.0);
 }
 
-/// The branch follows the sign of β·ΔT and the side, and the Rayleigh and
-/// Nusselt numbers of Lienhard's switches: unstable for a zone below the
-/// surface when β·ΔT > 0 and for a zone above it when β·ΔT < 0; turbulent
-/// from Ra_L* = 1e7; the thick-layer form below Nu_L* = 10; no flux at
+/// The branch follows the sign of β·ΔT and the side, and the crossing
+/// Ra_x(Pr): unstable for a zone below the surface when β·ΔT > 0 and for a
+/// zone above it when β·ΔT < 0; laminar below Ra_x and turbulent above it,
+/// checked 1e-9 relative either side for every Pr of [`PRS`]; no flux at
 /// ΔT = 0, β = 0 or a = 0.
 #[test]
-fn the_branch_follows_the_buoyancy_and_the_rayleigh_number() {
+fn the_branch_follows_the_buoyancy_and_the_crossing() {
     let s = disk();
     let f = liquid_film();
     let neg = FilmProps { beta: -f.beta, ..f };
@@ -119,31 +153,23 @@ fn the_branch_follows_the_buoyancy_and_the_rayleigh_number() {
         (ZoneSide::Below, 1.0, neg, false),
         (ZoneSide::Above, 1.0, neg, true),
     ] {
-        let b = s.flux(side, dt, &film).branch;
+        let b = s.flux(side, dt, &film).unwrap().branch;
         assert_eq!(b != Branch::Stable, unstable, "{side:?} {dt} {}", film.beta);
     }
-    // Ra_L* = 9.80665e8 per kelvin here: 1e7 at ΔT = 1.019716e-2 K.
-    let at = 1e7 / 9.80665e8;
-    assert_eq!(
-        s.flux(ZoneSide::Below, at * (1.0 - 1e-9), &f).branch,
-        Branch::UnstableLaminar
-    );
-    assert_eq!(
-        s.flux(ZoneSide::Below, at * (1.0 + 1e-9), &f).branch,
-        Branch::UnstableTurbulent
-    );
-    // Nu_L* = 0.560·Ra^(1/4)/shape = 10 at Ra = (10·shape/0.560)^4.
-    let pr: f64 = f.nu / f.alpha;
-    let shape = (1.0 + (0.492 / pr).dpowf(9.0 / 16.0)).dpowf(4.0 / 9.0);
-    let nu10 = (THICK_LAYER_NU * shape / 0.560).dpowf(4.0) / 9.80665e8;
-    assert_eq!(
-        s.flux(ZoneSide::Below, nu10 * (1.0 - 1e-9), &f).branch,
-        Branch::UnstableThickLayer
-    );
-    assert_eq!(
-        s.flux(ZoneSide::Below, nu10 * (1.0 + 1e-9), &f).branch,
-        Branch::UnstableLaminar
-    );
+    for pr in PRS {
+        let film = film_at(pr);
+        let at = unstable_crossing_rayleigh(pr) / ra_per_kelvin(&film);
+        assert_eq!(
+            h_below(&film, at * (1.0 - 1e-9)).1,
+            Branch::UnstableLaminar,
+            "{pr}"
+        );
+        assert_eq!(
+            h_below(&film, at * (1.0 + 1e-9)).1,
+            Branch::UnstableTurbulent,
+            "{pr}"
+        );
+    }
     for (surface, film, dt) in [
         (s, f, 0.0),
         (s, FilmProps { beta: 0.0, ..f }, 1.0),
@@ -156,9 +182,139 @@ fn the_branch_follows_the_buoyancy_and_the_rayleigh_number() {
             1.0,
         ),
     ] {
-        let out = surface.flux(ZoneSide::Below, dt, &film);
+        let out = surface.flux(ZoneSide::Below, dt, &film).unwrap();
         assert_eq!(out.branch, Branch::Still);
         assert_eq!(out.flux, 0.0);
+    }
+}
+
+/// The crossing solves Nu_c(Ra_x) = Nu_t(Ra_x) to rounding: the closed
+/// forms written out here agree at Ra_x to 1e-14 relative, and the larger
+/// form changes from laminar to turbulent within one part in 1e-12 of Ra
+/// on either side.  The values of the table in the module docs and user
+/// manual §4.5.5, to their two or three digits: Ra_x below
+/// 1e7 for Pr < 17.6 and Pr > 447, above it between, at most 1.13e7.
+#[test]
+fn the_crossing_is_solved_to_rounding() {
+    for pr in PRS {
+        let ra_x = unstable_crossing_rayleigh(pr);
+        let (l, t) = (laminar_closed(ra_x, pr), turbulent_closed(ra_x, pr));
+        assert!(rel(l, t) < 1e-14, "Pr {pr}: Nu_c {l} vs Nu_t {t}");
+        let (lo, hi) = (ra_x * (1.0 - 1e-12), ra_x * (1.0 + 1e-12));
+        assert!(laminar_closed(lo, pr) > turbulent_closed(lo, pr), "Pr {pr}");
+        assert!(laminar_closed(hi, pr) < turbulent_closed(hi, pr), "Pr {pr}");
+        assert_eq!(ra_x > 1e7, pr > 17.6 && pr < 447.0, "Pr {pr}: {ra_x:e}");
+    }
+    for (pr, want) in [
+        (0.024, 1.2e4),
+        (0.2, 2.4e5),
+        (0.88, 1.6e6),
+        (2.2, 3.6e6),
+        (10.0, 8.5e6),
+        (2000.0, 9.6e6),
+    ] {
+        let got = unstable_crossing_rayleigh(pr);
+        assert_eq!(format!("{got:.1e}"), format!("{want:.1e}"), "Pr {pr}");
+    }
+    for pr in [17.6158, 446.605] {
+        assert!(rel(unstable_crossing_rayleigh(pr), 1e7) < 1e-5, "Pr {pr}");
+    }
+    let peak = (0..=400)
+        .map(|i| unstable_crossing_rayleigh(17.6 * (447.0_f64 / 17.6).dpowf(f64::from(i) / 400.0)))
+        .fold(0.0, f64::max);
+    assert!(rel(peak, 1.13e7) < 0.005, "{peak:e}");
+}
+
+/// h is continuous across the crossing for every Pr of [`PRS`]: at
+/// ΔT = ΔT_x·(1 ± 1e-9) the two sides agree to 1e-8 relative, the size of
+/// the step in ΔT (a kink: the slopes d ln h/d ln ΔT are 1/3 above and at
+/// most 1/4 below).
+#[test]
+fn h_is_continuous_across_the_crossing() {
+    for pr in PRS {
+        let film = film_at(pr);
+        let at = unstable_crossing_rayleigh(pr) / ra_per_kelvin(&film);
+        let (below, _) = h_below(&film, at * (1.0 - 1e-9));
+        let (above, _) = h_below(&film, at * (1.0 + 1e-9));
+        assert!(rel(above, below) < 1e-8, "Pr {pr}: h {below} → {above}");
+    }
+}
+
+/// The dual derivatives of q″ in ΔT, k, ν, α and β against central
+/// differences at ΔT = ΔT_x·(1 ∓ 1e-4), one on each side of the crossing,
+/// for every Pr of [`PRS`], its ends moved to 0.025 and 1990 so that the
+/// step in α keeps Pr inside 0.024–2000.  The difference step, 1e-7 of the variable,
+/// keeps both points on the side of the crossing: ΔT_x moves with ν, α
+/// and β by at most that relative amount times the exponent of Ra in them,
+/// 1, far inside the 1e-4 margin.  Agreement to 1e-7 relative: truncation
+/// (1e-14) and rounding (1e-16/1e-7 = 1e-9) are below it.
+#[test]
+fn the_flux_derivatives_match_finite_differences_across_the_crossing() {
+    let s = disk();
+    for pr in PRS.map(|p| p.clamp(0.025, 1990.0)) {
+        let f = film_at(pr);
+        let at = unstable_crossing_rayleigh(pr) / ra_per_kelvin(&f);
+        for (dt, branch) in [
+            (at * (1.0 - 1e-4), Branch::UnstableLaminar),
+            (at * (1.0 + 1e-4), Branch::UnstableTurbulent),
+        ] {
+            let x = [dt, f.k, f.nu, f.alpha, f.beta];
+            let q = |x: [f64; 5]| {
+                let film = FilmProps {
+                    k: x[1],
+                    nu: x[2],
+                    alpha: x[3],
+                    beta: x[4],
+                };
+                s.flux(ZoneSide::Below, x[0], &film).unwrap()
+            };
+            for j in 0..5 {
+                let dual = |i: usize| Dual::new(x[i], if i == j { 1.0 } else { 0.0 });
+                let film = FilmProps {
+                    k: dual(1),
+                    nu: dual(2),
+                    alpha: dual(3),
+                    beta: dual(4),
+                };
+                let out = s.flux(ZoneSide::Below, dual(0), &film).unwrap();
+                assert_eq!(out.branch, branch, "Pr {pr}");
+                let step = 1e-7 * x[j];
+                let (mut hi, mut lo) = (x, x);
+                hi[j] += step;
+                lo[j] -= step;
+                let (qh, ql) = (q(hi), q(lo));
+                assert!(qh.branch == branch && ql.branch == branch, "Pr {pr} j {j}");
+                let fd = (qh.flux - ql.flux) / (2.0 * step);
+                assert!(
+                    rel(out.flux.d, fd) < 1e-7,
+                    "Pr {pr} {branch:?} j {j}: {} vs {fd}",
+                    out.flux.d
+                );
+            }
+        }
+    }
+}
+
+/// The unstable law refuses a Prandtl number outside 0.024–2000, the range
+/// of eq. 8.35, and takes its ends; the stable law takes any Pr.
+#[test]
+fn the_unstable_law_refuses_a_prandtl_number_outside_its_range() {
+    let s = disk();
+    let [lo, hi] = UNSTABLE_PRANDTL_RANGE;
+    assert_eq!((lo, hi), (0.024, 2000.0));
+    for pr in [lo, hi] {
+        assert!(s.flux(ZoneSide::Below, 1.0, &film_at(pr)).is_ok(), "{pr}");
+    }
+    for pr in [0.02, 2500.0] {
+        let f = film_at(pr);
+        match s.flux(ZoneSide::Below, 1.0, &f) {
+            Err(HorizontalSurfaceError::PrandtlOutOfRange { pr: got }) => {
+                assert!(rel(got, pr) < 1e-15);
+            }
+            other => panic!("Pr {pr}: {other:?}"),
+        }
+        assert!(s.flux(ZoneSide::Below, -1.0, &f).is_ok(), "{pr}");
+        assert!(s.flux(ZoneSide::Below, 0.0, &f).is_ok(), "{pr}");
     }
 }
 
@@ -178,7 +334,7 @@ fn the_flux_is_continuous_through_zero_temperature_difference() {
             let mut last = f64::INFINITY;
             for e in 3..=12 {
                 let dt = sign * 10f64.dpowf(-(e as f64));
-                let h = s.flux(side, dt, &f).flux / dt;
+                let h = s.flux(side, dt, &f).unwrap().flux / dt;
                 assert!(h > 0.0 && h < last, "{side:?} {dt}: h = {h}");
                 last = h;
             }
@@ -190,7 +346,7 @@ fn the_flux_is_continuous_through_zero_temperature_difference() {
             alpha: Dual::new(f.alpha, 0.0),
             beta: Dual::new(f.beta, 0.0),
         };
-        let at0 = s.flux(side, Dual::new(0.0, 1.0), &fd).flux;
+        let at0 = s.flux(side, Dual::new(0.0, 1.0), &fd).unwrap().flux;
         assert_eq!((at0.v, at0.d), (0.0, 0.0));
     }
 }
@@ -310,7 +466,7 @@ fn surface_heat_matches(r: &TransientResult, gas: bool) -> Vec<(Branch, Branch)>
         };
         let (tl, pl) = (l.temperature[k], l.pressure[k]);
         let liquid = pure_props(&n2o, pl, film_t(tl, ZoneSide::Below, pl));
-        let ql = surface.flux(ZoneSide::Below, tl - t_s, &liquid);
+        let ql = surface.flux(ZoneSide::Below, tl - t_s, &liquid).unwrap();
         let (tu, pu) = (u.temperature[k], u.pressure[k]);
         let vapor = if gas {
             let y_he = u.mass_fractions.as_ref().unwrap()["he"][k];
@@ -318,7 +474,7 @@ fn surface_heat_matches(r: &TransientResult, gas: bool) -> Vec<(Branch, Branch)>
         } else {
             pure_props(&n2o, pu, film_t(tu, ZoneSide::Above, pu))
         };
-        let qv = surface.flux(ZoneSide::Above, tu - t_s, &vapor);
+        let qv = surface.flux(ZoneSide::Above, tu - t_s, &vapor).unwrap();
         for (name, got, want) in [
             ("liquid", t.q_liquid_side[k], ql.flux * surface.area),
             ("vapor", t.q_vapor_side[k], qv.flux * surface.area),

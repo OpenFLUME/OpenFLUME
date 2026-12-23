@@ -1567,8 +1567,10 @@ natural-convection correlations for a horizontal plate (Lienhard [71],
 §8.4), with the zone's properties at the film temperature and the tank's
 acceleration in place of $g$. The liquid below a surface colder than
 itself, and an ullage above a surface warmer than itself, are unstable and
-take the plume correlations; the other two cases are stably stratified and
-take the much weaker $Ra^{1/5}$ law. In a tank of one fluid the surface is
+take the plume correlations, at a Prandtl number from 0.024 to 2000;
+outside it the solve stops with an error. The other two cases are stably
+stratified and take the much weaker $Ra^{1/5}$ law. In a tank of one fluid
+the surface is
 at the saturation temperature, the warmest liquid and the coldest vapor
 the tank can hold, so both sides are stable. With a gas in the ullage the
 surface sits below the liquid's temperature and the liquid side is
@@ -3586,9 +3588,8 @@ ullage), and stable otherwise:
 
 | Case | Correlation | Length $L$ | Stated range |
 | ---- | ----------- | ---------- | ------------ |
-| Unstable, $Ra < 10^7$ | $Nu = 0.560\,Ra^{1/4}/[1 + (0.492/Pr)^{9/16}]^{4/9}$ [71, Eq. 8.37a] | $L^* = A/P = D/4$ | $1 < Ra < 10^7$ |
-| … and $Nu < 10$ | $Nu \leftarrow 1.4/\ln(1 + 1.4/Nu)$, thick boundary layers [71, Eq. 8.37b] | $L^*$ | as above |
-| Unstable, $Ra \ge 10^7$ | $Nu = 0.14\,Ra^{1/3}(1 + 0.0107\,Pr)/(1 + 0.01\,Pr)$ [71, Eq. 8.35] | $L^*$ ($h$ does not depend on it) | $Ra \le 2\cdot10^{11}$, $0.024 \le Pr \le 2000$ |
+| Unstable, $Ra < Ra_x$ | $Nu_l = 0.560\,Ra^{1/4}/[1 + (0.492/Pr)^{9/16}]^{4/9}$ [71, Eq. 8.37a], then $Nu = 1.4/\ln(1 + 1.4/Nu_l)$ [71, Eq. 8.37b] | $L^* = A/P = D/4$ | $1 < Ra < 10^7$ |
+| Unstable, $Ra \ge Ra_x$ | $Nu = 0.14\,Ra^{1/3}(1 + 0.0107\,Pr)/(1 + 0.01\,Pr)$ [71, Eq. 8.35] | $L^*$ ($h$ does not depend on it) | $10^7 \le Ra \le 2\cdot10^{11}$, $0.024 \le Pr \le 2000$ |
 | Stable | $Nu = 0.82\,Ra^{1/5}\,Pr^{0.034}$, circular plates [71, Eq. 8.39] | $D$ | none stated |
 
 $D = 2\sqrt{A_i/\pi}$ is the diameter of the circular surface and
@@ -3605,8 +3606,33 @@ conduction limit, which does not exist for a plane in an infinite medium
 $|\Delta T|^{1/5}$ when stable and as $1/\ln(1/|\Delta T|)$ in the
 thick-layer form. $q = h A_i \Delta T$ is continuous through
 $\Delta T = 0$ with a zero slope there, without a floor or a smoothing
-width. At $Ra = 10^7$ and at $Nu = 10$ the unstable forms do not meet, and
-$h$ steps there as Lienhard's ranges switch. The stable correlation
+width. An unstable side at a Prandtl number outside 0.024–2000, the range
+of Eq. 8.35, stops the solve with an error; the stable side takes any $Pr$.
+
+The unstable side departs from Lienhard in two ways, so that $h$ is
+continuous in $Ra$. Lienhard recommends Eq. 8.35 "for horizontal plates
+with $Ra_L \geqslant 10^7$" and Eqs. 8.37 "for $1 < Ra_{L^*} < 10^7$",
+with Eq. 8.37b for thick boundary layers below $Nu_{L^*} = 10$. Taken
+literally, $h$ steps at $Ra = 10^7$ by 12 % at $Pr$ = 2.2, 22 % at
+$Pr$ = 0.88 and 120 % at $Pr$ = 0.024. OpenFLUME applies Eq. 8.37b at
+every $Nu$ on the laminar side; the correction adds at most 0.7 to $Nu$,
+7 % at $Nu$ = 10. It then switches where the two unstable forms cross,
+at $Ra_x(Pr)$, by taking the larger of the two. The forms cross once for
+every $Pr$: the corrected laminar form grows at most as $Ra^{1/4}$, the
+turbulent one as $Ra^{1/3}$. $Ra_x$ lies outside one of the stated ranges
+for every $Pr$ but 17.6 and 447, where it is $10^7$:
+
+| $Pr$ | $Ra_x$ | Use outside the stated range |
+| ---- | ------ | ---------------------------- |
+| 0.024 | 1.2e4 | Eq. 8.35, 830× below its $10^7$ |
+| 0.2 | 2.4e5 | Eq. 8.35, 41× below |
+| 0.88 | 1.6e6 | Eq. 8.35, 6.4× below |
+| 2.2 | 3.6e6 | Eq. 8.35, 2.8× below |
+| 10 | 8.5e6 | Eq. 8.35, 1.2× below |
+| 17.6–447 | up to 1.13e7, at $Pr \approx 50$ | Eq. 8.37, up to 13 % above its $10^7$ |
+| 2000 | 9.6e6 | Eq. 8.35, 1.04× below |
+
+The stable correlation
 assumes the flow is free at the plate's edges; the tank wall blocks that
 circulation, which lowers $h$ [71, §8.4]. On the Jacobian path the film
 properties carry their derivatives in $P$, $T$ and the mass fraction by

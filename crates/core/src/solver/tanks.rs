@@ -160,7 +160,9 @@ use std::sync::Arc;
 
 use super::interfaces::{SolverInterface, StopContact};
 use super::types::{SolverError, SolverMixture, SolverNode, SolverResult, StepState};
-use crate::correlations::horizontal_surface::{FilmProps, HorizontalSurface, ZoneSide};
+use crate::correlations::horizontal_surface::{
+    FilmProps, HorizontalSurface, HorizontalSurfaceError, ZoneSide,
+};
 use crate::fluids::{DaltonMixture, FluidModel, FluidModelExt};
 use crate::scalar::Scalar;
 use crate::schema::{
@@ -564,15 +566,16 @@ fn lift_film<S: Scalar>(
     }
 }
 
-/// The liquid surface as the exchange sees it: its area \[m²\], the
-/// acceleration \[m/s²\] and its temperature \[K\].
-struct Surface<S> {
+/// The liquid surface of tank `tank` as the exchange sees it: its area
+/// \[m²\], the acceleration \[m/s²\] and its temperature \[K\].
+struct Surface<'a, S> {
+    tank: &'a TankId,
     area: f64,
     acceleration: f64,
     t_s: S,
 }
 
-impl<S: Scalar> Surface<S> {
+impl<S: Scalar> Surface<'_, S> {
     /// The heat \[W\] and heat flux \[W/m²\] into the surface from the zone
     /// on `side` at temperature `t_zone` and pressure `p_zone` under
     /// `law`, with the film properties from `film`.
@@ -603,7 +606,18 @@ impl<S: Scalar> Surface<S> {
                     area: self.area,
                     acceleration: self.acceleration,
                 };
-                let flux = surface.flux(zone, dt, &props).flux;
+                let flux = surface
+                    .flux(zone, dt, &props)
+                    .map_err(|e| match e {
+                        HorizontalSurfaceError::PrandtlOutOfRange { pr } => {
+                            SolverError::TankSurfacePrandtl {
+                                tank: self.tank.clone(),
+                                side: zone,
+                                pr,
+                            }
+                        }
+                    })?
+                    .flux;
                 Ok((flux * self.area, flux))
             }
         }
@@ -1134,6 +1148,7 @@ impl SolverTank {
         let sat_l = saturation_at(fluid, &self.id, z.p_liquid)?;
         let t_s = sat_u.t;
         let surface = Surface {
+            tank: &self.id,
             area,
             acceleration,
             t_s,
