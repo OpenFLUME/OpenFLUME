@@ -641,9 +641,10 @@ fn validation_refuses_what_a_mixture_node_cannot_carry() {
     has(m, &|i| {
         matches!(i, ValidationIssue::MixtureBranchFluids { .. })
     });
-    // A pump at a mixture node.
+    // A capillary channel at a mixture node.
     let mut m = he_into_n2(0.01, 0.1);
-    m["branches"][0]["component"] = json!({ "type": "pump", "curve": [[0, 2e5], [0.01, 1e5]] });
+    m["branches"][0]["component"] = json!({ "type": "capillaryChannel",
+        "width": 100e-6, "height": 50e-6, "length": 5e-3, "contactAngle": 30 });
     has(m, &|i| {
         matches!(i, ValidationIssue::MixtureComponentUnsupported { .. })
     });

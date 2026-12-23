@@ -1142,8 +1142,8 @@ branch and the node. Give that node the mixture fluid instead.
 A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
 `dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
 `regulator`, `dpTable`, `customResistance`, `rectChannel`, `userComponent`,
-`heatedPipe`, `heatExchanger`, `nozzle`, `turbine`, `cavitatingVenturi` and
-`injector` branches. Each reads the mixture at the upstream node's current
+`heatedPipe`, `heatExchanger`, `nozzle`, `turbine`, `pump`, `cavitatingVenturi`
+and `injector` branches. Each reads the mixture at the upstream node's current
 composition. At a mass fraction of 0 for every component but one, each gives
 the result of that component alone.
 
@@ -1155,6 +1155,16 @@ equal to the helium's mass fraction, where the liquid alone is `liquid`. As
 for a two-phase real fluid, the node reports no conductivity or speed of
 sound, its branches no Mach number, and the node no $c_p$ while a component
 is inside its dome.
+
+A mixture in one phase is `supercritical` only when every component it holds
+is above its critical point: above its critical temperature at a mixture
+pressure above its critical pressure, or at a partial pressure at or above
+its critical pressure, which a pure fluid reports as `supercritical` at any
+temperature. A gas that holds a component below its critical point is
+`vapor`, because that component can still condense. Helium with N₂O vapor at
+288 K and 60 bar is `vapor`: helium alone is supercritical there, and N₂O is
+below its critical temperature of 309.5 K. With more N₂O the same state is
+`twoPhase`.
 
 A heated pipe and a heat exchanger heat the stream by its own $c_p$ and
 outlet temperature at that composition. A heated pipe at a mixture node
@@ -1189,8 +1199,10 @@ is not reported. A cavitating venturi and an injector take the vapor
 pressure of the mixture's condensable component, the one present component
 whose critical temperature is above the others' triple points. Their inlet
 needs one: at a mixture of two condensable components the solve stops with
-an error that names it. The other components (`pump`, `compressor`,
-`capillaryChannel`), `kineticEnergy`, `momentumFlux`, phase draws,
+an error that names it. A pump reads the volumetric flow at the upstream
+mixture's density, and a turbine expands the stream at its current
+composition. The other components (`compressor`, `capillaryChannel`),
+`kineticEnergy`, `momentumFlux`, phase draws,
 convection correlations, gas cushions, reacting junctions and `species` are
 refused at a mixture node with a validation message.
 
