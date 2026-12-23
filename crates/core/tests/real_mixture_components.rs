@@ -626,8 +626,8 @@ fn a_heated_pipe_fed_inside_the_dome_of_a_pure_nitrogen_mixture_matches_the_pure
 fn the_heat_into_nitrogen_fog_tends_to_ua_times_the_wall_difference_as_helium_vanishes() {
     // A heated pipe (UA = 2 W/K, wall at 120 K) fed 10 g/s of He–N₂ at
     // 2 bar and the enthalpy of saturated nitrogen at quality 0.5.  With
-    // helium present the nitrogen is fog and c_p is finite but grows as
-    // 1/Y_He; at Y_He = 0 the state is inside nitrogen's dome.
+    // helium present the nitrogen is fog, a two-phase state that publishes
+    // no c_p, as nitrogen inside its dome at Y_He = 0.
     let n2 = RealFluid::new("Nitrogen").unwrap();
     let (p, mdot, ua, t_w) = (2e5, 0.01, 2.0, 120.0);
     let h = n2.enthalpy_pq(p, 0.5).unwrap();
@@ -662,15 +662,13 @@ fn the_heat_into_nitrogen_fog_tends_to_ua_times_the_wall_difference_as_helium_va
     // quality 0.5) lowers nitrogen's saturation temperature by
     // (dT_sat/dP) p_He, with dT_sat/dP ≈ T v_fg/h_fg ≈ 5.0e-5 K/Pa
     // (Clausius–Clapeyron): T_w − T rises by 145 K·Y_He, Q by 4.0 Y_He
-    // relative.  The finite c_p ≈ 650 J/(kg·K)/Y_He takes back
-    // N/2 = UA/(2 ṁ c_p) ≈ 0.15 Y_He.  Bound: 0 < Q/Q₀ − 1 < 5 Y_He.
+    // relative.  Along the pipe T rises on the chord of the mixture's
+    // bubble and dew edges, c_p,d = Δh/ΔT ≈ 23.5 J/(kg·K)/Y_He, which takes
+    // back N/2 = UA/(2 ṁ c_p,d) ≈ 4.3 Y_He.  Bound: |Q/Q₀ − 1| < 5 Y_He.
     for y_he in [1e-3, 1e-4, 1e-5, 1e-6] {
         let (q, cp) = heat(y_he);
-        assert!(cp.is_some_and(f64::is_finite));
-        assert!(
-            q > q0 && rel(q, q0) < 5.0 * y_he,
-            "Y_He {y_he}: {q} vs {q0}"
-        );
+        assert!(cp.is_none(), "Y_He {y_he}");
+        assert!(rel(q, q0) < 5.0 * y_he, "Y_He {y_he}: {q} vs {q0}");
     }
 }
 
