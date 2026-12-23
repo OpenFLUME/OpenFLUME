@@ -20,13 +20,14 @@
 
 mod support;
 
-use openflume_core::schema::{NetworkConfig, TransientResult};
+use openflume_core::schema::NetworkConfig;
+use openflume_core::solver::turbomachinery::performance;
 use openflume_core::solver::{
     ProbeOptions, SolveStepOptions, SolverContext, StepState, build_solver_context,
     create_initial_state, probe_jacobians, solve_state_step,
 };
 use serde_json::{Value, json};
-use support::solve::{cfg, last, transient};
+use support::solve::cfg;
 
 fn heos(name: &str) -> Value {
     json!({ "model": "realFluid", "params": { "fluidName": name, "backend": "heos" } })
@@ -91,73 +92,60 @@ fn network(machine: Value, p_src: f64, p_out: f64, t: f64, y0: f64) -> Value {
     })
 }
 
-fn solve(v: Value) -> TransientResult {
-    let r = transient(&cfg(v));
-    assert!(r.converged, "transient converges");
-    r
-}
-
 fn rel(a: f64, b: f64) -> f64 {
     (a - b).abs() / b.abs()
 }
 
-/// The final helium mass fraction of node `id`.
-fn y_he(r: &TransientResult, id: &str) -> f64 {
-    last(&r.nodes[id].mass_fractions.as_ref().unwrap()["he"])
-}
-
 /// Compare the flushed run with the reference started at the feed
-/// composition: flows, node states and the machine's reported performance.
+/// composition after 30 steps: flows, node states and the machine's
+/// reported performance (`turbomachinery::performance`, the branch result of
+/// a solve).  Both run through the solver kernel, which takes the
+/// compressor that validation refuses at a mixture node.
 fn assert_flushed_matches_reference(machine: Value, p_src: f64, p_out: f64, t: f64) {
-    let flushed = solve(network(machine.clone(), p_src, p_out, t, 0.0));
-    let reference = solve(network(machine, p_src, p_out, t, Y_FEED));
+    let steps = 30;
+    let (ctx, flushed) = advance(&cfg(network(machine.clone(), p_src, p_out, t, 0.0)), steps);
+    let (_, reference) = advance(&cfg(network(machine, p_src, p_out, t, Y_FEED)), steps);
+    let node = |id: &str| ctx.node_idx(id).unwrap();
     for id in ["a", "m"] {
-        let y = y_he(&flushed, id);
+        let y = ctx.mixture_y(&flushed, node(id)).unwrap()[0];
         assert!(rel(y, Y_FEED) < 1e-9, "{id} flushed: Y_He = {y}");
     }
     let mut checks: Vec<(String, f64, f64)> = Vec::new();
-    for id in ["r0", "c", "r"] {
+    for (j, b) in ctx.branches.iter().enumerate() {
         checks.push((
-            format!("{id} mdot"),
-            last(&flushed.branches[id].mdot),
-            last(&reference.branches[id].mdot),
+            format!("{} mdot", b.id),
+            flushed.mdots[j],
+            reference.mdots[j],
         ));
     }
     for id in ["a", "m"] {
-        let (f, r) = (&flushed.nodes[id], &reference.nodes[id]);
-        checks.push((format!("{id} P"), last(&f.pressure), last(&r.pressure)));
-        checks.push((
-            format!("{id} T"),
-            last(&f.temperature),
-            last(&r.temperature),
-        ));
+        let i = node(id);
+        checks.push((format!("{id} P"), flushed.node_p[i], reference.node_p[i]));
+        checks.push((format!("{id} T"), flushed.node_t[i], reference.node_t[i]));
     }
-    if let (Some(f), Some(r)) = (
-        flushed.branches["c"].flow.turbomachine.as_ref(),
-        reference.branches["c"].flow.turbomachine.as_ref(),
-    ) {
-        checks.push(("power".into(), last(&f.power), last(&r.power)));
-        checks.push(("torque".into(), last(&f.torque), last(&r.torque)));
-        checks.push((
-            "outlet T".into(),
-            last(&f.outlet_temperature),
-            last(&r.outlet_temperature),
-        ));
-        checks.push((
-            "efficiency".into(),
-            last(&f.efficiency),
-            last(&r.efficiency),
-        ));
-        checks.push((
-            "pressure ratio".into(),
-            last(&f.pressure_ratio),
-            last(&r.pressure_ratio),
-        ));
-        checks.push((
-            "corrected flow".into(),
-            last(&f.corrected_flow),
-            last(&r.corrected_flow),
-        ));
+    let c = ctx
+        .branches
+        .iter()
+        .position(|b| b.id.as_str() == "c")
+        .unwrap();
+    if ctx.turbomachines.contains(&c) {
+        let f = performance(&ctx, &flushed, c).unwrap();
+        let r = performance(&ctx, &reference, c).unwrap();
+        for (k, a, b) in [
+            ("power", f.power, r.power),
+            ("torque", f.torque, r.torque),
+            (
+                "isentropic dh",
+                f.isentropic_enthalpy_change,
+                r.isentropic_enthalpy_change,
+            ),
+            ("outlet T", f.outlet_temperature, r.outlet_temperature),
+            ("efficiency", f.efficiency, r.efficiency),
+            ("pressure ratio", f.pressure_ratio, r.pressure_ratio),
+            ("corrected flow", f.corrected_flow, r.corrected_flow),
+        ] {
+            checks.push((k.to_string(), a, b));
+        }
     }
     let bad: Vec<String> = checks
         .iter()

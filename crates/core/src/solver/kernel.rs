@@ -2673,6 +2673,43 @@ impl NewtonKernel {
         }
     }
 
+    /// Partials of the isentropic Δh of mixture node `node` at composition
+    /// `y` along each free mass fraction, the direction e_k − e_N that keeps
+    /// Σ Y = 1, as the Newton unknowns Y_1 … Y_{N−1} with Y_N implied
+    /// (`dof_map`).  The (p, s) flash has no composition partial of its
+    /// own, so each is a one-sided difference of the mass-fraction column's
+    /// step `MASS_FRACTION_FD_STEP`, toward the interior of the simplex.  At
+    /// the flash tolerance (1e-13 relative) the difference carries about
+    /// 1e-7 of noise.  `dh` is the value at `y`; `inputs` is
+    /// `[p_in, h_in, p_out, …]`.
+    fn isentrope_composition_partials(
+        io: &KernelIo<'_>,
+        node: usize,
+        y: &[f64],
+        inputs: &[f64],
+        dh: f64,
+    ) -> SolverResult<Vec<f64>> {
+        let ctx = io.ctx;
+        let m = ctx.node_mixture[node]
+            .ok_or(SolverError::Invariant("composition partial of a pure node"))?;
+        let last = y.len() - 1;
+        let mut g = Vec::with_capacity(last);
+        for k in 0..last {
+            let step = if y[last] >= MASS_FRACTION_FD_STEP {
+                MASS_FRACTION_FD_STEP
+            } else {
+                -MASS_FRACTION_FD_STEP
+            };
+            let mut yk = y.to_vec();
+            yk[k] += step;
+            yk[last] -= step;
+            let f = ctx.mixtures[m].mixture.at_composition(&yk)?;
+            let v = real_isentropic_dh(&f, inputs[0], inputs[1], inputs[2])?;
+            g.push((v - dh) / step);
+        }
+        Ok(g)
+    }
+
     /// The mass fractions of mixture node `node` at the iterate (values),
     /// `None` for a node of a pure fluid.
     fn iterate_y_values<S: DropScalar, M: Mode<S>>(
@@ -2829,13 +2866,6 @@ impl NewtonKernel {
                 };
             let mut dh_real = None;
             if real && needs_dh {
-                // The isentrope carries no composition partial: on the dual
-                // path a mixture inlet's energy entries are left to the
-                // finite-difference patch, mass-fraction columns included.
-                if S::HAS_DERIVATIVE && mixture_y.is_some() {
-                    out.push((S::constant(0.0), true));
-                    continue;
-                }
                 let mut inputs = vec![p_in.value(), h_in.value(), p_out.value()];
                 if let Some(y) = &mixture_y {
                     inputs.extend_from_slice(y);
@@ -2845,7 +2875,27 @@ impl NewtonKernel {
                     match memo.value_with_partials(j, &inputs, || {
                         real_isentropic_dh_with_partials(fluid, inputs[0], inputs[1], inputs[2])
                     }) {
-                        Ok((v, d)) => dh_real = Some(lift(v, d, [p_in, h_in, p_out])),
+                        Ok((v, d)) => {
+                            let mut dh = lift(v, d, [p_in, h_in, p_out]);
+                            if let Some(y) = &mixture_y {
+                                match Self::isentrope_composition_partials(io, up, y, &inputs, v) {
+                                    Ok(g) => {
+                                        let ys =
+                                            mode.mixture_y(up).ok_or(SolverError::Invariant(
+                                                "mixture node without a composition",
+                                            ))?;
+                                        for (k, gk) in g.iter().enumerate() {
+                                            dh += (ys[k] - S::constant(ys[k].value())) * *gk;
+                                        }
+                                    }
+                                    Err(_) => {
+                                        out.push((S::constant(0.0), true));
+                                        continue;
+                                    }
+                                }
+                            }
+                            dh_real = Some(dh);
+                        }
                         Err(_) => {
                             out.push((S::constant(0.0), true));
                             continue;
