@@ -616,12 +616,12 @@ pub fn summarize_entity(
             ] {
                 rows.push(SummaryRow {
                     label: label.into(),
-                    value: format_with_unit(
-                        crate::state::tank_ui::side_h(side),
-                        Q::HeatTransferCoeff,
-                        prefs,
-                        DEFAULT_SIG_FIGS,
-                    ),
+                    value: match crate::state::tank_ui::side_h(side) {
+                        Some(h) => {
+                            format_with_unit(h, Q::HeatTransferCoeff, prefs, DEFAULT_SIG_FIGS)
+                        }
+                        None => "Natural convection".into(),
+                    },
                 });
             }
             if !t.wall_bands.is_empty() {

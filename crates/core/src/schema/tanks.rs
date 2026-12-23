@@ -146,22 +146,31 @@ pub enum SurfaceHeatTransfer {
     /// A constant heat-transfer coefficient `h` \[W/(m²·K)\] between the zone
     /// and the surface.
     Constant { h: f64 },
+    /// Natural convection between the zone and the surface as a horizontal
+    /// plate, at the tank's acceleration, with the zone's properties at the
+    /// film temperature (Lienhard & Lienhard, *A Heat Transfer Textbook*,
+    /// 6th ed., 2024, §8.4, eqs. 8.35, 8.37 and 8.39).  It has no
+    /// parameters; the surface needs an analytic geometry, whose circle
+    /// gives the length scales.
+    NaturalConvection {},
 }
 
 /// The name of a [`SurfaceHeatTransfer`] law.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SurfaceLaw {
     Constant,
+    NaturalConvection,
 }
 
 impl SurfaceLaw {
     /// Every law, in schema order.
-    pub const ALL: [SurfaceLaw; 1] = [SurfaceLaw::Constant];
+    pub const ALL: [SurfaceLaw; 2] = [SurfaceLaw::Constant, SurfaceLaw::NaturalConvection];
 
     /// The persisted `law` string.
     pub const fn as_str(self) -> &'static str {
         match self {
             SurfaceLaw::Constant => "constant",
+            SurfaceLaw::NaturalConvection => "naturalConvection",
         }
     }
 }
@@ -170,6 +179,7 @@ impl SurfaceHeatTransfer {
     pub fn law(&self) -> SurfaceLaw {
         match self {
             SurfaceHeatTransfer::Constant { .. } => SurfaceLaw::Constant,
+            SurfaceHeatTransfer::NaturalConvection {} => SurfaceLaw::NaturalConvection,
         }
     }
 }
@@ -177,14 +187,17 @@ impl SurfaceHeatTransfer {
 /// Diffusion of the condensable vapor through the non-condensable gas of a
 /// `realMixture` ullage at the liquid surface: a stagnant film of
 /// thickness `film_thickness` \[m\] over the surface, across which the
-/// vapor diffuses with the binary diffusion coefficient
-/// `diffusion_coefficient` \[m²/s\] and the gas does not move.  Neither has
-/// a default: the diffusion coefficient depends on the gas pair, the
-/// pressure and the temperature, and the film thickness is empirical.
+/// vapor diffuses with the product `rho_d12` \[kg/(m·s)\] of the density
+/// and the binary diffusion coefficient, and the gas does not move.  The
+/// product is the input because dilute-gas kinetic theory makes ρD₁₂
+/// independent of density, so the film conductance ρD₁₂/δ stays fixed as
+/// the ullage expands.  Neither has a default: ρD₁₂ depends on the gas
+/// pair and the temperature, and the film thickness is empirical.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SurfaceMassTransfer {
-    pub diffusion_coefficient: f64,
+    #[serde(rename = "rhoD12")]
+    pub rho_d12: f64,
     pub film_thickness: f64,
 }
 

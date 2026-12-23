@@ -176,8 +176,8 @@ fn a_tank_from_parts_asks_for_its_limits_and_coefficients_first() {
     let t = &made[0];
     assert_eq!(t.id, "tank1");
     assert_eq!(t.fill_limits, [0.05, 0.95]);
-    assert_eq!(side_h(&t.interface.liquid_side), 10.0);
-    assert_eq!(side_h(&t.interface.vapor_side), 2.0);
+    assert_eq!(side_h(&t.interface.liquid_side), Some(10.0));
+    assert_eq!(side_h(&t.interface.vapor_side), Some(2.0));
     let node = |id: &str| store.config().nodes.iter().find(|n| n.id == id).unwrap();
     let (liq, ull) = (node(t.liquid.as_str()), node(t.ullage.as_str()));
     assert_eq!((liq.quality, ull.quality), (Some(0.0), Some(1.0)));
@@ -396,7 +396,7 @@ fn search_summary_validation_and_sweeps_find_tanks() {
     let next = apply_sweep_value(&cfg, &target, &SweepValue::Number(50.0)).unwrap();
     assert_eq!(
         side_h(&tank(&next, "runTank").unwrap().interface.liquid_side),
-        50.0
+        Some(50.0)
     );
     assert!(resolve_sweep_target(&cfg, &SweepTarget::tank("runTank", "fillLimits")).is_err());
 }

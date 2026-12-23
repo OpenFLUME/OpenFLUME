@@ -572,6 +572,10 @@ pub enum ValidationIssue {
     #[error("Tank {id} geometry: headHeight applies to ellipsoidal heads only")]
     TankHeadHeightUnused { id: TankId },
     #[error(
+        "Tank {id} interface.{side}: the naturalConvection law needs a sphere, spheroid or verticalCylinder geometry, whose circular surface gives its length scales; a table gives no perimeter"
+    )]
+    TankNaturalConvectionTable { id: TankId, side: &'static str },
+    #[error(
         "Tank {id} accelerationSchedule must be [time, value] pairs with time strictly increasing and values finite and non-negative"
     )]
     TankSchedule { id: TankId },
@@ -588,7 +592,7 @@ pub enum ValidationIssue {
         what: String,
     },
     #[error(
-        "Tank {id} has a realMixture ullage and needs interface.massTransfer: the diffusionCoefficient [m²/s] of the vapor in the gas and the filmThickness [m]; they have no default"
+        "Tank {id} has a realMixture ullage and needs interface.massTransfer: rhoD12 [kg/(m·s)], the density times the diffusion coefficient of the vapor in the gas, and the filmThickness [m]; they have no default"
     )]
     TankMassTransferMissing { id: TankId },
     #[error(
@@ -817,6 +821,7 @@ impl ValidationIssue {
             | ValidationIssue::TankTable { id }
             | ValidationIssue::TankHeads { id, .. }
             | ValidationIssue::TankHeadHeightUnused { id }
+            | ValidationIssue::TankNaturalConvectionTable { id, .. }
             | ValidationIssue::TankBand { id, .. }
             | ValidationIssue::TankSchedule { id }
             | ValidationIssue::TankPressureMismatch { id }

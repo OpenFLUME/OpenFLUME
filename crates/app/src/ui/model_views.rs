@@ -622,12 +622,12 @@ fn build_tables(store: &Store) -> Vec<Table> {
                         Cell::number(format_number(t.fill_limits[1]), t.fill_limits[1]),
                         value_cell(
                             store,
-                            Some(side_h(&t.interface.liquid_side)),
+                            side_h(&t.interface.liquid_side),
                             QuantityKind::HeatTransferCoeff,
                         ),
                         value_cell(
                             store,
-                            Some(side_h(&t.interface.vapor_side)),
+                            side_h(&t.interface.vapor_side),
                             QuantityKind::HeatTransferCoeff,
                         ),
                         Cell::number(t.wall_bands.len().to_string(), t.wall_bands.len() as f64),

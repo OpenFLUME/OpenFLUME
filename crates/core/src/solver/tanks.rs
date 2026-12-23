@@ -160,6 +160,7 @@ use std::sync::Arc;
 
 use super::interfaces::{SolverInterface, StopContact};
 use super::types::{SolverError, SolverMixture, SolverNode, SolverResult, StepState};
+use crate::correlations::horizontal_surface::{FilmProps, HorizontalSurface, ZoneSide};
 use crate::fluids::{DaltonMixture, FluidModel, FluidModelExt};
 use crate::scalar::Scalar;
 use crate::schema::{
@@ -347,9 +348,9 @@ pub struct SolverTank {
     /// Interface displacement at the lower fill limit \[m³\].
     pub x_lower: f64,
     pub shape: TankShapeData,
-    /// Liquid-side and vapor-side surface coefficients \[W/(m²·K)\].
-    pub h_liquid: f64,
-    pub h_vapor: f64,
+    /// Liquid-side and vapor-side surface laws.
+    pub liquid_law: SideLaw,
+    pub vapor_law: SideLaw,
     /// Acceleration along the axis \[m/s²\], and its schedule.
     pub acceleration: f64,
     pub acceleration_schedule: Option<Vec<[f64; 2]>>,
@@ -367,11 +368,246 @@ pub struct TankGas {
     /// Component indices of the vapor (the liquid's fluid) and of the gas.
     pub vapor: usize,
     pub gas: usize,
-    /// Binary diffusion coefficient D₁₂ \[m²/s\] and film thickness δ \[m\].
-    pub diffusion_coefficient: f64,
+    /// Density times the binary diffusion coefficient, ρD₁₂ \[kg/(m·s)\],
+    /// and the film thickness δ \[m\].
+    pub rho_d12: f64,
     pub film_thickness: f64,
     /// Specific gas constant of the gas, R/M of its EOS \[J/(kg·K)\].
     pub gas_constant: f64,
+}
+
+/// The heat-transfer law of one side of the liquid surface, resolved.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SideLaw {
+    /// A constant coefficient \[W/(m²·K)\].
+    Constant(f64),
+    /// Natural convection at a horizontal surface
+    /// ([`crate::correlations::horizontal_surface`]).
+    NaturalConvection,
+}
+
+/// Distance \[K\] a zone of one fluid keeps its film temperature from its
+/// saturation temperature, on its own side, for its film properties: the
+/// single-phase (P, T) property call fails at saturation, which a saturated
+/// zone's film reaches as ΔT → 0.  The same property-call guard as the
+/// vapor lookup of the film-boiling correlations
+/// (`correlations::dh_sat_bundle`): properties move little over 0.25 K, and
+/// the guard binds only when the zone is within 0.5 K of saturation, where
+/// the flux q″ = h·ΔT is small.  It moves h, never ΔT.
+const FILM_SATURATION_GUARD: f64 = 0.25;
+
+/// Relative finite-difference step of the film properties' partials in
+/// pressure and temperature, and the absolute step in the vapor mass
+/// fraction: the relative step 1e-6 of the kernel's columns.
+const FILM_FD_STEP: f64 = 1e-6;
+
+/// The phase side of a zone of one fluid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilmSide {
+    Liquid,
+    Vapor,
+}
+
+/// Where a zone's film properties come from.
+#[derive(Clone, Copy)]
+enum FilmFluid<'a, S> {
+    /// A zone of one fluid on `side` of its dome, `t_sat` the saturation
+    /// temperature at its pressure.
+    Pure {
+        fluid: &'a dyn FluidModel,
+        side: FilmSide,
+        t_sat: S,
+    },
+    /// A `realMixture` ullage at its bulk composition, which Lienhard
+    /// (§11.9) allows for the film where the composition varies little.
+    Mixture {
+        gas: &'a TankGas,
+        y_vapor: S,
+        y_gas: S,
+    },
+}
+
+/// Thermal conductivity, kinematic viscosity, thermal diffusivity and
+/// expansion coefficient of a pure fluid at (P, T), β from the EOS as
+/// −(∂ρ/∂h)_P/(ρ·(∂T/∂h)_P).
+fn pure_film(fluid: &dyn FluidModel, p: f64, t: f64) -> SolverResult<[f64; 4]> {
+    let tr = fluid.transport_pt(p, t)?;
+    let h = fluid.enthalpy_pt(p, t)?;
+    let d = fluid.derivatives_ph(p, h)?;
+    film_values(
+        tr.rho,
+        tr.mu,
+        tr.cp,
+        tr.k,
+        -d.drho_dh_p / (d.dt_dh_p * tr.rho),
+    )
+}
+
+/// [`pure_film`] of the Dalton mixture of `gas` at (P, T) and vapor and
+/// gas mass fractions `y`, with the mixture's Wilke viscosity and Mason &
+/// Saxena conductivity and β = (∂p/∂T)_ρ/(ρ·(∂p/∂ρ)_T).
+fn mixture_film(gas: &TankGas, p: f64, t: f64, [yv, yg]: [f64; 2]) -> SolverResult<[f64; 4]> {
+    let mut y = [0.0; 2];
+    y[gas.vapor] = yv;
+    y[gas.gas] = yg;
+    let st = gas.model.state_pt(p, t, &y, true)?;
+    let tr = gas.model.transport(&st);
+    let missing = |what: &str| {
+        SolverError::Fluid(crate::fluids::FluidError::property(format!(
+            "realMixture: no {what} for the natural-convection film at P = {p} Pa, T = {t} K"
+        )))
+    };
+    let mu = tr.mu.ok_or_else(|| missing("viscosity"))?;
+    let k = tr.k.ok_or_else(|| missing("thermal conductivity"))?;
+    let cp = st.cp.ok_or_else(|| missing("isobaric specific heat"))?;
+    film_values(st.rho, mu, cp, k, st.dp_dt / (st.rho * st.dp_drho))
+}
+
+fn film_values(rho: f64, mu: f64, cp: f64, k: f64, beta: f64) -> SolverResult<[f64; 4]> {
+    let out = [k, mu / rho, k / (rho * cp), beta];
+    if !(k > 0.0 && mu > 0.0 && rho > 0.0 && cp > 0.0) || out.iter().any(|v| !v.is_finite()) {
+        return Err(SolverError::Fluid(crate::fluids::FluidError::property(
+            format!(
+                "natural-convection film properties undefined (rho = {rho}, mu = {mu}, cp = {cp}, k = {k}, beta = {beta})"
+            ),
+        )));
+    }
+    Ok(out)
+}
+
+impl<S: Scalar> FilmFluid<'_, S> {
+    /// The film properties at pressure `p` and film temperature `t`.  On
+    /// the dual path they carry their partials in P, T and the vapor mass
+    /// fraction, by central differences of the property calls.
+    fn props(&self, p: S, t: S) -> SolverResult<FilmProps<S>> {
+        let (t, y) = match *self {
+            FilmFluid::Pure { side, t_sat, .. } => {
+                let t = match side {
+                    FilmSide::Liquid => {
+                        let lim = t_sat - FILM_SATURATION_GUARD;
+                        if t.value() > lim.value() { lim } else { t }
+                    }
+                    FilmSide::Vapor => {
+                        let lim = t_sat + FILM_SATURATION_GUARD;
+                        if t.value() < lim.value() { lim } else { t }
+                    }
+                };
+                (t, None)
+            }
+            FilmFluid::Mixture { y_vapor, y_gas, .. } => (t, Some((y_vapor, y_gas))),
+        };
+        let eval = |pv: f64, tv: f64, dy: f64| match *self {
+            FilmFluid::Pure { fluid, .. } => pure_film(fluid, pv, tv),
+            FilmFluid::Mixture { gas, .. } => {
+                let (yv, yg) = y.map_or((0.0, 0.0), |(a, b)| (a.value(), b.value()));
+                mixture_film(gas, pv, tv, [yv + dy, yg - dy])
+            }
+        };
+        let base = eval(p.value(), t.value(), 0.0)?;
+        let moves = y.is_some_and(|(a, _)| a.derivative() != 0.0);
+        if !S::HAS_DERIVATIVE || (p.derivative() == 0.0 && t.derivative() == 0.0 && !moves) {
+            return Ok(lift_film(base, None, p, t, y));
+        }
+        let central = |f: &dyn Fn(f64) -> SolverResult<[f64; 4]>, step: f64| {
+            let (hi, lo) = (f(step)?, f(-step)?);
+            Ok::<_, SolverError>(std::array::from_fn(|i| (hi[i] - lo[i]) / (2.0 * step)))
+        };
+        let (pv, tv) = (p.value(), t.value());
+        let dp = central(&|s| eval(pv + s, tv, 0.0), FILM_FD_STEP * pv)?;
+        let dt = central(&|s| eval(pv, tv + s, 0.0), FILM_FD_STEP * tv)?;
+        let dy = match y {
+            Some((yv, yg)) if moves => {
+                // One-sided into [0, 1] when a central step would leave it.
+                let (yv, yg) = (yv.value(), yg.value());
+                if yg >= FILM_FD_STEP && yv >= FILM_FD_STEP {
+                    central(&|s| eval(pv, tv, s), FILM_FD_STEP)?
+                } else {
+                    let s = if yg >= FILM_FD_STEP {
+                        FILM_FD_STEP
+                    } else {
+                        -FILM_FD_STEP
+                    };
+                    let moved = eval(pv, tv, s)?;
+                    std::array::from_fn(|i| (moved[i] - base[i]) / s)
+                }
+            }
+            _ => [0.0; 4],
+        };
+        Ok(lift_film(base, Some([dp, dt, dy]), p, t, y))
+    }
+}
+
+/// The film properties `v` with the first-order dependence on P, T and
+/// the vapor mass fraction, `partials[input][property]`.
+fn lift_film<S: Scalar>(
+    v: [f64; 4],
+    partials: Option<[[f64; 4]; 3]>,
+    p: S,
+    t: S,
+    y: Option<(S, S)>,
+) -> FilmProps<S> {
+    let get = |i: usize| {
+        let mut out = S::constant(v[i]);
+        if let Some([dp, dt, dy]) = partials {
+            out += (p - p.value()) * dp[i] + (t - t.value()) * dt[i];
+            if let Some((yv, _)) = y {
+                out += (yv - yv.value()) * dy[i];
+            }
+        }
+        out
+    };
+    FilmProps {
+        k: get(0),
+        nu: get(1),
+        alpha: get(2),
+        beta: get(3),
+    }
+}
+
+/// The liquid surface as the exchange sees it: its area \[m²\], the
+/// acceleration \[m/s²\] and its temperature \[K\].
+struct Surface<S> {
+    area: f64,
+    acceleration: f64,
+    t_s: S,
+}
+
+impl<S: Scalar> Surface<S> {
+    /// The heat \[W\] and heat flux \[W/m²\] into the surface from the zone
+    /// on `side` at temperature `t_zone` and pressure `p_zone` under
+    /// `law`, with the film properties from `film`.
+    fn side(
+        &self,
+        law: SideLaw,
+        side: FilmSide,
+        t_zone: S,
+        p_zone: S,
+        film: &FilmFluid<'_, S>,
+    ) -> SolverResult<(S, S)> {
+        let dt = t_zone - self.t_s;
+        match law {
+            SideLaw::Constant(h) => Ok((dt * (h * self.area), dt * h)),
+            SideLaw::NaturalConvection => {
+                // q″ = h·ΔT is 0 with a zero slope at ΔT = 0 (the
+                // correlation's module docs), where the film properties
+                // are not needed.
+                if dt.value() == 0.0 {
+                    return Ok((S::constant(0.0), S::constant(0.0)));
+                }
+                let props = film.props(p_zone, (t_zone + self.t_s) * 0.5)?;
+                let zone = match side {
+                    FilmSide::Liquid => ZoneSide::Below,
+                    FilmSide::Vapor => ZoneSide::Above,
+                };
+                let surface = HorizontalSurface {
+                    area: self.area,
+                    acceleration: self.acceleration,
+                };
+                let flux = surface.flux(zone, dt, &props).flux;
+                Ok((flux * self.area, flux))
+            }
+        }
+    }
 }
 
 /// A wall band with its resolved indices.
@@ -601,8 +837,9 @@ pub fn build_tanks(
             contact_stiffness: p_ref / (x_max - x_min) + stiffness,
             tank: Some(k),
         });
-        let coefficient = |side: &SurfaceHeatTransfer| match side {
-            SurfaceHeatTransfer::Constant { h } => *h,
+        let law = |side: &SurfaceHeatTransfer| match side {
+            SurfaceHeatTransfer::Constant { h } => SideLaw::Constant(*h),
+            SurfaceHeatTransfer::NaturalConvection {} => SideLaw::NaturalConvection,
         };
         let gas = tank_gas(tank, liquid, ullage, mixtures)?;
         out.push(SolverTank {
@@ -614,8 +851,8 @@ pub fn build_tanks(
             liquid_volume0: v_l,
             x_lower,
             shape: TankShapeData::new(&tank.geometry, volume),
-            h_liquid: coefficient(&tank.interface.liquid_side),
-            h_vapor: coefficient(&tank.interface.vapor_side),
+            liquid_law: law(&tank.interface.liquid_side),
+            vapor_law: law(&tank.interface.vapor_side),
             // Without a constant the schedule's first value stands for it
             // where a solve has no time (the schedule holds its end values).
             acceleration: match (tank.acceleration, tank.acceleration_schedule.as_deref()) {
@@ -689,7 +926,7 @@ fn tank_gas(
         model: mix.mixture.clone(),
         vapor,
         gas,
-        diffusion_coefficient: mt.diffusion_coefficient,
+        rho_d12: mt.rho_d12,
         film_thickness: mt.film_thickness,
         gas_constant: eos.gas_constant() / eos.molar_mass(),
     }))
@@ -875,12 +1112,14 @@ impl<S: Scalar> TankExchange<S> {
 }
 
 impl SolverTank {
-    /// The exchange at zone states `z` with surface area `area` \[m²\] and
-    /// the condensing films `films`.
+    /// The exchange at zone states `z` with surface area `area` \[m²\],
+    /// the condensing films `films` and the acceleration `acceleration`
+    /// \[m/s²\].
     pub(crate) fn exchange<S: Scalar>(
         &self,
         fluid: &dyn FluidModel,
         area: f64,
+        acceleration: f64,
         films: &[Option<Film>],
         z: &ZoneStates<S>,
     ) -> SolverResult<TankExchange<S>> {
@@ -894,8 +1133,44 @@ impl SolverTank {
         let sat_u = saturation_at(fluid, &self.id, p_surface.unwrap_or(z.p_ullage))?;
         let sat_l = saturation_at(fluid, &self.id, z.p_liquid)?;
         let t_s = sat_u.t;
-        let q_vapor = (z.t_ullage - t_s) * (self.h_vapor * area);
-        let q_liquid = (z.t_liquid - t_s) * (self.h_liquid * area);
+        let surface = Surface {
+            area,
+            acceleration,
+            t_s,
+        };
+        // The vapor side of a tank of one fluid reads the liquid's fluid,
+        // which validation makes the ullage's.
+        let vapor_film = match gas {
+            Some((g, gz)) => FilmFluid::Mixture {
+                gas: g,
+                y_vapor: gz.y_vapor,
+                y_gas: gz.y_gas,
+            },
+            None => FilmFluid::Pure {
+                fluid,
+                side: FilmSide::Vapor,
+                t_sat: sat_u.t,
+            },
+        };
+        let liquid_film = FilmFluid::Pure {
+            fluid,
+            side: FilmSide::Liquid,
+            t_sat: sat_l.t,
+        };
+        let (q_vapor, flux_vapor) = surface.side(
+            self.vapor_law,
+            FilmSide::Vapor,
+            z.t_ullage,
+            z.p_ullage,
+            &vapor_film,
+        )?;
+        let (q_liquid, flux_liquid) = surface.side(
+            self.liquid_law,
+            FilmSide::Liquid,
+            z.t_liquid,
+            z.p_liquid,
+            &liquid_film,
+        )?;
         let evaporation = (q_vapor + q_liquid) / (sat_u.hg - sat_u.hf);
         // The condensate rained out of the ullage, and the ullage's extended
         // quality: at the ullage pressure for one fluid, of the vapor at the
@@ -926,7 +1201,12 @@ impl SolverTank {
         }
         let film_mass = (film_heat - film_sensible) / (sat_u.hg - sat_u.hf);
         let diffusion = match gas {
-            Some((g, gz)) => Some(self.diffusion_row(g, gz, z, &sat_u)?),
+            Some((g, gz)) => Some(Self::diffusion_row(
+                g,
+                gz,
+                flux_vapor + flux_liquid,
+                &sat_u,
+            )?),
             None => None,
         };
         Ok(TankExchange {
@@ -949,12 +1229,13 @@ impl SolverTank {
     }
 
     /// The diffusion row R_s \[kg/(m²·s)\] of the surface of a tank with
-    /// gas `g` (module docs), with `sat` the saturation at P_s.
+    /// gas `g` (module docs), with `heat_flux` the heat flux q″_v + q″_l
+    /// from both zones into the surface \[W/m²\] and `sat` the saturation
+    /// at P_s.
     fn diffusion_row<S: Scalar>(
-        &self,
         g: &TankGas,
         gz: &GasZone<S>,
-        z: &ZoneStates<S>,
+        heat_flux: S,
         sat: &Saturation<S>,
     ) -> SolverResult<S> {
         let t_s = sat.t;
@@ -971,9 +1252,8 @@ impl SolverTank {
         };
         let gas_surface = rho_gas / (sat.rhog + rho_gas);
         let gas_bulk = gz.y_gas;
-        let conductance = gz.rho_ullage * (g.diffusion_coefficient / g.film_thickness);
-        let flux = ((z.t_ullage - t_s) * self.h_vapor + (z.t_liquid - t_s) * self.h_liquid)
-            / (sat.hg - sat.hf);
+        let conductance = S::constant(g.rho_d12 / g.film_thickness);
+        let flux = heat_flux / (sat.hg - sat.hf);
         Ok(if gas_bulk.value() > 0.0 {
             conductance * (gas_surface / gas_bulk - (-(flux / conductance)).exp())
         } else {
@@ -1070,7 +1350,9 @@ pub(crate) fn solve_surface_gas_pressure(
     let p_u = state.node_p[tank.ullage];
     let row = |p: f64| -> Option<Dual> {
         let z = state_zones(ctx, state, k, Dual::new(p, 1.0)).ok()?;
-        tank.exchange(fluid, area, &[], &z).ok()?.diffusion
+        tank.exchange(fluid, area, tank.acceleration_at(Some(0.0)), &[], &z)
+            .ok()?
+            .diffusion
     };
     let (mut lo, mut hi) = (0.0, p_u);
     let mut p = seed;
@@ -1118,7 +1400,13 @@ pub fn tank_reports(
             let zones = state_zones(ctx, state, k, state.tank_surface_gas_p[k])?;
             let area = tank.interface_area(tank.fill(state));
             let films = tank.films(ctx, state);
-            let exchange = tank.exchange(&*ctx.node_fluid[l], area, &films, &zones)?;
+            let exchange = tank.exchange(
+                &*ctx.node_fluid[l],
+                area,
+                tank.acceleration_at(t),
+                &films,
+                &zones,
+            )?;
             let itf = &ctx.interfaces[tank.iface];
             let contact = tank.contact(itf, state.iface_x[tank.iface]);
             Ok((
