@@ -489,7 +489,7 @@ impl Store {
             (Some(c), Some(r)) => default_color_field(c, Some(r)),
             _ => default_color_field(&self.config, None),
         };
-        self.results.color_by = Some(field);
+        self.results.color_by = Some(field.into());
     }
 
     /// Collapse the results dock to its one-line strip, or expand it.
@@ -499,15 +499,15 @@ impl Store {
 
     /// Pin a legend range for the current colour-by field; `None` reverts to auto.
     pub fn set_color_domain_override(&mut self, color_by: ColorBy, domain: Option<(f64, f64)>) {
-        let Some(field) = color_by else {
+        let Some(quantity) = color_by else {
             return;
         };
         match domain {
             Some(d) => {
-                self.results.color_domain_overrides.insert(field, d);
+                self.results.color_domain_overrides.insert(quantity, d);
             }
             None => {
-                self.results.color_domain_overrides.remove(&field);
+                self.results.color_domain_overrides.remove(&quantity);
             }
         }
     }
@@ -556,7 +556,7 @@ impl Store {
             .and_then(|id| self.results.plots.iter().find(|p| &p.id == id))
             .map(|p| p.kind);
         match kind {
-            Some(PlotKind::Quantity(q)) => self.results.color_by = Some(q.field()),
+            Some(PlotKind::Quantity(q)) => self.results.color_by = Some(q.field().into()),
             Some(PlotKind::Profile) => {
                 let q = self
                     .results
@@ -565,7 +565,7 @@ impl Store {
                     .and_then(|id| self.results.plots.iter().find(|p| &p.id == id))
                     .and_then(|p| p.profile_quantity);
                 if let Some(q) = q {
-                    self.results.color_by = Some(q.field());
+                    self.results.color_by = Some(q.field().into());
                 }
             }
             _ => {}

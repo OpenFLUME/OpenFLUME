@@ -72,7 +72,7 @@
 //!   a legacy third `@` coordinate (or a `z` data field) is accepted on parse
 //!   and folded into `position.z` at decode.
 //!   solid: all fields except id/type/x/y (includes optional `position`).
-//!   branch: `{ label?, initialMdot?, ...component fields except type }`.
+//!   branch: `{ label?, initialMdot?, draw?, ...component fields except type }`.
 //!   conductor: `{ label?, ...type fields except kind }`.
 //!   group: all fields except id/x/y (includes the required label).
 //!   note: all fields except id/x/y (includes the required text).

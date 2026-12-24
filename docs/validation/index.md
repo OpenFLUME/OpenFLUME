@@ -1,6 +1,6 @@
 ---
 title: Verification and validation
-description: How OpenFLUME is checked. Analytic verification, code-to-code benchmarks and validation against experiment, in thirteen reports generated from live solves.
+description: How OpenFLUME is checked. Analytic verification, code-to-code benchmarks and validation against experiment, in fifteen reports generated from live solves.
 ---
 
 # Verification and validation
@@ -31,7 +31,7 @@ says so and gives no agreement figure for it
 
 ## How the reports are generated
 
-Each of the thirteen reports is written by a generator in the
+Each of the fifteen reports is written by a generator in the
 `openflume-validation` crate (`crates/validation/src/reports/`). The generator
 builds the cases, solves them, computes the reference solutions, and writes the
 Markdown and the SVG figures. No number is typed in by hand. The prose of each
@@ -50,6 +50,8 @@ the computed values.
 | [Cryogenic chilldown](chilldown-report.md) | `chilldown` (slow) | `chilldown_baseline.rs`, `nbs_chilldown.rs`, `nbs_trace_corpus.rs`, `nbs_initial_temperature.rs`, `trace_baseline.rs` (validation) |
 | [Choked flow and cavitation](choked-flow-report.md) | `choked-flow` | `choked_flow.rs`, `cavitation_hord.rs`, `experimental_data.rs` (validation) |
 | [Tank self-pressurization](tank-self-pressurization-report.md) | `tank-pressurization` | `tank_self_pressurization.rs` (validation) |
+| [Two-zone tank](two-zone-tank-report.md) | `two-zone-tank` | `two_zone_tank.rs` (validation), `tanks.rs`, `lh2_two_zone_tank.rs` (core) |
+| [Mixture tank](mixture-tank-report.md) | `mixture-tank` | `mixture_tank.rs` (validation), `real_mixture.rs`, `real_mixture_network.rs`, `real_mixture_components.rs` (core) |
 | [Shuttle Modular Radiator System](mrs-report.md) | `mrs` (slow) | `mrs_radiator.rs` (validation), `external_transport_validation.rs` (core) |
 | [A-1 engine balance](engine-balance-report.md) | `engine-balance` | `a1_engine.rs` (validation) |
 | [Code-to-code benchmarks](benchmarks-report.md) | `benchmarks` | `gfssp_benchmarks.rs`, `lee_martin.rs`, `lh2_storage_tank.rs`, `nureth.rs` (core) |
@@ -122,7 +124,7 @@ The Rust unit, solver and scientific test tiers (`cargo test`, `cargo test
 [§8.6](../user-manual.md#_8-6-test-tiers) and [`testing-slow.md`](../testing-slow.md);
 see `.github/workflows/` for which of them each workflow runs.
 
-## The thirteen reports
+## The fifteen reports
 
 The headline figures below are copied from each report's abstract or summary
 table. Each report gives the definitions, normalizations, and excluded
@@ -139,7 +141,9 @@ stations behind its figures. Read those before quoting a number.
 | [Microfluidics](microfluidics-report.md) | 5 closed-form cases (Part A) + 6 published networks (Part B) | Shah & London, Washburn, Jurin; papers' COMSOL values, design values and measurements | Duct friction constant 0.002 %. Serial diluter inlet pressure 85.1 Pa vs. 85.2 Pa (COMSOL). Capillaric valve pressures within 1.3 %. Siphon flow 2.87 µL/s at nominal diameter vs. 3.63 ± 0.07 µL/s measured. The measurement lies inside the ±27 % flow band set by the stated diameter uncertainty |
 | [Cryogenic chilldown](chilldown-report.md): NBS Report 9264 | All 18 Table-6 cases (LN₂ and LH₂, saturated and subcooled; 14 trusted, 4 diagnostic by record QC), four-case refinement N = 3–30 and time-step study, 7 trusted trace runs | Measured chilldown times and digitized wall traces; GFSSP's published predictions | Without the subcooled LN₂ rows (13 rows, N = 3): mean absolute error 10.2 % (signed mean −10.2 %, none late) against 8.3 % for GFSSP. No row flagged. The subcooled LN₂ rows depend on the outlet pressure and on GFSSP's unpublished exit restriction, and are numerically chaotic, so every statistic that includes them is one draw from a spread (see the report's "Numerical reproducibility of the subcooled-LN₂ rows"). At N = 30 (GFSSP's resolution), saturated LN₂ is +8.1 % (GFSSP +7.7 %). Trace RMSE 23.0–68.0 K for the saturated runs (N = 6); the modeled front is 3.0–4.9 times broader than measured |
 | [Choked flow and cavitation](choked-flow-report.md): NASA TP-1484, TM X-71760, CR-2054 | 326 nozzle and 26 orifice points (N₂, CH₄), 32 LH₂ venturi cavities | Measured maximum mass flux; measured cavity pressures; HEM as a reference model | Subcooled-liquid nozzle inlets: median +4.5 % (−3.4 % to +17.1 %). Gas: −5.6 % to +4.7 %. Near-saturated liquid under-predicted (down to 0.15×); supercritical over-predicted (median +30 %) by the frozen-κ expansibility closure. Sharp-edged orifice at measured back pressure, C_d = 0.61: −6.1 % to +1.3 % (subcooled). Venturi leading-edge cavity pressure 6–55 % below P_v(T₀) |
-| [Tank self-pressurization](tank-self-pressurization-report.md): NASA TM-103804 | 3 heat fluxes, 4.89 m³ LH₂ tank | Measured rise rates; the paper's homogeneous model; analytic homogeneous reference | Lumped tank equals the analytic homogeneous rate to 0.15 % and the paper's model to −3.9 % to +5.6 %. Measured rise 1.07, 2.47 and 3.05 times faster (stratification, not represented) |
+| [Tank self-pressurization](tank-self-pressurization-report.md): NASA TM-103804 | 3 heat fluxes, 4.89 m³ LH₂ tank | Measured rise rates; the paper's homogeneous model; analytic homogeneous reference | Lumped tank equals the analytic homogeneous rate to 4.1e-10 % and the paper's model to −3.9 % to +5.8 %. Measured rise 1.06, 2.47 and 3.04 times faster (stratification, not represented) |
+| [Two-zone tank](two-zone-tank-report.md): SINDA/FLUINT Sample F, NASA TM-103804, TM-106476, Zimmerman 2015 | Sample F at 15 min, 3 K-Site heat fluxes, 5 pressurant-bound cases, 5 N₂O blowdowns; no sourced interfacial coefficient, so each case runs at h = 0 and at an equilibrium h as bounds | SINDA/FLUINT output and the logic emulation; measured rise rates and run-out pressures; the closed-form bounds of Van Dresar & Haberbusch; the analytic homogeneous rate | Sample F within 2 % of the deck except the vapor temperature (+2.08 %). K-Site: equilibrium bound 1.4e-4 from the analytic rate; measured rise 1.06, 2.47, 3.04 times the equilibrium bound and inside the bracket. Equilibrium pressurant bound within 0.245 %; ideal bound within 0.41 % at F1 = 0.99, −2.91 % at F1 = 0.95 from mixing in one ullage. N₂O run-out pressure −11.8 % to +1.8 % (equilibrium tank, adiabatic) |
+| [Mixture tank](mixture-tank-report.md) | 1 case, 4-level dt study | RK4 of the lumped ullage ODE on the same Dalton mixture model | He into a He–N₂ ullage expelling a liquid across a massless diaphragm: P, T, V and outflow within 1.4e-4 relative at dt = 0.01 s, first order in dt (observed order 1.00); helium mass fraction exact to rounding |
 | [Shuttle Modular Radiator System](mrs-report.md): LTV T169-28, NASA CR-140269 | 2 measured test points (TP1A and TP54, 16 panel outlets), a high-level system test of the thermal network | Measured panel outlet temperatures; the 1973 model's tabulated predictions; an independent first-principles hand calculation | Panel outlet error against the test, N = 8 segments per tube, over 16 outlets: RMS 5.21 F, max 7.71 F, bias +4.98 F (1973 model RMS 3.77 F, hand calculation 3.47 F). Agreement with the hand calculation 2.61 F RMS at N = 8, with a first-order discretization error removed by extrapolation. A 5 % change of the absorbed flux moves the TP1A outlets by about 5 F, the size of the offset to the test. Thermal network only, flows imposed, no hydraulic claim |
 | [A-1 engine balance](engine-balance-report.md): NASA SP-125 design example | 1 design-point engine (750 klbf LOX/RP-1 gas-generator cycle), 31 published balance numbers compared, a nested pump and turbine power balance with the pressure budgets | The printed design values of Table 3-2 and the book's own power equations | See the report. Code-to-code against a published design example, not a measurement. Flows and station pressures at the design point are reproduced largely by the sizing of effective areas. At 7000 rpm the balance residual is the output (209 bhp, 0.77 % of the turbine power) and the nested iteration closes it at a shaft speed 0.47 % from 7000. Pc is +1.22 % and c* +2.16 % from the book through the CEA table. No turbine component, no shaft unknown, gas generator state imposed |
 | [Code-to-code benchmarks](benchmarks-report.md): GFSSP and SINDA/FLUINT problems | 6 benchmarks (manual §8.3) | GFSSP output, SINDA/FLUINT output, analytic (fin solution, ε-NTU), independent RK4 | Achieved errors against each reference, with the gate alongside; see the table below |
@@ -147,7 +151,9 @@ stations behind its figures. Read those before quoting a number.
 Most of these reports are analytic verification. The compressible report
 recreates a code-to-code study case for case, but its references are
 analytic. The chilldown, choked-flow, tank self-pressurization and
-Shuttle radiator reports are validation against experiment; each reports its
+Shuttle radiator reports are validation against experiment, and the
+two-zone tank report mixes code-to-code, analytic and experimental
+evidence; each reports its
 disagreements as findings. The Shuttle radiator report is a small
 system-level check of two measured traces. The benchmarks report states the reference type of every row: two
 of its benchmarks are gated wholly or partly against analytic references,

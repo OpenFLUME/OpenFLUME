@@ -20,6 +20,10 @@
 //!   (coolprop-wasm) to ~1e-12 relative on single-phase flashes but iterative
 //!   flashes converge to their own tolerance, and transient chilldown
 //!   trajectories amplify that through the dome edge.
+//! * cases with fluid–solid convection ties: the 0.4.1 solver certified
+//!   their steps with wall heat outside the fluid balances (#89), so each is
+//!   held to its largest temperature deviation from the golden
+//!   ([`GoldenMove`]), with the evidence at the call site.
 //!
 //! Every measurement is platform-independent: all transcendental functions
 //! in the solver and in HEOS are deterministic (`openflume_heos::math`; the
@@ -48,7 +52,7 @@ mod support;
 
 use openflume_core::fluid_assignment::set_real_fluid_backend;
 use openflume_core::fluids::PropertyBackend;
-use openflume_core::schema::{NodeKind, Param};
+use openflume_core::schema::{BranchComponent, NetworkConfig, NodeKind, Param};
 use serde_json::Value;
 use support::golden::{
     GoldenCase, compare, load_case, run_case, take_energy_closure, truncate_samples,
@@ -93,6 +97,75 @@ struct Expect {
     /// Series judged against a fraction of their own peak (with the reason
     /// at the call site); every other field keeps the plain rule.
     series_floor: Option<SeriesFloor>,
+    /// A golden that carries the outer-iteration error of the 0.4.1 solver's
+    /// fluid–solid ties (#89): asserted on its temperatures, with the
+    /// evidence at the call site.
+    moved: Option<GoldenMove>,
+    /// Edit of the shipped example back to the config the golden was
+    /// solved on (with the reason at the call site).
+    config_patch: Option<fn(&mut NetworkConfig)>,
+}
+
+/// A golden case moved by a deliberate solver change (#89: fluid balances
+/// read tied solid walls through their linearized response).  The 0.4.1
+/// result certified steps whose fluid balances had not received the wall
+/// heat; the field-by-field relative rule cannot hold against it, so the case
+/// is held to the largest temperature deviation from the golden \[K\] over
+/// every fluid and solid temperature, about twice the measured move rounded
+/// up to 1, 2 or 5 × 10ⁿ.  Structural differences are still asserted, except
+/// a sample whose node moved across the dome edge ([`moved_across_the_dome_edge`]);
+/// iteration counters, which the change moves on every step, are reported.
+/// Evidence per case at the call site and in docs/dev/verification-record.md.
+#[derive(Clone, Copy)]
+struct GoldenMove {
+    max_temperature_k: f64,
+}
+
+/// A structural difference of one sample whose node is two-phase in one
+/// result and single-phase in the other: its phase label, its quality, and
+/// the single-phase reporting fields (cp, k, sound speed, Mach) present in one
+/// and absent in the other.
+fn moved_across_the_dome_edge(difference: &str) -> bool {
+    difference.starts_with("non-finite ")
+        || (difference.starts_with("string ") && difference.contains(".phase["))
+}
+
+/// `e` with the golden-move exemption `max_temperature_k` (see [`GoldenMove`]).
+const fn moved(e: Expect, max_temperature_k: f64) -> Expect {
+    Expect {
+        moved: Some(GoldenMove { max_temperature_k }),
+        ..e
+    }
+}
+
+/// Largest |golden − rust| \[K\] over the `temperature` of every node and
+/// solid node, steady (scalar) or transient (series).
+fn max_temperature_deviation(golden: &Value, rust: &Value) -> (f64, String) {
+    let mut worst = (0.0_f64, String::new());
+    for group in ["nodes", "solidNodes"] {
+        let Some(g) = golden[group].as_object() else {
+            continue;
+        };
+        for (id, gn) in g {
+            let (gt, rt) = (&gn["temperature"], &rust[group][id]["temperature"]);
+            let pairs: Vec<(Option<f64>, Option<f64>)> = match (gt, rt) {
+                (Value::Array(a), Value::Array(b)) => a
+                    .iter()
+                    .zip(b)
+                    .map(|(x, y)| (x.as_f64(), y.as_f64()))
+                    .collect(),
+                _ => vec![(gt.as_f64(), rt.as_f64())],
+            };
+            for (k, (x, y)) in pairs.into_iter().enumerate() {
+                if let (Some(x), Some(y)) = (x, y)
+                    && (x - y).abs() > worst.0
+                {
+                    worst = ((x - y).abs(), format!(".{group}.{id}.temperature[{k}]"));
+                }
+            }
+        }
+    }
+    worst
 }
 
 /// Time series compared as |rust − ts| ≤ tol · max(|ts_i|, φ · max_j |ts_j|):
@@ -146,6 +219,8 @@ const ANALYTIC: Expect = Expect {
     allowed_structural: &[],
     prefix: None,
     series_floor: None,
+    moved: None,
+    config_patch: None,
 };
 
 /// A real-fluid case asserted at `tol` (see the module doc).
@@ -154,9 +229,59 @@ const fn real(tol: f64) -> Expect {
     Expect { tol, ..ANALYTIC }
 }
 
+/// Exemption (issue #88): 0.4.1 closed a `valve` or `dynamicCheckValve`
+/// without `leakage` to an effective area of max(C_d A·pos, 1e-9 m²), so its
+/// goldens include that artificial leak; a closed valve passes no flow.  The
+/// case is compared with the leak given back as `leakage` = 1e-9 m² /
+/// (C_d A), the same effective area to one ulp, at its plain tolerance.  The
+/// move of the shipped model without the leak is stated at each call site
+/// and in docs/dev/verification-record.md.  In every one of them the t = 0
+/// sample of a valve shut at t = 0, the flow seed and not a solved flow,
+/// also moves: from the 0.1 kg/s default guess to 0, the known flow of a
+/// shut valve.
+fn with_the_0_4_1_closed_valve_leak(config: &mut NetworkConfig) {
+    let mut patched = 0;
+    for b in &mut config.branches {
+        let (BranchComponent::Valve {
+            area, cd, leakage, ..
+        }
+        | BranchComponent::DynamicCheckValve {
+            area, cd, leakage, ..
+        }) = &mut b.component
+        else {
+            continue;
+        };
+        if leakage.is_none() {
+            let cd_a = cd.value().unwrap() * area.value().unwrap();
+            *leakage = Some(Param::from(1e-9 / cd_a));
+            patched += 1;
+        }
+    }
+    assert!(patched > 0, "no valve without leakage");
+}
+
+/// Exemption: the 0.4.1 goldens solve nitrous oxide with μ = 0 (CoolProp has
+/// no N₂O transport models); `openflume-heos` adds the NISTIR 8209 ones. The
+/// nodes gain `viscosity` and `thermalConductivity` and the Reynolds numbers
+/// turn finite. No other field moves: the venturi and area-change models do
+/// not read μ, so the cases keep `REAL_TOL_FLOOR`.
+const N2O_TRANSPORT: Expect = Expect {
+    allowed_structural: &[".viscosity", ".thermalConductivity", ".reynolds"],
+    ..real(REAL_TOL_FLOOR)
+};
+
+/// [`ANALYTIC`] on the 0.4.1 closed-valve leak.
+const ANALYTIC_041_LEAK: Expect = Expect {
+    config_patch: Some(with_the_0_4_1_closed_valve_leak),
+    ..ANALYTIC
+};
+
 /// Compare one case; returns the case and the full (untruncated) Rust result.
 fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
     let mut case = load_case(kind, id);
+    if let Some(patch) = e.config_patch {
+        patch(&mut case.config);
+    }
     // TypeScript-parity tier: pin HEOS on every real fluid (module doc,
     // "Backend pinning"); analytic cases have none and are unaffected.
     set_real_fluid_backend(&mut case.config, PropertyBackend::Heos);
@@ -211,11 +336,22 @@ fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
         .structural
         .iter()
         .filter(|s| !e.allowed_structural.iter().any(|a| s.contains(a)))
+        .filter(|s| !(e.moved.is_some() && moved_across_the_dome_edge(s)))
         .collect();
     assert!(
         unexpected.is_empty(),
         "{id}: structural differences {unexpected:?}"
     );
+    if let Some(m) = e.moved {
+        let (dt, at) = max_temperature_deviation(&golden_result, &rust);
+        println!("  golden move (#89): max |ΔT| = {dt:.3e} K at {at}");
+        assert!(
+            dt <= m.max_temperature_k,
+            "{id}: temperature deviation {dt} K at {at} > {} K",
+            m.max_temperature_k
+        );
+        return (case, rust_full);
+    }
     assert!(
         rep.max_rel <= e.tol,
         "{id}: max rel {} at {} > {}",
@@ -246,6 +382,25 @@ fn check_with(kind: &str, id: &str, e: Expect) -> (GoldenCase, Value) {
 }
 
 macro_rules! golden {
+    ($name:ident, $kind:literal, $id:literal, moved($e:expr, $k:expr)) => {
+        #[test]
+        fn $name() {
+            check_with($kind, $id, moved($e, $k));
+        }
+    };
+    ($name:ident, $kind:literal, $id:literal, moved($e:expr, $k:expr), slow) => {
+        #[test]
+        #[ignore = "slow: long real-fluid transient"]
+        fn $name() {
+            check_with($kind, $id, moved($e, $k));
+        }
+    };
+    ($name:ident, $kind:literal, $id:literal, analytic_041_leak) => {
+        #[test]
+        fn $name() {
+            check_with($kind, $id, ANALYTIC_041_LEAK);
+        }
+    };
     ($name:ident, $kind:literal, $id:literal, analytic) => {
         #[test]
         fn $name() {
@@ -286,17 +441,29 @@ golden!(
     "water-distribution-network",
     analytic
 );
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-10 the 0.5.2 solver and this one agree to 1.6e-9 K; the
+// golden's tolerance leaves the 0.5.2 result 9.7e-8 K from its own
+// 1e-10 solution and this one 3.7e-10 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 2.2e-4 W
+// to 2.7e-12 W.  Measured move 9.9e-8 K (`.nodes.f2.temperature`).
 golden!(
     heated_pipe_radiating_wall,
     "examples",
     "heated-pipe-with-radiating-wall-conjugate-ht",
-    analytic
+    moved(ANALYTIC, 2e-7)
 );
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 4.2e-10 K; the
+// golden's tolerance leaves the 0.5.2 result 1.8e-5 K from its own
+// 1e-12 solution and this one 1.1e-5 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 1.5e-3 W
+// to 2.0e-11 W.  Measured move 7.0e-6 K (`.nodes.c1.temperature`).
 golden!(
     water_water_hx,
     "examples",
     "water-water-counterflow-heat-exchanger",
-    analytic
+    moved(ANALYTIC, 2e-5)
 );
 golden!(tank_blowdown, "examples", "tank-blowdown", analytic);
 golden!(
@@ -305,17 +472,29 @@ golden!(
     "capillary-circuit-stop-plus-trigger-valve",
     analytic
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     entrapped_air_line,
     "examples",
     "entrapped-air-line",
-    analytic
+    analytic_041_leak
 );
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// Neither solver converges this case at 1e-10; at the golden's tolerance the
+// largest wall heat a fluid balance missed at the final outer iteration
+// falls from 2.8e-3 W to 8e-12 W and the result moves by 3.6e-8 relative.
+// Measured move 1.6e-5 K (`.nodes.chamberCoolant.temperature`).
 golden!(
     lox_rp1_thruster_combustor,
     "examples",
     "lox-rp-1-thruster-combustor",
-    analytic
+    moved(ANALYTIC, 5e-5)
 );
 /// Tolerance-limited: the step solutions are determined only to the inner
 /// Newton's raw bar (tol = 1e-7, i.e. 1e-7 kg/s on the mass rows, relaxation
@@ -329,24 +508,44 @@ golden!(
 /// Newton iterates of step 1 now reproduce TypeScript bit for bit; measured
 /// 8.6e-13 (`seg1.dP[8]`, the same cancellation) at the analytic bar, every
 /// iteration count matching.  Scientific tier: ~9 s in the test profile.
+///
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-11 the 0.5.2 solver and this one agree to 1.9e-9 K; the golden's
+/// tolerance leaves the 0.5.2 result 18.8 µK from its own 1e-11 solution
+/// and this one 0.32 µK.  The largest wall heat a fluid balance missed at a
+/// step's final outer iteration falls from 12 mW to 1.6e-11 W.  Measured
+/// move 18.8 µK (`.nodes.chamberCoolant.temperature[2]`).
 #[cfg(feature = "scientific")]
 #[test]
 fn lox_rp1_thruster_transient() {
-    check_with("examples", "lox-rp-1-thruster-transient-startup", ANALYTIC);
+    check_with(
+        "examples",
+        "lox-rp-1-thruster-transient-startup",
+        moved(ANALYTIC, 5e-5),
+    );
 }
-// Measured 1.1e-9 (.conductors.ax2.heatFlux); 2× would be 5e-9, kept at 2e-9.
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// The 0.5.2 solver does not converge this case at 1e-12; at 1e-10 it is
+// 0.55 mK from this solver, which gives the same result at 1e-6 and 1e-10
+// (to 3e-12 K) while the 0.5.2 result moves 5.9 mK between them.  The worst
+// node closure improves from 1.6e-5 to 8.0e-7 and the largest wall heat a
+// fluid balance missed falls from 0.95 W to 4e-9 W.  Measured move 6.4 mK (`.nodes.condOut.temperature`).
 golden!(
     spacecraft_radiator,
     "examples",
     "spacecraft-radiator-panel-ammonia-loop-heat-pipe",
-    real(2e-9)
+    moved(real(2e-9), 2e-2)
 );
-// Measured 1.2e-10 (.conductors.conv16.heatFlux[9]).
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// The golden's first step certified before its fluid received the wall
+// heat (the 0.5.2 result moves 6.3 K between tolerance 1e-6 and 1e-10);
+// this solver at 1e-10 is 0.07 mK from the 0.5.2 solver at 1e-12, and at
+// 1e-12 the two are bit identical.  Measured move 6.2 K (`.nodes.n1.temperature[1]`).
 golden!(
     cryogenic_line_cooldown,
     "examples",
     "cryogenic-line-cooldown",
-    real(5e-10),
+    moved(real(5e-10), 20.0),
     slow
 );
 /// Measured 4.5e-11 (`.branches.vent.dynamicPressure[75]`).  Six per-step
@@ -355,6 +554,13 @@ golden!(
 /// switching point, where the real-fluid ulps decide whether one more
 /// iteration is needed; the trajectory itself agrees to 5e-11.  Only that
 /// counter, only by ±1, at most six steps.
+///
+/// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+/// Without it the closed vent passes nothing instead of 1.7e-5 to 1.9e-5
+/// kg/s, the tank refills faster, three of the six vent openings come one
+/// 0.2 s step earlier (8.8, 14.6 and 17.6 s instead of 9, 14.8 and 17.8 s),
+/// the peak pressure rises from 322413 to 322737 Pa, and the tank pressure
+/// is at most 14.3 kPa apart at a shifted step.
 #[test]
 fn cryo_tank_vent_control() {
     check_with(
@@ -366,6 +572,7 @@ fn cryo_tank_vent_control() {
                 max_diff: 1.0,
                 max_entries: 6,
             }],
+            config_patch: Some(with_the_0_4_1_closed_valve_leak),
             ..real(1e-10)
         },
     );
@@ -405,41 +612,82 @@ fn lh2_tank_no_vent_fill() {
 }
 
 // ── builders ────────────────────────────────────────────────────────────
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_default,
     "builders",
     "lee-martin-default",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 133 Pa (step 1); after
+// the opening every node pressure stays within 15 Pa and the node 12 peak
+// moves from 1900854.61 to 1900856.19 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_dt0_003,
     "builders",
     "lee-martin-dt0.003-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1689631.73 to 1689631.57 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_dt0_01,
     "builders",
     "lee-martin-dt0.01-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 26 Pa (step 1); after
+// the opening every node pressure stays within 12 Pa and the node 12 peak
+// moves from 582628.19 to 582628.22 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_pr3_5,
     "builders",
     "lee-martin-pr3.5-dt0.01-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// Without it the closed valve passes nothing before it opens at 0.15 s, so
+// the line holds 101350 Pa instead of filling by up to 40 Pa (step 1); after
+// the opening every node pressure stays within 24 Pa and the node 12 peak
+// moves from 1351457.51 to 1351457.80 Pa.  The t = 0 valve ΔP reads the endpoint
+// difference instead of the drop of the 0.1 kg/s guess through the leak
+// (5.0e12 Pa).
 golden!(
     lee_martin_alpha0_55,
     "builders",
     "lee-martin-alpha0.55-dt0.01-end4",
-    analytic
+    analytic_041_leak
 );
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// The closed anchor valve leaked 1.2e-6 to 5.6e-6 kg/s out of the heated
+// loop; sealed, the loop keeps that gas, its pressures end 45 Pa higher
+// (at most 1.9e-5 relative), temperatures move by at most 2.0e-6 and the
+// loop flows by at most 1.3e-5 relative.  The anchor flow is 0 to rounding
+// (below 2e-21 kg/s).
 golden!(
     gfr_transient_default,
     "builders",
     "gfr-transient-default",
-    analytic
+    analytic_041_leak
 );
 golden!(
     gfr_steady_default,
@@ -472,89 +720,202 @@ golden!(
     analytic
 );
 golden!(gfr_steady_helium, "builders", "gfr-steady-helium", analytic);
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-12 the 0.5.2 solver and this one agree to 1.2e-8 K; the
+/// golden's tolerance leaves the 0.5.2 result 21.5 mK from its own
+/// 1e-12 solution and this one 0.78 mK.  The largest wall heat a fluid
+/// balance missed at a step's final outer iteration falls from 9.8 W
+/// to 8e-11 W.  Measured move 21.6 mK (`.nodes.f14.temperature[27]`).
+/// Chilldown times per station move by at most 0.4 ms against the 0.5.2
+/// solver at 1e-12 (the two agree to 1e-8 s at 1e-12).
 #[test]
 fn chilldown_default() {
     check_with(
         "builders",
         "chilldown-default",
-        Expect {
-            tol: ANALYTIC_AMPLIFIED_TOL,
-            ..ANALYTIC
-        },
+        moved(
+            Expect {
+                tol: ANALYTIC_AMPLIFIED_TOL,
+                ..ANALYTIC
+            },
+            5e-2,
+        ),
     );
 }
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-12 the 0.5.2 solver and this one agree to 9.3e-9 K; the
+/// golden's tolerance leaves the 0.5.2 result 16.3 mK from its own
+/// 1e-12 solution and this one 0.082 mK.  The largest wall heat a fluid
+/// balance missed at a step's final outer iteration falls from 13.5 W
+/// to 4e-11 W.  Measured move 16.3 mK (`.nodes.f14.temperature[75]`).
+/// Chilldown times per station move by at most 0.4 ms against the 0.5.2
+/// solver at 1e-12 (the two agree to 1e-8 s at 1e-12).
 #[test]
 fn chilldown_n15_dt1() {
     check_with(
         "builders",
         "chilldown-n15-dt1-end300",
-        Expect {
-            tol: ANALYTIC_AMPLIFIED_TOL,
-            ..ANALYTIC
-        },
+        moved(
+            Expect {
+                tol: ANALYTIC_AMPLIFIED_TOL,
+                ..ANALYTIC
+            },
+            5e-2,
+        ),
     );
 }
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-12 the 0.5.2 solver and this one agree to 1.5e-8 K; the
+/// golden's tolerance leaves the 0.5.2 result 52.3 mK from its own
+/// 1e-12 solution and this one 0.039 mK.  The largest wall heat a fluid
+/// balance missed at a step's final outer iteration falls from 22.6 W
+/// to 8e-11 W.  Measured move 52.3 mK (`.nodes.f14.temperature[99]`).
+/// Chilldown times per station move by at most 0.4 ms against the 0.5.2
+/// solver at 1e-12 (the two agree to 1e-8 s at 1e-12).
 #[test]
 fn chilldown_n15_p3e6() {
     check_with(
         "builders",
         "chilldown-n15-p3e6-dt2-end200",
-        Expect {
-            tol: ANALYTIC_AMPLIFIED_TOL,
-            ..ANALYTIC
-        },
+        moved(
+            Expect {
+                tol: ANALYTIC_AMPLIFIED_TOL,
+                ..ANALYTIC
+            },
+            0.2,
+        ),
     );
 }
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-12 the 0.5.2 solver and this one agree to 2.0e-8 K; the
+/// golden's tolerance leaves the 0.5.2 result 14.8 mK from its own
+/// 1e-12 solution and this one 0.064 mK.  The largest wall heat a fluid
+/// balance missed at a step's final outer iteration falls from 17.5 W
+/// to 6e-11 W.  Measured move 14.8 mK (`.nodes.f9.temperature[77]`).
+/// Chilldown times per station move by at most 0.4 ms against the 0.5.2
+/// solver at 1e-12 (the two agree to 1e-8 s at 1e-12).
 #[test]
 fn chilldown_n10_fixed() {
     check_with(
         "builders",
         "chilldown-n10-fixed-dt1-end200",
-        Expect {
-            tol: ANALYTIC_AMPLIFIED_TOL,
-            ..ANALYTIC
-        },
+        moved(
+            Expect {
+                tol: ANALYTIC_AMPLIFIED_TOL,
+                ..ANALYTIC
+            },
+            5e-2,
+        ),
     );
 }
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-12 the 0.5.2 solver and this one agree to 2.0e-9 K; the
+/// golden's tolerance leaves the 0.5.2 result 7.7 mK from its own
+/// 1e-12 solution and this one 0.96 mK.  The largest wall heat a fluid
+/// balance missed at a step's final outer iteration falls from 14.8 W
+/// to 6e-11 W.  Measured move 7.8 mK (`.solidNodes.s9.temperature[27]`).
+/// Chilldown times per station move by at most 0.4 ms against the 0.5.2
+/// solver at 1e-12 (the two agree to 1e-8 s at 1e-12).
 #[test]
 fn chilldown_n10_adaptive() {
     check_with(
         "builders",
         "chilldown-n10-adaptive-end200",
-        Expect {
-            tol: ANALYTIC_AMPLIFIED_TOL,
-            ..ANALYTIC
-        },
+        moved(
+            Expect {
+                tol: ANALYTIC_AMPLIFIED_TOL,
+                ..ANALYTIC
+            },
+            2e-2,
+        ),
     );
 }
-// Measured 1.0e-12.
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 2.5e-8 K; the
+// golden's tolerance leaves the 0.5.2 result 60.3 mK from its own
+// 1e-12 solution and this one 57.8 mK.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 38 W
+// to 0.42 W.  Measured move 6.0 mK (`.solidNodes.s0.temperature[99]`).
+// Chilldown times per station agree to 4e-8 s at 1e-12.
 golden!(
     chilldown2p_default,
     "builders",
     "chilldown2p-default",
-    real(REAL_TOL_FLOOR)
+    moved(real(REAL_TOL_FLOOR), 2e-2)
 );
-// Measured 4.1e-12.
-golden!(
-    chilldown2p_n4,
-    "builders",
-    "chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
-    real(REAL_TOL_FLOOR)
-);
-// Measured 2.1e-13.
-golden!(
-    chilldown2p_n3,
-    "builders",
-    "chilldown2p-n3-l60.96-p0.4257e6-dt10-end300",
-    real(REAL_TOL_FLOOR)
-);
+/// Golden move (#89), group C: a step with two self-consistent states.
+/// Through t = 120 s (sample 8) the 0.5.2 solver and this one agree to
+/// 2.5e-8 K at 1e-12, and the golden carries outer-iteration error (20.8 K
+/// from that solution).  At the t = 120→135 s step both certify settled
+/// states 699 mK apart, unchanged from 1e-12 to 1e-14 (the dome-edge fixed
+/// point of docs/solver-convergence.md §2).  Compared through sample 8,
+/// measured move 21 K (`.nodes.f3.temperature[6]`); the whole run certifies.
+#[test]
+fn chilldown2p_n4() {
+    let (case, rust) = check_with(
+        "builders",
+        "chilldown2p-n4-l60.96-p0.5169e6-dt15-end300",
+        Expect {
+            prefix: Some(9),
+            ..moved(real(REAL_TOL_FLOOR), 50.0)
+        },
+    );
+    assert_eq!(
+        rust["converged"],
+        Value::Bool(true),
+        "{}: converged",
+        case.id
+    );
+}
+/// Golden move (#89), group C: a step with two self-consistent states.
+/// Through t = 110 s (sample 11) the 0.5.2 solver and this one agree to
+/// 2.5e-8 K at 1e-12, and the golden carries outer-iteration error (6.6 K
+/// from that solution).  At the t = 110→120 s step both solvers certify,
+/// with their wall ties settled (missed wall heat ~1e-7 W), states 517 mK
+/// apart, unchanged from 1e-12 to 1e-14: the non-smooth dome-edge fixed
+/// point of docs/solver-convergence.md §2.  Compared through sample 11,
+/// measured move 6.6 K (`.solidNodes.s2.temperature[10]`); the whole run certifies.
+#[test]
+fn chilldown2p_n3() {
+    let (case, rust) = check_with(
+        "builders",
+        "chilldown2p-n3-l60.96-p0.4257e6-dt10-end300",
+        Expect {
+            prefix: Some(12),
+            ..moved(real(REAL_TOL_FLOOR), 20.0)
+        },
+    );
+    assert_eq!(
+        rust["converged"],
+        Value::Bool(true),
+        "{}: converged",
+        case.id
+    );
+}
 // Measured 5.7e-8 (.conductors.cond2.heatFlux[17]).
-golden!(
-    chilldown2p_subcooled,
-    "builders",
-    "chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
-    real(2e-7)
-);
+/// Golden move (#89), group D: steps without a reachable fixed point.
+/// Through t = 40 s (sample 4) the 0.5.2 solver and this one agree to
+/// 3.6e-8 K at 1e-12, and the golden carries outer-iteration error (5.9 K
+/// from that solution).  The t = 40→50 s step and the t = 90→110 s steps
+/// never close their wall-tie energy balance at any tolerance from 1e-5 to
+/// 1e-12 or relaxation from 0.3 to 0.9; t = 90→100 s is an exact limit cycle
+/// of the outer iteration in the 0.5.2 solver and in this one.  They report
+/// non-converged.  Compared through sample 4, measured move 5.9 K (`.solidNodes.s1.temperature[4]`); the whole
+/// trajectory is checked on its own.
+#[test]
+fn chilldown2p_subcooled() {
+    let (case, rust) = check_with(
+        "builders",
+        "chilldown2p-n3-subcooled-76K-p86.73psia-dt10-end200",
+        Expect {
+            // The run reports non-converged (asserted below).
+            allowed_structural: &["bool .converged"],
+            prefix: Some(5),
+            ..moved(real(REAL_TOL_FLOOR), 20.0)
+        },
+    );
+    assert_physical_trajectory(&case, &rust, false);
+}
 /// Finding (saturation-line phase classification, listed in docs/dev/verification-record.md,
 /// section 1): the inlet boundary sits at quality 0 exactly.
 /// `enthalpy_pq(P, 0)` lands 1 ulp above the CoolProp value
@@ -565,91 +926,134 @@ golden!(
 /// (`.conductors.cond2.heatRate[21]`).  Not fixed: a 1-ulp difference of two
 /// EOS implementations at a phase boundary; the four reporting fields are the
 /// only accepted structural differences.
+///
+/// Golden move (#89), group A: the golden carries outer-iteration error.
+/// At 1e-12 the 0.5.2 solver and this one agree to 6.0 mK (chilldown times
+/// to 0.8 ms); the golden's tolerance leaves the 0.5.2 result 12.9 K from its
+/// own 1e-12 solution and this one 0.31 K.  The largest wall heat a fluid
+/// balance missed at a step's final outer iteration falls from 7.9 kW to
+/// 67 W.  Measured move 13.0 K (`.nodes.f2.temperature[12]`).
 #[test]
 fn chilldown2p_lh2_dh() {
     check_with(
         "builders",
         "chilldown2p-n3-lh2-darr-hartwig-p74.97psia-dt5-end150",
-        Expect {
-            allowed_structural: &[
-                "extra in rust: .nodes.f0.specificHeat",
-                "extra in rust: .nodes.f0.thermalConductivity",
-                "extra in rust: .nodes.f0.speedOfSound",
-                "extra in rust: .branches.pipe0.mach",
-            ],
-            ..real(1e-7)
-        },
+        moved(
+            Expect {
+                allowed_structural: &[
+                    "extra in rust: .nodes.f0.specificHeat",
+                    "extra in rust: .nodes.f0.thermalConductivity",
+                    "extra in rust: .nodes.f0.speedOfSound",
+                    "extra in rust: .branches.pipe0.mach",
+                ],
+                ..real(1e-7)
+            },
+            50.0,
+        ),
     );
 }
-// Measured 8.6e-12.
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 0.12 mK; the
+// golden's tolerance leaves the 0.5.2 result 5.2 K from its own
+// 1e-12 solution and this one 1.0 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 2.3 kW
+// to 92 W.  Measured move 5.2 K (`.nodes.f1.temperature[1]`).
 golden!(
     chilldown2p_ttwf,
     "builders",
     "chilldown2p-n2-l6-ttwf-dt2.5-end5",
-    real(REAL_TOL_FLOOR)
+    moved(real(REAL_TOL_FLOOR), 20.0)
 );
-// Measured 3.7e-14.
+// Golden move (#89).  Not a tolerance effect: at step 1 the 0.5.2 solver
+// and this one both settle their wall ties (largest missed wall heat
+// 1.5e-5 W and 5.4e-6 W at 1e-12) and land 420 mK apart, unchanged from
+// 1e-12 to 1e-14 and with `certifyAfterCoupling`.  At the golden's
+// tolerance the 0.5.2 step missed 1.05 kW of wall heat, this one 18.9 W.
+// The step has more than one self-consistent state; the three samples are
+// held to twice the measured move, 0.55 K (`.solidNodes.s2.temperature[2]`), rounded up.
 golden!(
     chilldown2p_ttwf_front,
     "builders",
     "chilldown2p-n2-l6-ttwf-fluidfront-dt2.5-end5",
-    real(REAL_TOL_FLOOR)
+    moved(real(REAL_TOL_FLOOR), 2.0)
 );
-// Measured 1.1e-12.
-golden!(
-    chilldown2p_nbs_sub61,
-    "builders",
-    "chilldown2p-nbs-subLN2-P61.74-flow-n3-end60",
-    real(REAL_TOL_FLOOR)
-);
-// Measured 1.5e-13.
+/// Golden move (#89), group D: steps without a reachable fixed point.
+/// Through t = 35 s (sample 7) the 0.5.2 solver and this one agree to
+/// 9.6e-9 K at 1e-12 (the golden is 2.6 K from that solution).  From the
+/// t = 35→40 s step, where node f1 crosses the dome edge, the outer
+/// iteration contracts until the inner Newton loses convergence, and no
+/// attempt closes the wall-tie energy balance at any tolerance from 1e-5 to
+/// 1e-12 or relaxation from 0.3 to 0.9; those steps report non-converged.
+/// Compared through sample 7, measured move 0.89 K (`.nodes.f1.temperature[1]`); the whole trajectory is
+/// checked on its own.
+#[test]
+fn chilldown2p_nbs_sub61() {
+    let (case, rust) = check_with(
+        "builders",
+        "chilldown2p-nbs-subLN2-P61.74-flow-n3-end60",
+        Expect {
+            // The run reports non-converged (asserted below).
+            allowed_structural: &["bool .converged"],
+            prefix: Some(8),
+            ..moved(real(REAL_TOL_FLOOR), 2.0)
+        },
+    );
+    assert_physical_trajectory(&case, &rust, false);
+}
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 9.2e-9 K; the
+// golden's tolerance leaves the 0.5.2 result 1.6 K from its own
+// 1e-12 solution and this one 0.87 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 140 W
+// to 63 W.  Measured move 0.75 K (`.nodes.f1.temperature[1]`).
 golden!(
     chilldown2p_nbs_sat86,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-flow-n3-end60",
-    real(REAL_TOL_FLOOR)
+    moved(real(REAL_TOL_FLOOR), 2.0)
 );
-// Measured 5.5e-13.
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 8.2e-9 K; the
+// golden's tolerance leaves the 0.5.2 result 1.5 K from its own
+// 1e-12 solution and this one 0.76 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 149 W
+// to 60 W.  Measured move 0.73 K (`.nodes.f1.temperature[1]`).
 golden!(
     chilldown2p_nbs_sat86_noinertia,
     "builders",
     "chilldown2p-nbs-satLN2-P86.73-noinertia-n3-end60",
-    real(REAL_TOL_FLOOR)
+    moved(real(REAL_TOL_FLOOR), 2.0)
 );
-/// Finding: a dome-edge bifurcation.  Through t = 75 s (sample 15) the
-/// trajectories agree to 6.6e-8 (measured, `.nodes.f2.enthalpy[15]`).  The
-/// hard t = 70→75 s step takes 24 outer iterations in both solvers but 387
-/// Newton iterations in Rust against 448 in TypeScript (`stepNewtonIterations[14]`,
-/// the one counter exempted, by exactly the measured 61); its end state is
-/// inside the 6.6e-8 above.  At t = 75→80 s node f2 (quality 0.43) quenches to
-/// 0.004 in TypeScript but stays at 0.38 in Rust; both runs certify the step
-/// (scaled residual 8.5e-10 vs 3.3e-10).  The 7e-8 input difference (HEOS vs
-/// CoolProp) selects a different branch of the non-smooth dome-edge fixed
-/// point described in docs/solver-convergence.md §2.  Compared with
-/// TypeScript up to the bifurcation; the whole Rust trajectory is then checked
-/// on its own by [`assert_physical_trajectory`].
+/// Golden move (#89), group D: steps without a reachable fixed point.
+/// Through t = 30 s (sample 6) the 0.5.2 solver and this one agree to
+/// 8.8e-9 K at 1e-12 (the golden is 2.1 K from that solution).  The
+/// t = 30→35, 35→40, 70→75 and 75→80 s steps, at the dome edge, never close
+/// their wall-tie energy balance at any tolerance from 1e-5 to 1e-12 or
+/// relaxation from 0.3 to 0.9, and report non-converged.  Between the 0.4.1
+/// and 0.5.2 solvers the same case bifurcates at t = 75→80 s, where node f2
+/// (quality 0.43) quenches in one and not the other (docs/solver-convergence.md
+/// §2).  Compared through sample 6, measured move 0.85 K (`.nodes.f1.temperature[1]`); the whole
+/// trajectory is checked on its own.
 #[test]
 fn chilldown2p_nbs_sub74() {
     let (case, rust) = check_with(
         "builders",
         "chilldown2p-nbs-subLN2-P74.97-flow-n3-end100",
         Expect {
-            prefix: Some(16),
-            allowed_counts: &[CountAllow {
-                path: ".stepNewtonIterations[14]",
-                max_diff: 61.0,
-                max_entries: 1,
-            }],
-            ..real(2e-7)
+            // The run reports non-converged (asserted below).
+            allowed_structural: &["bool .converged"],
+            prefix: Some(7),
+            ..moved(real(REAL_TOL_FLOOR), 2.0)
         },
     );
-    assert_physical_trajectory(&case, &rust);
+    assert_physical_trajectory(&case, &rust, false);
 }
 
 /// Checks on a Rust transient trajectory that need no reference solution:
 ///
-/// * `converged` (every fixed step certified) and one sample per step up to
-///   `settings.endTime`;
+/// * `converged` as stated at the call site (every fixed step certified, or
+///   the documented steps without a reachable fixed point reporting
+///   non-converged) and one sample per step up to `settings.endTime`;
 /// * pressure, temperature and density finite and positive, quality (where
 ///   the node is two-phase; NaN outside the dome) within [0, 1];
 /// * global mass balance over the internal nodes, per step:
@@ -666,9 +1070,14 @@ fn chilldown2p_nbs_sub74() {
 /// balance only to ~1e-3 of the gross enthalpy flux on smooth steps and to
 /// 29 % on the dome-crossing steps, so a balance assertion on them would test
 /// the reporting, not conservation.
-fn assert_physical_trajectory(case: &GoldenCase, r: &Value) {
+fn assert_physical_trajectory(case: &GoldenCase, r: &Value, converged: bool) {
     let cfg = &case.config;
-    assert_eq!(r["converged"], Value::Bool(true), "{}: converged", case.id);
+    assert_eq!(
+        r["converged"],
+        Value::Bool(converged),
+        "{}: converged",
+        case.id
+    );
     let times: Vec<f64> = r["times"]
         .as_array()
         .unwrap()
@@ -772,58 +1181,152 @@ golden!(
     "sanity-equal-t-mixing",
     analytic
 );
-golden!(
-    sanity_tank_equalization,
-    "builders",
-    "sanity-tank-equalization",
-    analytic
-);
+/// Golden move (#91): from t = 25.7 s on the orifice flow falls below
+/// MASS_ROW_REF_FLOW (1e-3 kg/s), where the finite-difference step of the
+/// ṁ column scales with the flow (1e-3·F instead of 1e-6 kg/s), so the
+/// Newton iterates of the last equalization steps differ and stop at a
+/// different point inside the step tolerance (1e-8).  Measured: the tank
+/// states move by at most 5.1e-11 relative (`.nodes.tank1.density`) and the
+/// flow series of `o` and the anchor ΔP by at most 2.6e-9 of their own peak
+/// (`.branches.o.mach`), against 3.1e-7 (states) and 4.0e-6 of peak (ṁ)
+/// between either solver at 1e-8 and the solution at tolerance 1e-12, where
+/// the two agree to 1.7e-14.  Those series cross to round-off of a zero
+/// flow, so they are judged against their peak (φ = 1); bar 5e-9, twice the
+/// measured flow move rounded up.  The Newton count of 39 steps differs by
+/// up to 3 (6549 → 6446 in total) and one step takes 2 outer iterations
+/// instead of 1.  Mass per step is conserved by both to 6.3e-8 kg.
+#[test]
+fn sanity_tank_equalization() {
+    check_with(
+        "builders",
+        "sanity-tank-equalization",
+        Expect {
+            tol: 5e-9,
+            allowed_counts: &[
+                CountAllow {
+                    path: ".stepNewtonIterations[",
+                    max_diff: 3.0,
+                    max_entries: 39,
+                },
+                CountAllow {
+                    path: ".stepOuterIterations[",
+                    max_diff: 1.0,
+                    max_entries: 1,
+                },
+            ],
+            series_floor: Some(SeriesFloor {
+                paths: &[
+                    "/branches/o/mdot",
+                    "/branches/o/massFlux",
+                    "/branches/o/velocity",
+                    "/branches/o/volumetricFlow",
+                    "/branches/o/reynolds",
+                    "/branches/o/mach",
+                    "/branches/o/dynamicPressure",
+                    "/branches/o/dP",
+                    "/branches/anchor_flow/dP",
+                ],
+                phi: 1.0,
+            }),
+            ..ANALYTIC
+        },
+    );
+}
 golden!(
     sanity_conduction_ladder,
     "builders",
     "sanity-conduction-ladder-cooldown",
     analytic
 );
-golden!(pump_startup, "builders", "pump-startup", analytic);
-golden!(
-    gfssp_ex13_conduction_rod,
-    "builders",
-    "gfssp-ex13-conduction-rod",
-    analytic
-);
+// On the 0.4.1 closed-valve leak ([`with_the_0_4_1_closed_valve_leak`]).
+// The valve is closed only at t = 0, the unsolved seed: without the leak
+// only its t = 0 sample moves, ṁ from the 0.1 kg/s guess to 0 and ΔP to
+// the endpoint difference (60000 Pa) from the drop of that guess through
+// the leak (5.0e12 Pa).  Step 1 moves by rounding (seg3 2.5e-9 Pa).
+golden!(pump_startup, "builders", "pump-startup", analytic_041_leak);
+/// Golden move (#89), group B: the golden's first step is certified before
+/// its fluid received the wall heat.  At step 1 the five convection ties
+/// carry 0.2348 W into `air_mid`, whose enthalpy the golden leaves unchanged;
+/// that 0.233 mK error is the same at tolerance 1e-12, 1e-13 and 1e-14, as
+/// the 0.5.2 settle test never sees the wall heat of that step.  Here the
+/// step closes: ṁ·Δh against the conductor heat, asserted to 1e-3 of it
+/// (measured 7.3e-7, the gas storage term V·ρ·Δu/Δt the check omits).  Every
+/// later sample follows; measured move 0.234 mK (`.nodes.air_mid.temperature[1]`).
+#[test]
+fn gfssp_ex13_conduction_rod() {
+    let (_, r) = check_with(
+        "builders",
+        "gfssp-ex13-conduction-rod",
+        moved(ANALYTIC, 5e-4),
+    );
+    let q: f64 = ["c_s0_air", "c_s1_air", "c_s2_air", "c_s3_air", "c_s4_air"]
+        .iter()
+        .map(|c| r["conductors"][c]["heatRate"][1].as_f64().unwrap())
+        .sum();
+    let h = |n: &str| r["nodes"][n]["enthalpy"][1].as_f64().unwrap();
+    let mdot = r["branches"]["b_air_out"]["mdot"][1].as_f64().unwrap();
+    let gain = mdot * (h("air_mid") - h("air_in"));
+    assert!(
+        (gain - q).abs() <= 1e-3 * q,
+        "step 1: ṁ·Δh {gain} W against {q} W"
+    );
+}
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 1.4e-7 K; the
+// golden's tolerance leaves the 0.5.2 result 1.4 mK from its own
+// 1e-12 solution and this one 0.025 mK.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 0.40 W
+// to 5e-12 W.  Measured move 1.4 mK (`.nodes.c1.temperature[24]`).
 golden!(
     gfssp_n2_n2_hx,
     "builders",
     "gfssp-n2-n2-counterflow-hx",
-    analytic
+    moved(ANALYTIC, 5e-3)
 );
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 4.2e-10 K; the
+// golden's tolerance leaves the 0.5.2 result 1.8e-5 K from its own
+// 1e-12 solution and this one 1.1e-5 K.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 1.5e-3 W
+// to 2.0e-11 W.  Measured move 7.0e-6 K (`.nodes.c1.temperature`).
 golden!(
     gfssp_ex5_water_hx,
     "builders",
     "gfssp-ex5-water-water-hx",
-    analytic
+    moved(ANALYTIC, 2e-5)
 );
-// Measured 1.0e-12.
+// Golden move (#89), group A: the golden carries outer-iteration error.
+// At 1e-12 the 0.5.2 solver and this one agree to 2.5e-8 K; the
+// golden's tolerance leaves the 0.5.2 result 60.3 mK from its own
+// 1e-12 solution and this one 57.8 mK.  The largest wall heat a fluid
+// balance missed at a step's final outer iteration falls from 38 W
+// to 0.42 W.  Measured move 6.0 mK (`.solidNodes.s0.temperature[99]`).
+// Chilldown times per station agree to 4e-8 s at 1e-12.
 golden!(
     cryogenic_line_chilldown_two_phase,
     "builders",
     "cryogenic-line-chilldown-two-phase",
-    real(REAL_TOL_FLOOR)
+    moved(real(REAL_TOL_FLOOR), 2e-2)
 );
-// Measured 6.8e-12.
-golden!(
-    n2o_venturi,
-    "builders",
-    "nitrous-oxide-cavitating-venturi",
-    real(REAL_TOL_FLOOR)
-);
-// Bit identical (measured 0).
-golden!(
-    n2o_venturi_steady,
-    "builders",
-    "nitrous-oxide-cavitating-venturi-steady",
-    real(REAL_TOL_FLOOR)
-);
+// Measured 6.8e-12 (`N2O_TRANSPORT`).
+#[test]
+fn n2o_venturi() {
+    check_with(
+        "builders",
+        "nitrous-oxide-cavitating-venturi",
+        N2O_TRANSPORT,
+    );
+}
+
+// Bit identical (measured 0; `N2O_TRANSPORT`).
+#[test]
+fn n2o_venturi_steady() {
+    check_with(
+        "builders",
+        "nitrous-oxide-cavitating-venturi-steady",
+        N2O_TRANSPORT,
+    );
+}
 
 /// The comparator tells null, NaN, +∞ and −∞ apart (the goldens spell each
 /// one; `support::js_value` encodes the Rust side the same way).  The only

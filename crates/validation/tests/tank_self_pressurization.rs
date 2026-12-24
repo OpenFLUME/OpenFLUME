@@ -9,6 +9,7 @@
 
 mod support;
 
+use openflume_core::schema::{BranchComponent, Param};
 use openflume_core::validate::validate_network;
 use openflume_validation::tank_self_pressurization::*;
 use serde_json::{Value, json};
@@ -170,16 +171,44 @@ fn the_network_equals_the_one_the_typescript_solve_received() {
     }
 }
 
+/// Exemption (issue #88): 0.4.1 closed the boundary valve to an effective
+/// area of 1e-9 m², so the TypeScript result includes that leak, 1.6e-6
+/// kg/s.  The solve is compared with the leak given back as `leakage` =
+/// 1e-9 m² / (C_d A), the same effective area to one ulp.  Without it the
+/// model rate moves by up to 0.15 % (0.35 W/m²: 0.058097 → 0.058183 Pa/s),
+/// onto the analytic rate.
 #[test]
 fn the_solve_equals_the_typescript_result() {
     let g = golden("builder_configs.json");
-    for (r, case) in solved().iter().zip(g["tank"].as_array().unwrap()) {
+    let with_the_0_4_1_leak = |c: &HasanCase| {
+        let mut cfg = hasan_config(c).unwrap();
+        for b in &mut cfg.branches {
+            if let BranchComponent::Valve {
+                area, cd, leakage, ..
+            } = &mut b.component
+            {
+                let cd_a = cd.value().unwrap() * area.value().unwrap();
+                *leakage = Some(Param::from(1e-9 / cd_a));
+            }
+        }
+        let res = solve_transient(&cfg).unwrap();
+        hasan_result_from_result(c, analytic_homogeneous_rate(c).unwrap(), &res).unwrap()
+    };
+    let solved: Vec<HasanResult> = cases().iter().map(with_the_0_4_1_leak).collect();
+    for (r, case) in solved.iter().zip(g["tank"].as_array().unwrap()) {
         let want = &case["result"];
         assert_eq!(r.converged, want["converged"].as_bool().unwrap());
         assert_eq!(r.steps, want["steps"].as_u64().unwrap() as usize);
-        for (have, key) in [(r.model, "model"), (r.analytic, "analytic")] {
+        // Exemption (issue #63): the tank is two-phase, so the leak through
+        // the closed valve follows the homogeneous-equilibrium law, which
+        // passes about 1 % less than 0.4.1's Bernoulli law on the mixture
+        // density at the same drop.  The model rate moves by +1.04e-4,
+        // +3.9e-5 and +2.3e-5 relative (0.058097 → 0.058103 Pa/s at the
+        // lowest flux), toward the analytic rate, and is compared to 1.2e-4.
+        // The analytic rate does not involve the valve and keeps 1e-6.
+        for (have, key, tol) in [(r.model, "model", 1.2e-4), (r.analytic, "analytic", 1e-6)] {
             let w = want[key].as_f64().unwrap();
-            assert!((have - w).abs() <= 1e-6 * w, "{key}: {have} vs {w}");
+            assert!((have - w).abs() <= tol * w, "{key}: {have} vs {w}");
         }
     }
 }

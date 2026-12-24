@@ -70,6 +70,17 @@ openflume solve model.fn --variant "Big orifice"
   `kind.id.quantity` per history. Nested values (mass fractions, capillary
   state) are not flattened; use `--json` for those. A non-finite number is
   written as `nan`.
+- `--mode steady|transient` picks the solver. The model is validated as
+  written, in its own `settings.mode`, so `--mode steady` runs a transient
+  model that has controllers. Unless `-q`, stderr then has one `warning:`
+  line naming what the override leaves out of this model. A steady solve of
+  a transient model ignores its controllers, gas cushions, thermoelectric
+  current schedules, TT-WF wetted-fraction evolution and interface dynamics.
+  A transient solve of a steady model skips the transient-only checks of
+  internal node volumes and initial states, solid node mass and cp, and
+  shaft inertia. The line lists only what the model has. It does not change
+  the result or the exit code. `sweep --mode` warns
+  the same way, once, for the base model.
 - `--set PATH=VALUE` edits the model before it runs; see
   [Addressing values](#addressing-values). `--set` is applied after `--variant`.
 - `--variant NAME` runs a named [variant](user-manual.md) of the model,
@@ -166,6 +177,10 @@ openflume fluids props Hydrogen -P 2e6 -H 3.5e5      # state at (P, h)
 openflume fluids props --model idealGas --param R=287 --param gamma=1.4 -P 1e5 -T 300
 openflume fluids props --model incompressible --preset water -P 1e5 -T 300 --prop density,cp --json
 openflume fluids props INCOMP::MPG-40% -P 2e5 -T 300  # 40 % propylene glycol (model incompCoolant)
+
+openflume fluids props --mixture Helium:0.125,Nitrogen:0.875 -P 5e6 -T 300   # mass fractions
+openflume fluids props --mixture Helium:0.5,Nitrogen:0.5 --mole-fractions -P 5e6 -H 4.6e5
+openflume fluids props --mixture Helium:1e6,NitrousOxide:4e6 --partial-pressures -T 293
 ```
 
 An `INCOMP::` name selects the CoolProp incompressible library (the
@@ -184,6 +199,22 @@ For a real fluid the listing starts with the `backend` that evaluated it;
 A property the model does not define, such as the entropy of an
 incompressible liquid, is `n/a` in the listing, `null` in JSON, and an error (exit 2) if you asked for it
 by name.
+
+`--mixture NAME:VALUE,...` evaluates a Dalton mixture of real fluids, the
+`realMixture` model of user manual §3.9.3, in the order given. The values
+are mass fractions, or mole fractions with `--mole-fractions`; either must
+sum to 1 within 1e-6. Give `-P` with `-T` or `-H`. With
+`--partial-pressures` the values are partial pressures in Pa, the pressure
+is their sum, and the state takes `-T` alone. A mixture is always evaluated
+on HEOS: `--backend tabular` is an error, and `--prop`, `-Q`, `--model` and a
+fluid NAME do not apply. The listing gives `pressure`, `temperature`,
+`density`, `viscosity`, `cp`, `cv`, `enthalpy`, `internalEnergy`, `entropy`,
+`speedOfSound` at frozen composition, `thermalConductivity` and `phase`, then
+`NAME.massFraction`, `NAME.moleFraction`, `NAME.partialPressure` and
+`NAME.condensateFraction` for each component. The condensate fraction is the
+liquid share of a component inside its dome and `—` (`null`) outside it. A
+component with no viscosity model, such as xenon, makes the mixture
+viscosity and conductivity `n/a`.
 
 ## sweep
 

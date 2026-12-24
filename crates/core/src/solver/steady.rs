@@ -11,20 +11,22 @@ use super::admissibility::{
 };
 use super::conductor_h::{compute_conductor_h_map, effective_h};
 use super::context::{
-    build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_config,
+    build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_valid_config,
 };
 use super::derived_properties::{branch_derived_properties, conductor_heat_flux, node_derived_map};
 use super::energy_closure::ENERGY_CLOSURE_REL_BOUND;
 use super::heat_exchanger::heat_exchanger_results;
 use super::junction_summary::compute_junction_summaries;
+use super::mixture::{check_mixture_outflows, composition_report};
 use super::step::{CancelToken, SolveStepResult, solve_state_step};
 use super::step_controls::{StepControls, steady_step_controls};
 use super::thermal::{
     compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
 };
 use super::turbomachinery::{balance_shafts, shaft_result, turbomachine_warnings};
-use super::types::{SolverContext, SolverError, SolverResult, StepState};
+use super::types::{MomentumClosure, SolverContext, SolverError, SolverResult, StepState};
 use crate::fluids::FluidModelExt;
+use crate::isolation::{Link, cut_off_by_shut_links};
 use crate::js_compat::js_number_to_string;
 use crate::logic_runtime::{
     LogicEventInfo, LogicRuntime, create_logic_runtime, logic_result_fields,
@@ -34,6 +36,7 @@ use crate::schema::{
     NozzleRegime, PtcDeltaTau, SolidSteadyResult, SteadyBranchResult, SteadyNodeResult,
     SteadyResult,
 };
+use crate::validate::valves::isolated_nodes_issue;
 
 /// Cap on re-seeded re-solves after an inadmissible root.  Each retry must
 /// shrink the total defect by 10 %; a 40-segment Fanno duct needed six retries
@@ -62,15 +65,30 @@ pub struct SteadyOptions<'a> {
 /// Picard iteration with an inner Newton–Raphson solver: hybrid
 /// analytic/finite-difference Jacobians, pseudo-transient continuation for
 /// real fluids, trust-region or line-search globalization.
+///
+/// A model that [`validate_network`](crate::validate::validate_network)
+/// rejects is refused with [`SolverError::InvalidModel`].
 pub fn solve_steady(
     input: &NetworkConfig,
     options: SteadyOptions<'_>,
 ) -> SolverResult<SteadyResult> {
-    // Defense in depth: replace any formula-bound fields with their static
-    // numbers and solve the resolved clone.
-    let resolved = resolve_config(input, "solveSteady")?;
+    // Replace any formula-bound fields with their static numbers, refuse an
+    // invalid model, and solve the resolved clone.
+    let resolved = resolve_valid_config(input, "solveSteady")?;
     let config: &NetworkConfig = &resolved;
+    // Validation follows `settings.mode`, so a transient model solved steady
+    // passes it; a tank has no steady form (its zones balance storage).
+    let tanks = config.tanks.as_deref().unwrap_or(&[]);
+    if !tanks.is_empty() {
+        return Err(SolverError::InvalidModel {
+            issues: tanks
+                .iter()
+                .map(|t| crate::validate::ValidationIssue::TankNeedsTransient { id: t.id.clone() })
+                .collect(),
+        });
+    }
     let mut ctx = build_solver_context_resolved(&resolved)?;
+    refuse_isolated_nodes(&ctx)?;
     let mut state = create_initial_state(&ctx, config)?;
 
     // User-logic runtime.  Steady lifecycle: init once at the initial state;
@@ -181,6 +199,9 @@ pub fn solve_steady(
         l.fire(HookEvent::SolveEnd, &build_logic_scope(&ctx, &state), info)?;
     }
 
+    if res.converged() {
+        check_mixture_outflows(&ctx, &state)?;
+    }
     let mut result = pack_steady_result(
         &ctx,
         config,
@@ -210,6 +231,43 @@ pub fn solve_steady(
         result.shafts = Some(shafts);
     }
     Ok(result)
+}
+
+/// Refuse a steady solve in which shut valves cut internal nodes off from
+/// every boundary: their mass rows are sums of zero flows and fix no
+/// pressure.  The rule of [`crate::validate::valves`], applied to the built
+/// components; it also covers a transient model solved in steady mode, which
+/// validation checks in its own mode.
+fn refuse_isolated_nodes(ctx: &SolverContext) -> SolverResult<()> {
+    let links: Vec<(usize, usize, Link)> = ctx
+        .branches
+        .iter()
+        .map(|b| {
+            let link = if b.closure == MomentumClosure::FlowSource {
+                Link::Imposed
+            } else if b.component.closed(None) {
+                Link::Shut
+            } else {
+                Link::Open
+            };
+            (b.from_idx, b.to_idx, link)
+        })
+        .collect();
+    let cut = cut_off_by_shut_links(ctx.nodes.len(), &ctx.boundary_nodes, &links);
+    let valves = ctx
+        .branches
+        .iter()
+        .zip(&links)
+        .filter(|(_, (a, b, l))| *l == Link::Shut && (cut.contains(a) || cut.contains(b)))
+        .map(|(b, _)| b.id.clone())
+        .collect();
+    let nodes = cut.iter().map(|&i| ctx.nodes[i].id.clone()).collect();
+    match isolated_nodes_issue(nodes, valves) {
+        Some(issue) => Err(SolverError::InvalidModel {
+            issues: vec![issue],
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Transonic second-law audit (settings.transonicAdmissibility, default
@@ -327,6 +385,9 @@ fn pack_steady_result(
             quality: None,
             phase: None,
             mass_fractions: None,
+            mole_fractions: None,
+            partial_pressures: None,
+            condensate_fractions: None,
         };
         if ctx.is_real_fluid {
             r.quality = state.quality(i);
@@ -336,6 +397,12 @@ fn pack_steady_result(
             && let Some(y) = &state.node_y[i]
         {
             r.mass_fractions = Some((**y).clone());
+        }
+        if let Some(c) = composition_report(ctx, state, i) {
+            r.mass_fractions = Some(c.mass_fractions);
+            r.mole_fractions = Some(c.mole_fractions);
+            r.partial_pressures = Some(c.partial_pressures);
+            r.condensate_fractions = Some(c.condensate_fractions);
         }
         nodes.insert(node.id.clone(), r);
     }
@@ -477,10 +544,8 @@ fn pack_steady_result(
         heat_exchangers,
         shafts: None,
         interfaces: (!ctx.interfaces.is_empty()).then(|| {
-            ctx.interfaces
-                .iter()
-                .zip(super::interfaces::interface_report(ctx, state, None))
-                .map(|(itf, r)| (itf.id.clone(), r))
+            super::interfaces::interface_report(ctx, state, None)
+                .into_iter()
                 .collect()
         }),
     })

@@ -51,17 +51,20 @@ pub mod engine_balance;
 pub mod fluid_transient;
 pub mod hydraulics;
 pub mod microfluidics;
+pub mod mixture_tank;
 pub mod mrs;
 pub mod tank_pressurization;
 pub mod tank_transient;
 pub mod thermal;
+pub mod two_zone_tank;
 
 /// Registry entry of one report.
 #[derive(Clone, Copy, Debug)]
 pub struct ReportInfo {
     /// CLI name (`openflume-report run <name>`).
     pub name: &'static str,
-    /// The TypeScript reference script of the report.
+    /// The TypeScript reference script of the report, or the generator
+    /// itself for a report with no TypeScript original.
     pub script: &'static str,
     /// Markdown file under the output directory.
     pub output: &'static str,
@@ -168,6 +171,17 @@ pub const REPORTS: &[ReportInfo] = &[
         heos_references: None,
     },
     ReportInfo {
+        name: "mixture-tank",
+        script: "crates/validation/src/reports/mixture_tank.rs",
+        output: "mixture-tank-report.md",
+        figures: Some("mixture-tank"),
+        slow: false,
+        real_fluids: &["Helium"],
+        heos_references: Some(
+            "the RK4 reference of the lumped ullage equations and its inflow enthalpy",
+        ),
+    },
+    ReportInfo {
         name: "mrs",
         script: "scripts/mrs-validation-report.ts",
         output: "mrs-report.md",
@@ -202,6 +216,17 @@ pub const REPORTS: &[ReportInfo] = &[
         slow: false,
         real_fluids: &[],
         heos_references: None,
+    },
+    ReportInfo {
+        name: "two-zone-tank",
+        script: "crates/validation/src/reports/two_zone_tank.rs",
+        output: "two-zone-tank-report.md",
+        figures: None,
+        slow: false,
+        real_fluids: &["ParaHydrogen", "NitrousOxide"],
+        heos_references: Some(
+            "the analytic homogeneous rise rate, the bounds of Van Dresar & Haberbusch and the initial saturated states",
+        ),
     },
 ];
 
@@ -332,10 +357,12 @@ pub fn run(name: &str, opts: &Options) -> Result<RunSummary> {
         "fluid-transient" => fluid_transient::generate(&ctx)?,
         "hydraulics" => hydraulics::generate(&ctx)?,
         "microfluidics" => microfluidics::generate(&ctx)?,
+        "mixture-tank" => mixture_tank::generate(&ctx)?,
         "mrs" => mrs::generate(&ctx)?,
         "tank-pressurization" => tank_pressurization::generate(&ctx)?,
         "tank-transient" => tank_transient::generate(&ctx)?,
         "thermal" => thermal::generate(&ctx)?,
+        "two-zone-tank" => two_zone_tank::generate(&ctx)?,
         other => unreachable!("registered report {other} has no generator"),
     }
     let files = ctx.files.into_inner();
@@ -390,7 +417,7 @@ pub fn check_report(
             )));
         }
     }
-    regenerate_and_compare(info, committed, scratch, tol, backend)
+    regenerate_and_compare(info, committed, scratch, tol, backend, false)
 }
 
 /// The weekly HEOS evidence without committed HEOS reports: regenerate
@@ -428,6 +455,7 @@ pub fn check_report_against_default(
         scratch,
         &check::Tolerances::cross_backend(),
         backend,
+        true,
     )
 }
 
@@ -446,6 +474,7 @@ fn regenerate_and_compare(
     scratch: &Path,
     tol: &check::Tolerances,
     backend: PropertyBackend,
+    cross_backend: bool,
 ) -> Result<check::Comparison> {
     let mut opts = Options::new(scratch);
     opts.quiet = true;
@@ -455,7 +484,10 @@ fn regenerate_and_compare(
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
     let new = std::fs::read_to_string(scratch.join(info.output))
         .map_err(|e| Error::Data(format!("{}: {e}", info.output)))?;
-    let cmp = if info.name == "chilldown" {
+    let cmp = if info.name == "chilldown" && cross_backend {
+        // Also without the solves that did not converge (check::Tolerances::cross_backend).
+        chilldown_check::compare_cross_backend(&old, &new, tol)
+    } else if info.name == "chilldown" {
         // The subcooled-LN₂ rows are numerically chaotic (see chilldown_check).
         chilldown_check::compare(&old, &new, tol)
     } else {

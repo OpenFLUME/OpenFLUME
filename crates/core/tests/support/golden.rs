@@ -298,10 +298,24 @@ pub fn compare(golden_result: &Value, rust: &Value) -> Report {
 /// energy balance, globally and at every node, within the bound it reports.
 /// Prints the closure; a no-op on results without the field (transient).
 /// The Rust-only `newtonIterations` count goes too: the goldens never
-/// carried it, and it is solver work, not a result.
+/// carried it, and it is solver work, not a result.  So does the Rust-only
+/// transient `stepConverged`, after the check that `converged` is the AND
+/// of its flags.
 pub fn take_energy_closure(id: &str, r: &mut Value) {
     if let Some(o) = r.as_object_mut() {
         o.remove("newtonIterations");
+        if let Some(flags) = o.remove("stepConverged") {
+            let all = flags
+                .as_array()
+                .expect("stepConverged is an array")
+                .iter()
+                .all(|f| f.as_bool() == Some(true));
+            assert_eq!(
+                o.get("converged"),
+                Some(&Value::Bool(all)),
+                "{id}: converged is the AND of stepConverged"
+            );
+        }
     }
     let Some(c) = r.as_object_mut().and_then(|o| o.remove("energyClosure")) else {
         return;

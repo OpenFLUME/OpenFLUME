@@ -41,7 +41,51 @@ fn solve_dense_body(a: &Matrix, b: &[f64]) -> Vec<f64> {
         m[i * w..i * w + n].copy_from_slice(a.row(i));
         m[i * w + n] = *bi;
     }
+    eliminate(&mut m, n, 1);
 
+    let mut x = vec![0.0; n];
+    for i in (0..n).rev() {
+        let mut sum = m[i * w + n];
+        for j in (i + 1)..n {
+            sum -= m[i * w + j] * x[j];
+        }
+        x[i] = sum / m[i * w + i];
+    }
+    x
+}
+
+/// Solve A·X = B for the `r` columns of B (`n × r`) with one elimination,
+/// the pivoting and regularisation of [`solve_dense`]; each column of the
+/// result equals `solve_dense(a, column)`.
+pub fn solve_dense_multi(a: &Matrix, b: &Matrix) -> Matrix {
+    let _perf = DenseSolveGuard::new();
+    let n = a.n_rows();
+    let r = if n == 0 { 0 } else { b.n_cols() };
+    let w = n + r;
+    let mut m = vec![0.0; n * w];
+    for i in 0..n {
+        m[i * w..i * w + n].copy_from_slice(a.row(i));
+        m[i * w + n..i * w + w].copy_from_slice(b.row(i));
+    }
+    eliminate(&mut m, n, r);
+
+    let mut x = Matrix::zeros(n, r);
+    for c in 0..r {
+        for i in (0..n).rev() {
+            let mut sum = m[i * w + n + c];
+            for j in (i + 1)..n {
+                sum -= m[i * w + j] * x[j][c];
+            }
+            x[i][c] = sum / m[i * w + i];
+        }
+    }
+    x
+}
+
+/// Forward elimination with partial pivoting of the row-major augmented
+/// matrix `[A | B]` (`n` rows, `n + r` columns), in place.
+fn eliminate(m: &mut [f64], n: usize, r: usize) {
+    let w = n + r;
     for i in 0..n {
         let mut max_row = i;
         let mut max_val = m[i * w + i].abs();
@@ -64,22 +108,12 @@ fn solve_dense_body(a: &Matrix, b: &[f64]) -> Vec<f64> {
 
         for k in (i + 1)..n {
             let factor = m[k * w + i] / m[i * w + i];
-            for j in i..=n {
+            for j in i..w {
                 let t = factor * m[i * w + j];
                 m[k * w + j] -= t;
             }
         }
     }
-
-    let mut x = vec![0.0; n];
-    for i in (0..n).rev() {
-        let mut sum = m[i * w + n];
-        for j in (i + 1)..n {
-            sum -= m[i * w + j] * x[j];
-        }
-        x[i] = sum / m[i * w + i];
-    }
-    x
 }
 
 /// Euclidean norm ‖v‖₂.

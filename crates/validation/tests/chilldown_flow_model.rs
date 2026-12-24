@@ -5,10 +5,9 @@
 //!     across it is K ṁ|ṁ| / (2 ρ A²) with ρ between the two end states;
 //!   - longitudinal inertia (momentum flux + kinetic energy, GFSSP's formulation,
 //!     Cross et al. 2002 Eq. 17) is a real change to the solution and converges;
-//!   - the subcooled-LN2 row at 61.74 psia, whose first fluid node stalled
-//!     without the restriction, converges over its first minute with it;
-//!   - the subcooled-LN2 row at 74.97 psia converges through t = 85 s, where a
-//!     node at the dome edge used to stall every tier of the retry cascade.
+//!   - the subcooled-LN2 rows at 61.74 and 74.97 psia solve without a
+//!     residual stall; their dome-edge steps, which never close the wall-tie
+//!     energy balance, report non-converged.
 //!
 //! Each solve is N = 3 over the first 60 s (100 s for the last case).
 
@@ -69,8 +68,12 @@ fn solve(id: &str, inertia: bool, end_time: f64) -> TransientResult {
 
 #[test]
 fn the_inlet_restrictions_pressure_drop_is_k_mdot_abs_mdot_over_2_rho_a_squared() {
+    // The run reports non-converged at its dome-edge steps
+    // (`subcooled_ln2_61_74_psia_..._the_dome_edge_steps_report_non_converged`);
+    // the resistance law holds on every sample regardless.
     let res = solve("subLN2-P61.74", true, 60.0);
-    assert!(res.converged);
+    assert!(!res.aborted.unwrap_or(false));
+    assert_eq!(res.times.len(), 13);
     let m = &res.branches["pipe0"].mdot;
     let mut checked = 0;
     for k in 1..m.len() {
@@ -102,10 +105,18 @@ fn longitudinal_inertia_changes_the_solution_and_converges() {
     assert!((last(&on) / last(&off) - 1.0).abs() > 1e-3);
 }
 
+/// The steps around the dome-edge passage of the first fluid node (t = 35→40
+/// … 50→55 s) meet the residual bar, but no attempt closes the wall-tie
+/// energy balance: the outer iteration contracts until the inner Newton
+/// loses convergence at the dome edge, and its best iterate leaves 0.1–20 kW
+/// of wall heat out of the fluid balances, at every tolerance from 1e-5 to
+/// 1e-12 and relaxation from 0.3 to 0.9 (docs/dev/verification-record.md).
+/// Those steps report non-converged; no step stalls on its residual.
 #[test]
-fn subcooled_ln2_61_74_psia_no_stalled_step_with_the_inlet_restriction() {
+fn subcooled_ln2_61_74_psia_no_residual_stall_with_the_inlet_restriction_and_the_dome_edge_steps_report_non_converged()
+ {
     let res = solve("subLN2-P61.74", true, 60.0);
-    assert!(res.converged);
+    assert!(!res.converged);
     let stalled = res
         .step_residuals_scaled
         .iter()
@@ -115,10 +126,15 @@ fn subcooled_ln2_61_74_psia_no_stalled_step_with_the_inlet_restriction() {
     assert_eq!(stalled, 0);
 }
 
+/// As for 61.74 psia: the dome-edge steps (t = 30→35, 35→40, 70→75,
+/// 75→80 s) meet the residual bar but never close the wall-tie energy
+/// balance, at any tolerance from 1e-5 to 1e-12 or relaxation from 0.3 to
+/// 0.9, and report non-converged.  No step stalls on its residual.
 #[test]
-fn subcooled_ln2_74_97_psia_the_dome_edge_step_at_t_85_s_converges() {
+fn subcooled_ln2_74_97_psia_no_residual_stall_through_t_100_s_and_the_dome_edge_steps_report_non_converged()
+ {
     let res = solve("subLN2-P74.97", true, 100.0);
-    assert!(res.converged);
+    assert!(!res.converged);
     let stalled = res
         .step_residuals_scaled
         .iter()

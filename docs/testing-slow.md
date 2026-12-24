@@ -45,7 +45,7 @@ relative or one unit of the last printed digit, everything else identical.
 | `openflume-core` | `closure_params`, `diagnostics`, `correlations`, `chilldown_local_tsat`, `dar_hartwig`, `tt_wf`, `tt_wf_network`, `fluid_front`, `physics_golden`, `benchmarks` | Closure parameters and correlations on live real fluids, the chilldown diagnostics baseline, the Darr–Hartwig, TT-WF and fluid-front machinery, the GFSSP and SINDA/FLUINT code-to-code benchmarks, physics goldens |
 | `openflume-core` | `real_fluid`, `state_ph_dual`, `property_derivatives`, `two_phase_props`, `two_phase_flow`, `two_phase_momentum`, `natural_circulation`, `multi_fluid_real`, `cavitating_venturi`, `analytic_jacobian`, `tabular_vs_heos` | The real-fluid adapter and its derivatives, the homogeneous two-phase path (boiling-pot staircases, supercritical-to-subcritical blowdown), natural circulation, multi-fluid networks, the cavitating-venturi closure, analytic Jacobians, the tabular backend against HEOS |
 | `openflume-heos` | `reference_all`, `incomp_reference`, `tabular_accuracy` | Every catalog fluid against the CoolProp reference tables (the key fluids run in the fast tier as `reference_key`), the incompressible coolants against native CoolProp, the tabular backend's accuracy against HEOS |
-| `openflume-validation` | `cavitation_hord`, `choked_flow`, `microfluidics`, `tank_self_pressurization`, `chill_sensitivity_ensemble`, `reports` | The experimental-data cases (Hord LH₂ venturi cavitation, NASA critical flow, the microfluidic networks, the NASA LH₂ tank), the chilldown perturbation statistics, and the quick report regenerations |
+| `openflume-validation` | `cavitation_hord`, `choked_flow`, `microfluidics`, `tank_self_pressurization`, `mixture_tank`, `chill_sensitivity_ensemble`, `reports` | The experimental-data cases (Hord LH₂ venturi cavitation, NASA critical flow, the microfluidic networks, the NASA LH₂ tank), the mixture ullage against its RK4 reference, the chilldown perturbation statistics, and the quick report regenerations |
 
 The `Cargo.toml` files are the authoritative list.
 
@@ -78,6 +78,18 @@ is a `failed` row. Run them in release mode.
   and the slow report tests weekly.
 
 ## Developer tools
+
+`tests/mixture_pure_limit.rs` checks every component kind at a `realMixture`
+node against the pure fluid. Its passing cases run in the fast tier, and the
+two-phase cases that take 5 s or more are ignored as slow; the two that take
+about 300 s belong to the feature below. The
+`openflume-core` feature `pure-limit` adds the known failures, as ignored
+cases, those two cases and the matrix of
+[docs/dev/mixture-pure-limit.md](https://github.com/OpenFLUME/OpenFLUME/blob/main/docs/dev/mixture-pure-limit.md),
+which belong to no tier. Run every ignored case, slow and failing, with
+`cargo test --release -p openflume-core --features pure-limit --test mixture_pure_limit -- --ignored --skip pure_limit_matrix`,
+and print the matrix, about six minutes, with
+`cargo test --release -p openflume-core --features pure-limit --test mixture_pure_limit -- --ignored pure_limit_matrix --nocapture`.
 
 These are examples in `openflume-validation`, run by hand:
 

@@ -21,6 +21,7 @@ struct StepStatistics {
     residuals_scaled: Vec<f64>,
     newton_iterations: Vec<u32>,
     outer_iterations: Vec<u32>,
+    converged: Vec<bool>,
     /// Steps whose outer loop ran into its iteration cap.
     outer_cap_steps: u32,
 }
@@ -32,6 +33,7 @@ impl StepStatistics {
             residuals_scaled: Vec::with_capacity(n),
             newton_iterations: Vec::with_capacity(n),
             outer_iterations: Vec::with_capacity(n),
+            converged: Vec::with_capacity(n),
             outer_cap_steps: 0,
         }
     }
@@ -42,6 +44,7 @@ impl StepStatistics {
             .push(res.residual_scaled.unwrap_or(res.residual));
         self.newton_iterations.push(res.newton_iterations as u32);
         self.outer_iterations.push(res.outer_iterations as u32);
+        self.converged.push(res.converged());
         if res.hit_outer_cap {
             self.outer_cap_steps += 1;
         }
@@ -53,6 +56,7 @@ impl StepStatistics {
         r.step_residuals_scaled = Some(std::mem::take(&mut self.residuals_scaled));
         r.step_newton_iterations = Some(std::mem::take(&mut self.newton_iterations));
         r.step_outer_iterations = Some(std::mem::take(&mut self.outer_iterations));
+        r.step_converged = Some(std::mem::take(&mut self.converged));
         r.outer_cap_steps = Some(self.outer_cap_steps);
     }
 }
@@ -213,10 +217,13 @@ impl FixedRun {
         // Stateful extensions advance only from a genuinely converged step.
         if res.converged() {
             check_exchanger_outlets(&run.ctx, &run.state)?;
+            crate::solver::mixture::check_mixture_outflows(&run.ctx, &run.state)?;
             let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
             run.history.record_tt_wf(s);
             let f = update_fluid_front_states(&mut run.ctx, &run.state, Some(dt), None);
             run.history.record_fluid_front(f);
+        } else {
+            run.history.hold_committed_states();
         }
         self.stats.record(&res);
 

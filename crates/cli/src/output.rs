@@ -11,7 +11,7 @@ use crate::run::Solution;
 
 /// The entity tables of a result, in report order, with the singular used in
 /// CSV column names.
-pub const ENTITY_TABLES: [(&str, &str); 7] = [
+pub const ENTITY_TABLES: [(&str, &str); 8] = [
     ("nodes", "node"),
     ("branches", "branch"),
     ("solidNodes", "solid"),
@@ -19,6 +19,7 @@ pub const ENTITY_TABLES: [(&str, &str); 7] = [
     ("junctions", "junction"),
     ("shafts", "shaft"),
     ("interfaces", "interface"),
+    ("tanks", "tank"),
 ];
 
 #[must_use]
@@ -395,6 +396,59 @@ pub fn to_summary(solution: &Solution) -> String {
                 fmt_g(last_or_scalar(i.get("velocity"))),
                 if stop.and_then(Value::as_bool).unwrap_or(false) {
                     "yes"
+                } else {
+                    "no"
+                },
+            );
+        }
+    }
+    if let Some(Value::Object(tanks)) = value.get("tanks") {
+        let w = width("tanks").max(4);
+        // The surface vapor pressure of tanks with a gas in the ullage.
+        let with_gas = tanks
+            .values()
+            .any(|t| t.get("surfaceVaporPressure").is_some());
+        let _ = writeln!(
+            out,
+            "\n{:<w$}  {:>14}  {:>14}  {:>14}{}  {:>14}  on limit",
+            "tank",
+            "fill [-]",
+            "level [m]",
+            "T_s [K]",
+            if with_gas {
+                format!("  {:>14}", "P_s [Pa]")
+            } else {
+                String::new()
+            },
+            "evap [kg/s]"
+        );
+        for (id, t) in tanks {
+            let p_s = if with_gas {
+                format!(
+                    "  {:>14}",
+                    fmt_g(last_or_scalar(t.get("surfaceVaporPressure")))
+                )
+            } else {
+                String::new()
+            };
+            let flag = |key: &str| {
+                let v = match t.get(key) {
+                    Some(Value::Array(a)) => a.last(),
+                    other => other,
+                };
+                v.and_then(Value::as_bool).unwrap_or(false)
+            };
+            let _ = writeln!(
+                out,
+                "{id:<w$}  {:>14}  {:>14}  {:>14}{p_s}  {:>14}  {}",
+                fmt_g(last_or_scalar(t.get("fillFraction"))),
+                fmt_g(last_or_scalar(t.get("level"))),
+                fmt_g(last_or_scalar(t.get("surfaceTemperature"))),
+                fmt_g(last_or_scalar(t.get("evaporationRate"))),
+                if flag("liquidDepleted") {
+                    "lower (liquid depleted)"
+                } else if flag("liquidFull") {
+                    "upper (liquid full)"
                 } else {
                     "no"
                 },

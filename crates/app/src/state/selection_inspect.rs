@@ -78,6 +78,7 @@ pub fn channels_for_selection_in(
         Selection::Conductor(id) => vec![(ChannelEntity::Conductor, id.to_string())],
         Selection::Interface(id) => vec![(ChannelEntity::Interface, id.to_string())],
         Selection::Shaft(id) => vec![(ChannelEntity::Shaft, id.clone())],
+        Selection::Tank(id) => vec![(ChannelEntity::Tank, id.to_string())],
         _ => inferred_items(config, canvas_selection),
     };
     inventory

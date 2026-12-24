@@ -280,6 +280,15 @@ pub fn build_commands(config: &NetworkConfig, running: bool) -> Vec<Command> {
             CommandAction::Jump(Selection::Shaft(s.id.clone())),
         ));
     }
+    for t in config.tanks.iter().flatten() {
+        commands.push(cmd(
+            &format!("goto-tank-{}", t.id),
+            &format!("Go to tank {} ({} / {})", t.id, t.liquid, t.ullage),
+            t.kind.as_str(),
+            "select jump tank two-zone liquid ullage vessel",
+            CommandAction::Jump(Selection::Tank(t.id.clone())),
+        ));
+    }
     commands
 }
 

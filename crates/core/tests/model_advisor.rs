@@ -424,83 +424,19 @@ mod transport_model_warnings_tests {
         raw
     }
 
+    /// Nitrous oxide, the curated favorite that ran on μ = 0 while CoolProp
+    /// had no model for it, has the NISTIR 8209 models: no warning and no
+    /// transport check, with or without elements that read μ or k.
     #[test]
-    fn a_curated_fluid_without_viscosity_validates_but_warns() {
-        let config = cfg(&real("NitrousOxide"));
-        assert!(validate_network(&config).is_empty());
-        let w = transport_model_warnings(&config);
-        assert_eq!(w.len(), 1, "{w:?}");
-        assert!(
-            w[0].message.contains("no viscosity model"),
-            "{}",
-            w[0].message
-        );
-        assert!(w[0].message.contains("μ = 0"));
-        assert!(w[0].targets.contains(&ReadinessTarget {
-            kind: ReadinessTargetKind::Branch,
-            id: "p1".into()
-        }));
-        let check = assess_model_readiness(&config)
-            .into_iter()
-            .find(|c| c.id == "transport")
-            .expect("a transport readiness check");
-        assert_eq!(check.status, ReadinessStatus::Warning);
-    }
-
-    fn branch_targets(ids: &[&str]) -> Vec<ReadinessTarget> {
-        ids.iter()
-            .map(|id| ReadinessTarget {
-                kind: ReadinessTargetKind::Branch,
-                id: (*id).into(),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_viscosity_warning_targets_only_elements_that_read_mu() {
-        let mut raw = real("NitrousOxide");
+    fn nitrous_oxide_has_transport_models_and_no_warning() {
+        let mut raw = with_correlation_conductor(real("NitrousOxide"));
         push_branch(
             &mut raw,
             "inj",
             json!({ "type": "injector", "area": 1e-5, "cd": 0.66, "model": "dyer" }),
-        );
-        push_branch(
-            &mut raw,
-            "fixed",
-            json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-6, "frictionFactor": 0.02 }),
-        );
-        let w = transport_model_warnings(&cfg(&raw));
-        assert_eq!(w.len(), 1, "{w:?}");
-        assert_eq!(w[0].targets, branch_targets(&["p1"]));
-        assert!(
-            w[0].message
-                .contains("1 element that reads viscosity (p1) runs with μ = 0"),
-            "{}",
-            w[0].message
-        );
-    }
-
-    #[test]
-    fn no_viscosity_warning_when_no_element_reads_mu() {
-        // The student N2O feed: a fixed-f pipe and a Dyer injector.
-        let mut raw = real("NitrousOxide");
-        raw["branches"] = json!([]);
-        push_branch(
-            &mut raw,
-            "feed",
-            json!({ "type": "pipe", "length": 1, "diameter": 0.01, "roughness": 1e-6, "frictionFactor": 0.02 }),
-        );
-        push_branch(
-            &mut raw,
-            "inj",
-            json!({ "type": "injector", "area": 1e-5, "cd": 0.66, "model": "dyer" }),
-        );
-        push_branch(
-            &mut raw,
-            "ori",
-            json!({ "type": "orifice", "area": 1e-5, "cd": 0.6 }),
         );
         let config = cfg(&raw);
+        assert!(validate_network(&config).is_empty());
         assert!(transport_model_warnings(&config).is_empty());
         assert!(
             assess_model_readiness(&config)
@@ -564,17 +500,6 @@ mod transport_model_warnings_tests {
         assert!(!reads(
             json!({ "kind": "convection", "area": 0.01, "h": 50 })
         ));
-
-        // On a fluid without viscosity, a correlation conductor is a target.
-        let w = transport_model_warnings(&cfg(&with_correlation_conductor(real("NitrousOxide"))));
-        let mu = w
-            .iter()
-            .find(|w| w.message.contains("no viscosity model"))
-            .expect("a viscosity warning");
-        assert!(mu.targets.contains(&ReadinessTarget {
-            kind: ReadinessTargetKind::Conductor,
-            id: "conv".into()
-        }));
     }
 
     /// Every shipped example is ready: no readiness check warns.  A genuine

@@ -323,13 +323,13 @@ fluid node's energy balance, convective heat arriving from a wall is positive.
 | Solid properties        | Constant, sourced material catalog, table, equation, time table                                                         |
 | Transient momentum      | Optional lumped fluid inertia; trapped-gas cushions                                                                     |
 | Moving boundaries       | Piston, bellows and diaphragm interfaces between two fluid nodes; compliant node walls (section 4.5.3)                  |
-| Species                 | Multi-species advective transport with Arrhenius chemistry (transient, ideal gas)                                       |
+| Species                 | Multi-species advective transport, steady and transient; Arrhenius chemistry in transients (ideal gas)                  |
 | Combustion              | CEA-coupled reacting junctions (steady or transient, with `kineticEnergy`; LOX/RP-1 and LOX/CH₄); fuel–air burners on the thermally perfect gas |
 | Control and logic       | Registers, declarative logic rules, stop rules, transient PID controllers                                               |
 | Multi-fluid             | Named isolated fluid continua, mixed EOS classes allowed (wall-coupled only)                                            |
 | Extensibility           | Tabulated $\Delta P$, $K(\mathrm{Re})$ resistances, user-authored sandboxed Rhai components                             |
 | Exploration             | Parameter sweeps in the editor's Sweep tab; parallel sweeps from the command line and Python (any number of parameters) |
-| Persistence             | `.fn` text save and load, local autosave, 28 shipped examples                                                           |
+| Persistence             | `.fn` text save and load, local autosave, 30 shipped examples                                                           |
 
 ### 1.6 Program structure
 
@@ -414,23 +414,38 @@ Pumps are pump curves with a single efficiency: there is no cavitation,
 NPSH or efficiency map, and their shaft work enters the fluid as one
 lumped term (section 4.3.10).
 
-**No general junction mixing.** Unlike fluids cannot meet at a node. Couple them
-thermally through a solid wall or a `heatExchanger` (section 4.3.20). The one exception is a declared reacting
-junction: oxidizer and fuel inlet branches end at a chamber node, which produces
-one named ideal-gas stream under the CEA closure. Different EOS classes can
-share a network, for example an ideal-gas hot side and a real-fluid coolant,
-because the wall or the exchanger is their only coupling.
+**Unlike fluids mix only as a declared mixture.** Real fluids meet at a node
+whose fluid is a `realMixture` of them (section 3.9.3): helium entering a
+nitrous-oxide tank, or a purge into a nitrogen-filled line. The mixture is
+Dalton's law at partial density with no cross terms between components. At
+50–60 bar of helium over nitrous oxide the error of that rule cannot be
+bounded against a reference. A mixture of two analytic models, or of an
+analytic model and a real fluid, does not exist; couple those thermally through
+a solid wall or a `heatExchanger` (section 4.3.20). Helium solubility in the
+liquid is not modeled. Mixture nodes carry no kinetic energy or momentum flux,
+no phase draw, no convection correlation, and no pump, turbine, compressor,
+venturi, injector, nozzle, heated pipe, heat exchanger or capillary channel. A
+flow from a mixture into an internal node of one of its pure components stops
+the solve. The other exception is a declared reacting junction: oxidizer and
+fuel inlet branches end at a chamber node, which produces one named ideal-gas
+stream under the CEA closure. Different EOS classes can share a network, for
+example an ideal-gas hot side and a real-fluid coolant, because the wall or
+the exchanger is their only coupling.
 
 **Two-phase flow is homogeneous-equilibrium.** HEM suits dispersed, well-mixed
 or low-quality flow. At high void fraction it under-predicts pressure drop
 against separated-flow correlations such as Lockhart–Martinelli, which are not
-implemented. There is no thermal non-equilibrium. Choked flow of a liquid near
+implemented. Flowing two-phase mixtures are in thermal equilibrium. Choked flow of a liquid near
 saturation, which stays metastable below its vapor pressure, is under-predicted.
 A lumped tank cannot stratify, so the self-pressurization of a heated tank in
-gravity is under-predicted (section 8.4).
+gravity is under-predicted (section 8.4). A branch end with a `draw` takes
+one saturated phase from a lumped tank (section 4.1.7); the tank itself stays
+one mixture at one temperature. A two-zone tank (section 3.16) holds a
+subcooled liquid and a superheated ullage at one pressure, each uniform, with
+constant surface coefficients and a single-component ullage.
 
-**Reacting flow has two separate models.** Species transport with Arrhenius
-chemistry is transient-only and ideal-gas-only. CEA-coupled reacting junctions
+**Reacting flow has two separate models.** Species transport is
+ideal-gas-only, and its Arrhenius chemistry runs only in a transient. CEA-coupled reacting junctions
 run steady and transient (in a transient the chamber's mass row stores mass and
 its energy row stays quasi-steady), require `kineticEnergy`, freeze product
 composition downstream and ship tables for LOX/RP-1 and LOX/CH₄. You can
@@ -442,11 +457,12 @@ system, network or clock, and every call bounded in operations, depth and size
 (section 5.6). A component cannot harm the machine, but it can return any
 pressure drop it likes. Review component files like any other model input.
 
-**A sealed ideal-gas section needs a pressure anchor in steady state.** In a
-closed loop, or a section trapped behind a closed valve, no boundary fixes the
-pressure level, and for an ideal gas the Jacobian is singular. Connect a
-boundary node to the section, or run the model as a transient, where the initial
-pressure anchors it.
+**A sealed section needs a pressure anchor in steady state.** In a closed
+loop no boundary fixes the pressure level, and for an ideal gas the Jacobian is
+singular. A section that closed valves cut off from every boundary has no
+steady pressure at all, and a steady solve refuses it (section 4.3.6). Connect
+a boundary node to the section, or run the model as a transient, where the
+initial state anchors it.
 
 ### 1.8 How to read this manual
 
@@ -720,7 +736,8 @@ The `.fn` format is a line-oriented projection of this same object (Appendix C).
 | `conductors`       | no       | Thermal links                                                   |
 | `interfaces`       | no       | Moving boundaries between two fluid nodes (section 3.14)        |
 | `shafts`           | no       | Rotors linking pump, turbine and compressor branches (3.15)     |
-| `species`          | no       | Species list and Arrhenius reactions (ideal gas, transient)     |
+| `tanks`            | no       | Two-zone tanks over pairs of internal nodes (3.16)              |
+| `species`          | no       | Species list and Arrhenius reactions (ideal gas)                |
 | `junctions`        | no       | Reacting junctions: CEA chambers and fuel–air burners (3.9.2)   |
 | `registers`        | no       | Named numeric state for logic and expressions                   |
 | `logic`            | no       | Declarative event rules and stop rules                          |
@@ -759,12 +776,19 @@ the default applies. In a `.fn` file the key sits in the fluid line, for example
 | `temperatureSchedule` | `[[t,T],…]`             | s, K  | no                           | Boundary only                                          |
 | `gasCushion`          | object                  | m³, — | no                           | Trapped gas; transient liquid networks only            |
 | `compliance`          | number                  | m³/Pa | no                           | Internal only; wall compliance $dV/dP$ (section 4.5.3) |
-| `massFractions`       | map                     | —     | no                           | Species composition                                    |
+| `massFractions`       | map                     | —     | no                           | Species or mixture composition; omitted entries are 0  |
+| `partialPressures`    | map                     | Pa    | no                           | Internal `realMixture` node: initial composition       |
 | `fluidFrontInlet`     | number on [0,1]         | —     | no                           | Boundary only; cryogenic front inlet                   |
 | `initiallyWet`        | boolean                 | —     | no                           | Capillary networks: liquid present at $t=0$ (§4.3.19)  |
 
 A boundary node requires `pressure`, and either `temperature` or `quality` but
 not both. `quality` is accepted only when the node's fluid is `realFluid`.
+
+A node of a `realMixture` fluid gives its composition as `massFractions` keyed
+by component name, normalized to sum 1. An internal one may give
+`partialPressures` with `temperature` instead: its pressure is their sum, so
+`pressure` must be absent. A boundary of the mixture keeps its composition for
+the whole solve. Section 3.9.3 has the rules.
 
 An internal node in a transient requires a positive `volume`, plus `pressure`
 and either `temperature` or `quality` as its initial condition. In steady state
@@ -780,7 +804,9 @@ convection axial stations.
 
 Every branch carries `id`, an optional `label`, `from`, `to` and a `component`
 object whose `type` selects the momentum relation. Both ends must be fluid
-nodes of the same named fluid, and they must differ.
+nodes of the same named fluid, and they must differ. A branch may also join a
+`realMixture` node and a node of one of the mixture's components
+(section 3.9.3).
 
 The twenty-four component types are `pipe`, `orifice`, `cavitatingVenturi`,
 `resistance`, `valve`, `checkValve`, `dynamicCheckValve`, `reliefValve`,
@@ -789,6 +815,17 @@ The twenty-four component types are `pipe`, `orifice`, `cavitatingVenturi`,
 `heatExchanger`, `userComponent`, `injector`, `nozzle`, `turbine` and
 `compressor`. Appendix A lists their parameters, constraints and editor
 labels; section 4.3 gives the equations.
+
+An optional `draw` makes an end take one phase from a two-phase node:
+`"draw": { "from": "liquid" }` feeds the branch saturated liquid from its
+`from` node, and `"to": "vapor"` saturated vapor from its `to` node when the
+flow runs to → from. Use it for a tank outlet below the liquid level or a vent
+above it. The end must sit at an internal `realFluid` node. The component
+must be a `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
+`dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
+`dpTable`, `customResistance`, `rectChannel`, `injector` or `nozzle`, and
+the branch cannot be a heat exchanger's other stream. Section 4.1.7 gives the
+rules.
 
 ### 3.4 Solid node properties
 
@@ -839,7 +876,13 @@ object discriminated by `kind`.
 
 The convection conductor is the only coupling between fluid and solid. It is
 implicit: the fluid node's and the solid node's energy residuals carry the same
-heat rate with opposite signs.
+heat rate with opposite signs. The solid temperatures are solved in their own
+Newton iteration, and each fluid energy balance reads a tied solid node through
+the solid's linear response to the fluid temperatures. A step is accepted only
+when the heat the fluid received and the conductor heat agree within
+`tolerance`·10⁷ W per fluid node (10 W at 10⁻⁶). With a constant `h`, a
+constant `cp` and only conduction and convection between the solid nodes, they
+agree to rounding at any hA.
 
 A `correlation` block computes $h$ from the local flow state. Its `model` is
 `dittusBoelter`, `miropolskii`, `darrHartwig` (also needs `axialPosition`),
@@ -959,8 +1002,9 @@ settings directly. The full contract is in [`docs/usercode.md`](usercode.md).
 
 A network has one default `fluid` and may declare named extras in `fluids`. A
 node owns its fluid. A branch inherits it from its ends and is rejected unless
-both resolve to the same named fluid, so unlike fluids never mix at a junction.
-They couple only through heat across a solid wall, with convection conductors on
+both resolve to the same named fluid, or one end is a `realMixture` that lists
+the other end's fluid as a component (section 3.9.3). Other unlike fluids
+couple only through heat across a solid wall, with convection conductors on
 both faces. EOS classes may differ between continua, for example an `idealGas`
 hot side and a `realFluid` coolant in a regenerative cooling model.
 
@@ -997,7 +1041,10 @@ The array fields are positional: `molecularWeights[k]`, `cp[k]`,
 `formationEnthalpy[k]` and `viscosity[k]` describe `names[k]`, so every
 supplied array has the length of `names`. Composition is set per node, as
 `nodes[].massFractions` (section 3.2), for boundary values and internal-node
-initial conditions alike.
+initial conditions alike. The map gives each species its mass fraction on
+[0, 1], the fractions sum to 1 within 1e-6, and a species the map leaves out
+has mass fraction 0. A node without `massFractions` is the first species of
+`names` alone.
 
 The reaction rate is the modified Arrhenius form
 $k = A\,T^{b}\exp\left(-E_a/(R_u T)\right)$ with $R_u$ the universal gas
@@ -1054,6 +1101,131 @@ A burner does not need `kineticEnergy`. The junction summary reports the
 air and fuel flows, the products' `fuelAirRatio` and their properties at the
 solved temperature.
 
+#### 3.9.3 Real-fluid mixtures
+
+A named fluid of model `realMixture` mixes named `realFluid` entries:
+
+```json
+"fluids": {
+  "he":      { "model": "realFluid", "params": { "fluidName": "Helium" } },
+  "n2o":     { "model": "realFluid", "params": { "fluidName": "NitrousOxide" } },
+  "tankMix": { "model": "realMixture", "params": { "components": ["he", "n2o"] } }
+}
+```
+
+| `params` field | Type       | Required | Meaning                                                     |
+| -------------- | ---------- | -------- | ----------------------------------------------------------- |
+| `components`   | `string[]` | yes      | Two or more named `realFluid` entries, each listed once      |
+| `mixingRule`   | string     | no       | `"dalton"`, the only rule and the default                   |
+
+A mixture is always a named fluid, never the default `fluid`. Its properties
+are Dalton's law at partial density on HEOS (section 4.2), whatever backend the
+component entries name. A pure node of a component keeps its own backend, so a
+tabular helium supply and the helium in a mixture differ by the tables' error,
+about 1e-7 relative in enthalpy.
+
+Every node of a mixture states its composition. `massFractions` is keyed by
+component name, and the fractions are normalized to sum 1. An internal node may
+give `partialPressures` and `temperature` instead, and no `pressure`: the
+pressure is their sum, and each mass fraction is the component's density at
+its partial pressure over the sum of those densities. A component inside its
+dome at the node's temperature is fog: its liquid share is reported, and it
+stays in the mixture's state.
+
+A branch may join two nodes of the same mixture, or a mixture node and a node
+of one of its components. Flow from a component into the mixture carries the
+pure component. A boundary of a component absorbs flow from the mixture. Flow
+from a mixture into an internal node of a pure component would lose the
+species the mixture carries, so the solve stops with an error naming the
+branch and the node. Give that node the mixture fluid instead.
+
+A mixture node takes `pipe`, `orifice`, `resistance`, `valve`, `checkValve`,
+`dynamicCheckValve`, `reliefValve`, `bend`, `areaChange`, `flowSource`,
+`regulator`, `dpTable`, `customResistance`, `rectChannel`, `userComponent`,
+`heatedPipe`, `heatExchanger`, `nozzle`, `turbine`, `pump`, `cavitatingVenturi`
+and `injector` branches. Each reads the mixture at the upstream node's current
+composition. At a mass fraction of 0 for every component but one, each gives
+the result of that component alone.
+
+A mixture state with a condensed phase next to a gas phase is two-phase: a
+component inside its dome, or a liquid component next to a gas. Its `phase`
+is `twoPhase` and its `quality` is the mass fraction in the gas phase. A
+liquid that carries any trace of helium is therefore two-phase, at a quality
+equal to the helium's mass fraction, where the liquid alone is `liquid`. As
+for a two-phase real fluid, the node reports no conductivity or speed of
+sound, its branches no Mach number, and the node no $c_p$ while a component
+is inside its dome.
+
+A mixture in one phase is `supercritical` only when every component it holds
+is above its critical point: above its critical temperature at a mixture
+pressure above its critical pressure, or at a partial pressure at or above
+its critical pressure, which a pure fluid reports as `supercritical` at any
+temperature. A gas that holds a component below its critical point is
+`vapor`, because that component can still condense. Helium with N₂O vapor at
+288 K and 60 bar is `vapor`: helium alone is supercritical there, and N₂O is
+below its critical temperature of 309.5 K. With more N₂O the same state is
+`twoPhase`.
+
+A heated pipe and a heat exchanger heat the stream by its own $c_p$ and
+outlet temperature at that composition. A heated pipe at a mixture node
+takes no `boilingModel`: its boiling correlations are for one substance on
+its own saturation curve. A heated pipe whose upstream mixture has a single
+present component follows that component's saturation dome, as the pure
+real fluid does: the stream boils, dries out or condenses along the pipe
+(section 4.3.15). With one condensable component and gases that cannot
+condense, such as nitrogen with helium, the path has the mixture's bubble and
+dew edges at the stream's pressure and composition: the states where the
+condensable is a saturated liquid and a saturated vapor at its partial
+density. Below the bubble edge the stream heats at its $c_p$, between the
+edges its temperature rises linearly in enthalpy from the bubble to the dew
+temperature, and above the dew edge it heats as a gas. When the gases'
+partial pressure over the liquid exceeds the stream's pressure at every
+temperature, the condensable is inside its dome down to its triple point,
+and the region between the edges starts there. With two condensable
+components, such as nitrogen with oxygen, the path has one region, and a
+stream with no finite $c_p$ transfers $UA\,(T_\text{wall} - T_\text{in})$.
+
+An `orifice` or `valve` fed by a two-phase mixture node takes the
+homogeneous-equilibrium law of section 4.3.2 on the mixture's isentrope at
+the node's composition, with each condensable component in phase
+equilibrium at its partial density. A node that holds one component passes
+that fluid's flow. Fed by a mixture in one phase, the orifice takes the
+expansibility factor on the mixture's frozen sound speed and the valve the
+Bernoulli law. A nozzle and a turbine expand the mixture on its isentrope at
+frozen composition, with each condensable component in phase equilibrium at
+its partial density, as a pure real fluid expands inside its dome. A nozzle
+exit inside the dome has no Mach number, and fog that forms in the expansion
+is not reported. A cavitating venturi and an injector take the vapor
+pressure of the mixture's condensable component, the one present component
+whose critical temperature is above the others' triple points. Their inlet
+needs one: at a mixture of two condensable components the solve stops with
+an error that names it. A pump reads the volumetric flow at the upstream
+mixture's density, and a turbine expands the stream at its current
+composition. The other components (`compressor`, `capillaryChannel`),
+`kineticEnergy`, `momentumFlux`, phase draws,
+convection correlations, gas cushions, reacting junctions and `species` are
+refused at a mixture node with a validation message.
+
+A component with no viscosity model on HEOS, such as xenon, gives the
+mixture a viscosity of 0 while it is present at all. A pipe then takes its
+fully rough friction factor, and the mixture node reports no viscosity.
+
+Results of a mixture node add `massFractions`, `moleFractions`,
+`partialPressures` [Pa] and `condensateFractions` (the liquid share of each
+component's mass), keyed by component, in steady results and as transient
+series.
+In the editor each component of a mixture node has the channels
+**Mass fraction (*name*)**, **Mole fraction (*name*)**, **Partial pressure
+(*name*)** and **Condensate fraction (*name*)** for plots, the inspector's
+**Results** and CSV export. **More** in the canvas header's **Color** chips
+colors the diagram by any of them, listed under **Composition**
+(section 6.3), and the **Nodes** result table gives each one a column
+(section 6.8).
+
+`openflume fluids props --mixture Helium:0.005,NitrousOxide:0.995 -P 6e6 -T 293`
+evaluates a mixture state outside a model, from mass fractions, mole
+fractions or partial pressures ([Command line](cli.md#fluids)).
+
 ### 3.10 Formula-bound fields
 
 Geometry-like fields accept a formula in place of a number: node volume,
@@ -1062,7 +1234,7 @@ every physical-coordinate axis; pipe and heated-pipe length, diameter,
 roughness, elevation and $UA$; bend diameter and $r/D$; branch areas, discharge
 coefficients and the mechanical parameters of `dynamicCheckValve` (`mass`,
 `springRate`, `preload`, `damping`, `stroke`, `initialPosition`, `discArea`);
-conductor area, length, emissivity and view factor; and convection-correlation
+the `leakage` of `valve` and `dynamicCheckValve`; conductor area, length, emissivity and view factor; and convection-correlation
 geometry; and a `fuelAir` junction's `fuelFlow`. A formula references the static model, for example
 `pipe('seg1').surfaceArea`, and is resolved once before each solve. It keeps
 geometry consistent; it is not feedback from the solution.
@@ -1243,8 +1415,8 @@ place: N−1 internal nodes and N−1 pipes are inserted, and the original branc
 keeps its id as the last segment. Extensive quantities are divided: total
 length, elevation change and a heated pipe's $UA$ are the same after the split
 as before. Intensive quantities (diameter, roughness, wall temperature) are
-copied to every segment. Each new node takes its initial pressure and
-temperature from the internal end and binds its volume to its upstream pipe, so
+copied to every segment. Each new node takes its initial pressure, temperature
+and `massFractions` from the internal end and binds its volume to its upstream pipe, so
 the split line is ready for a transient.
 
 **Limitations.**
@@ -1365,6 +1537,167 @@ shows in the next sample. The Results views list them under **Shafts**. Each mem
 branch also gets a **Shaft power** channel: its torque on the shaft times the
 shaft speed, positive when it drives the shaft. A network without shafts gives the same results as before, to the
 bit.
+
+### 3.16 Tanks
+
+A two-zone tank holds a liquid zone and an ullage zone of one real fluid at
+one pressure, each lumped, with the liquid surface between them at
+saturation. The ullage can also hold a non-condensable gas such as helium
+(below). The ullage can superheat and the liquid can subcool, which a
+single lumped two-phase node cannot. Each zone is an ordinary internal node,
+and the top-level `tanks` list ties the pair together. The tank volume is the
+sum of the two node volumes, and each node's `volume` is its zone volume at
+$t = 0$, so the initial fill is $V_L/(V_L + V_U)$. Section 4.5.5 gives the
+equations.
+
+| Field                  | Type                     | Unit     | Meaning                                                                         |
+| ---------------------- | ------------------------ | -------- | ------------------------------------------------------------------------------- |
+| `id`                   | string                   | —        | Unique among tanks                                                              |
+| `label`                | string                   | —        | Display name                                                                    |
+| `type`                 | `twoZone`                | —        | The tank model                                                                  |
+| `liquid`, `ullage`     | string                   | —        | The two zone nodes: internal, one `realFluid` (the ullage may be a `realMixture` with a gas), the same initial pressure |
+| `geometry`             | object                   | —        | The shape the tank volume fills (below)                                         |
+| `fillLimits`           | `[min, max]`             | —        | Liquid volume fractions of the two stops; 0 < min < initial fill < max < 1      |
+| `interface.liquidSide` | `{law: "constant", h}` or `{law: "naturalConvection"}` | W/(m²·K) | Heat transfer between the liquid and its surface                                |
+| `interface.vaporSide`  | `{law: "constant", h}` or `{law: "naturalConvection"}` | W/(m²·K) | Heat transfer between the ullage and the surface                                |
+| `interface.massTransfer` | `{rhoD12, filmThickness}` | kg/(m·s), m | Diffusion of the vapor through the gas of a `realMixture` ullage; required with one, refused without |
+| `separation`           | `instant`                | —        | Vapor formed in the liquid and condensate formed in the ullage cross within the step (default) |
+| `acceleration`         | number                   | m/s²     | Body force along the tank axis, bottom to top; 9.80665 at standard gravity      |
+| `accelerationSchedule` | `[[t, a], …]`            | s, m/s²  | Flight acceleration; replaces `acceleration`                                    |
+| `wallBands`            | `[{…}]`                  | —        | Wall bands whose conductors follow the level (below)                            |
+| `x`, `y`               | number                   | px       | Optional diagram position; never a solver input                                 |
+
+`fillLimits`, both `interface` laws and `acceleration` (or
+`accelerationSchedule`) are required and have no default. A `constant` law
+takes a coefficient `h`. Surface coefficients are empirical and depend on
+the tank, the fluid and the flow; `h = 0` on both sides gives zones that
+exchange only boundary work, and a large `h` approaches the equilibrium of
+one lumped node.
+
+The `naturalConvection` law has no parameters. It computes $h$ from the
+natural-convection correlations for a horizontal plate (Lienhard [71],
+§8.4), with the zone's properties at the film temperature and the tank's
+acceleration in place of $g$. The liquid below a surface colder than
+itself, and an ullage above a surface warmer than itself, are unstable and
+take the plume correlations, at a Prandtl number from 0.024 to 2000;
+outside it the solve stops with an error. The other two cases are stably
+stratified and take the much weaker $Ra^{1/5}$ law. In a tank of one fluid
+the surface is
+at the saturation temperature, the warmest liquid and the coldest vapor
+the tank can hold, so both sides are stable. With a gas in the ullage the
+surface sits below the liquid's temperature and the liquid side is
+unstable. The law needs a `sphere`, `spheroid` or `verticalCylinder`:
+their circular surface gives the length scales, and a `table` gives no
+perimeter. Section 4.5.5 gives the equations and their ranges.
+
+`geometry.shape` selects the shape:
+
+| `shape`            | Fields                                          | Shape                                                                         |
+| ------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `sphere`           | —                                               | A sphere of the tank volume                                                   |
+| `spheroid`         | `diameter` [m]                                  | A spheroid with a vertical axis, of equatorial `diameter` and height $6V/(\pi D^2)$ |
+| `verticalCylinder` | `diameter` [m], `heads`, `headHeight` [m]       | A vertical cylinder with `flat` (default) or `ellipsoidal` heads; the straight length holds the rest of the volume |
+| `table`            | `points` `[[fill, interfaceArea, level], …]`    | Surface area [m²] and level [m] against fill, linear in between               |
+
+Ellipsoidal heads need a positive `headHeight`, and two heads must fit in the
+tank volume; flat heads take no `headHeight`. A table has at least two rows,
+fill strictly increasing from 0 to 1, areas and levels non-negative, and
+levels not decreasing.
+
+**A gas in the ullage.** Give the ullage node a `realMixture` of two
+components: the liquid node's named fluid and one gas whose critical
+temperature lies below the liquid's triple point, such as helium over N₂O,
+LOX or LH₂. The liquid node must use that named fluid. Only the liquid's
+fluid crosses the surface: evaporation, separation and rain-out move vapor
+alone, and the gas neither condenses nor dissolves in the liquid. The
+surface sits at the saturation temperature of the vapor's partial pressure
+there, which is below the ullage pressure. The vapor reaches the bulk
+ullage by diffusion through a stagnant gas film, so
+`interface.massTransfer` needs `rhoD12`, the product $\rho D_{12}$ of the
+density and the binary diffusion coefficient of the vapor in the gas
+[kg/(m·s)] at the tank's temperature, and the film thickness $\delta$ [m].
+Both are required and have no default. The evaporation rate scales with
+$\rho D_{12}/\delta$. Dilute-gas kinetic theory makes $\rho D_{12}$
+independent of density, so the film conductance stays fixed as the ullage
+expands; take the Chapman–Enskog value at the tank's temperature
+(section 7.31). A film-theory estimate of $\delta$ is $k_U/h_U$, the
+ullage's conductivity over its surface coefficient [71, Eq. 11.87]. Give the ullage's initial state as
+`partialPressures` or `massFractions` with a `temperature`, the sum of the
+partial pressures equal to the liquid's `pressure`. A vapor partial
+pressure above the saturation pressure at the ullage temperature is
+refused by the mixture.
+
+Wall-band condensation is refused with a gas in the ullage: the film law
+does not model a film fed by diffusion. Bands without `condensation` work
+as usual.
+
+A wall band is a solid node between two heights with one convection
+conductor to each zone:
+
+| Band field        | Type         | Unit     | Meaning                                                                    |
+| ----------------- | ------------ | -------- | -------------------------------------------------------------------------- |
+| `solid`           | string       | —        | The band's `solid` node                                                    |
+| `z`               | `[z0, z1]`   | m        | Heights of the band's bottom and top above the tank bottom; 0 ≤ z0 < z1    |
+| `liquidConductor` | string       | —        | Convection conductor between `solid` and the liquid, at the area of the whole band |
+| `ullageConductor` | string       | —        | Convection conductor between `solid` and the ullage, at the area of the whole band |
+| `condensation`    | `{h}`        | W/(m²·K) | Film condensation on the dry part while the wall is below saturation       |
+
+Both conductors carry a constant `h`, and a conductor belongs to one band.
+The tank scales the liquid conductor by the wetted fraction of the band and
+the ullage conductor by the dry fraction.
+
+Validation also refuses a steady model with a tank, a zone node of a fluid
+other than `realFluid` (a `realMixture` liquid zone included, and a
+`realMixture` ullage other than the liquid's fluid and one gas), a zone
+node shared by two tanks, and a zone node with a wall compliance, a `gasCushion` or an
+interface, because the tank sets the zone volumes. A tank whose pressure
+reaches the critical pressure stops the solve with
+`SolverError::TankSupercritical`. Tank fields are plain numbers and are not
+formula-bindable; a variant replaces the whole `tanks` list.
+
+Branches attach to the zone nodes. A branch end at the liquid zone is at the
+tank bottom and sees the liquid head $\rho_L a z$ above it; one at the
+ullage sees the ullage pressure. While the liquid rests on its lower limit,
+the liquid zone's outlets take ullage gas for the volume the liquid cannot
+give (section 4.5.5), and the tank reports `liquidDepleted`. The solve
+continues. With a gas in the ullage it stops there with
+`SolverError::TankIngestsMixture`: the liquid zone and its lines hold one
+fluid and cannot carry the gas. End the run before the liquid reaches its
+lower limit. Put the liquid node's `position` at the tank bottom.
+
+In the editor, create a tank with **Two-zone tank** under **Nodes** in
+**Parts** (section 6.3). The canvas draws one glyph around the two zone
+nodes, the ullage on top, and after a run it shows the level with the fill
+fraction. Dragging the glyph moves both zones. Select the glyph to edit the
+tank in the property panel: **Geometry**, **Fill limits**, **Liquid
+surface**, **Separation**, **Acceleration** with its **Schedule**, and
+**Wall bands**, where **Pick on canvas** sets a band's solid node and
+conductors by clicking them. **Liquid side law** and **Vapor side law** choose
+**Constant h** or **Natural convection**, and **Constant h** shows the
+side's coefficient. With a `realMixture` ullage,
+**Liquid surface** adds **ρD₁₂** and **Film thickness**. Deleting a zone node deletes its tank, and
+deleting a band's solid node removes the band. **Duplicate** copies a tank
+with both zones. **Repeat as chain** does not copy tanks. The Results views
+list tank histories under **Tanks**.
+
+In the `.fn` text a tank is one record line (Appendix C):
+
+```text
+tank "runTank" twoZone data: {"liquid":"runLiquid","ullage":"runUllage","geometry":{"shape":"sphere"},"fillLimits":[0.02,0.98],"interface":{"liquidSide":{"law":"constant","h":0},"vaporSide":{"law":"constant","h":0}},"acceleration":9.80665}
+```
+
+Transient results carry `tanks`, keyed by id, with one series each of
+`fillFraction`, `level` [m], `interfaceArea` [m²], `surfaceTemperature`
+[K], `evaporationRate` (negative for condensation), `separationRate`,
+`rainOutRate`, `gasIngestionRate`, `wallCondensationRate` [kg/s],
+`qLiquidSide`, `qVaporSide`, `wallFilmHeat` [W], `acceleration` [m/s²],
+`liquidHead` [Pa], and the flags `liquidDepleted` and `liquidFull`. A
+tank with a gas in the ullage adds `surfaceVaporPressure` [Pa], the
+vapor's partial pressure at the surface. The command-line summary prints a
+row per tank, CSV output has a
+`tank.<id>.<quantity>` column per series, and Python reads them as
+`result.tanks`. A network without tanks gives the same results as before, to
+the bit.
 
 ## 4. Mathematical formulation
 
@@ -1493,7 +1826,8 @@ falls as the flow accelerates, conserving $T_0$ along an adiabatic duct. The
 momentum equation's friction and acceleration terms are then evaluated at the
 resulting static states; friction uses the harmonic mean of the endpoint static
 densities, the correct integral weighting for a flow that accelerates along the
-segment.
+segment. An `orifice` or `valve` uses the density of its upstream node, the
+state that enters the vena contracta, in every solve mode.
 
 Together with `settings.momentumFlux`, this closes the quasi-1-D compressible
 duct equations. A chain of `pipe` branches, with a constant `frictionFactor`
@@ -1559,17 +1893,102 @@ convection is coupled implicitly, as noted in section 3.5.
 #### 4.1.6 Species transport and reacting flow
 
 Species use operator splitting. Advective transport is upwinded in the outer
-successive-substitution loop, like the enthalpy update. Once per converged time
+successive-substitution loop, like the enthalpy update. In a transient the
+update is backward Euler and implicit in the composition of every internal
+node at once: each species balances to the node mass balance of the step, and
+the mass fractions sum to 1 without renormalization. Once per converged time
 step, a node-local stiff chemistry sub-step integrates the Arrhenius source
 terms with a first-order backward-difference method, dense Newton and adaptive
 sub-stepping, and updates each internal node's composition and temperature.
 
-This species path is transient-only and ideal-gas-only; validation rejects
-species with `realFluid` or `incompressible`. It is separate from the CEA-coupled
+A steady solve advects species and does not integrate reactions. Once per
+outer iteration each internal node takes the flow-weighted composition of its
+inflows, so a mixing node reports the mixed composition and the mixture
+density, viscosity and specific heat follow it. A node without outflow keeps
+its given composition. A steady model with `reactions` solves as inert
+transport.
+
+The species path is ideal-gas-only; validation rejects species with
+`realFluid` or `incompressible`. It is separate from the CEA-coupled
 reacting junction of section 3.9.2 and [`combustion.md`](combustion.md). The
 first-order integrator handles small reaction sets but needs many small
 sub-steps at tight tolerances. Large detailed mechanisms call for a higher-order
 stiff method.
+
+A `realMixture` node of $N$ components (section 3.9.3) is solved differently.
+Its mass fractions $Y_1 \dots Y_{N-1}$ are Newton unknowns next to its
+pressure and enthalpy, and $Y_N = 1 - \sum_{k<N} Y_k$, so the fractions sum to
+1 by construction. Each free fraction has a species row, backward Euler in a
+transient:
+
+$$\sum_j q_j\,Y_{k,\text{up}(j)} - \frac{\rho V Y_k - \rho^n V^n Y_k^n}{\Delta t} = 0,$$
+
+with $q_j$ the signed inflow of branch $j$ and $Y_{k,\text{up}}$ the upwind
+composition: the node's own for an outflow, the upstream mixture node's, or 1
+for the component a pure upstream node holds and 0 for the others. The state
+$\rho(P, h, Y)$, $T(P, h, Y)$ comes from the mixture's $(P, h)$ flash at the
+iterate's composition, so the mass, energy and species rows are coupled and the
+Jacobian carries their exact derivatives with respect to $Y$. A Newton trial
+that leaves the simplex $Y_k \ge 0$, $\sum Y_k = 1$ is replaced by its
+Euclidean projection onto it (Held, Wolfe and Crowder 1974). A steady node
+with outflow balances the species fluxes; one without outflow keeps its given
+composition. A step converges only when every species of every mixture node
+balances to the tolerance of the node's mass row. The adaptive step's error
+estimate uses $P$ and $h$; the fractions enter it through them.
+
+#### 4.1.7 Phase-selective outflow (`draw`)
+
+A lumped two-phase node is a homogeneous mixture, and a branch leaving it
+carries the node's $(P, h)$. A branch end with a `draw` carries one saturated
+phase at the node pressure instead: $h_f(P)$, $\rho_f$, $T_\text{sat}$ and
+$\mu_f$ for `liquid`, the $g$ values for `vapor`. The node's energy row
+charges the outflow at that enthalpy, and the node it enters receives the
+same stream:
+
+$$\frac{d}{dt}(m u) = \sum_\text{in} \dot m h_\text{upwind} - \sum_\text{out} \dot m h_\text{node} - \sum_\text{draw} \dot m h_d + \dot Q_\text{in}$$
+
+The node itself stays the equilibrium mixture. With a liquid draw a rigid
+tank is the equilibrium tank model of Zimmerman, Waxman, Cantwell and Zilliac
+(AIAA 2013-4045, doi:10.2514/6.2013-4045), and with a vapor draw a vented one. The momentum row,
+an orifice or valve's homogeneous-equilibrium law, and the injector and nozzle
+inlets read the drawn state. The Jacobian is analytic, with the
+saturation-curve slopes $dh_f/dP$, $d\rho_f/dP$ and $dT_\text{sat}/dP$ from the
+equation of state.
+
+The requested phase may be missing. A node that is not two-phase feeds its
+own state:
+
+- A subcooled node feeds its liquid to a liquid draw, and a superheated node
+  its vapor to a vapor draw: $h_d = \min(h, h_f)$ or $\max(h, h_g)$. The drawn
+  state is continuous at $x = 0$ (liquid) and $x = 1$ (vapor).
+- A step draws at most the mass of the phase its node holds at the start of
+  the step, $(1 - x)m$ of liquid or $x m$ of vapor. If the drawing ends of a
+  node would take more, $\sum \dot m\,\Delta t > m_s$, the fraction
+  $m_s/(\sum \dot m\,\Delta t)$ of each stream is the saturated phase and the
+  rest is the node mixture. The step that empties a tank of liquid therefore
+  delivers the liquid it had and no more. After that the tank stays on the
+  saturated-vapor line, and the outlet takes whatever condensate the expanding
+  vapor forms. A step that would draw the pure phase across the jump from
+  $h_f$ to $h_g$ has no solution, so this limit replaces the jump.
+- A node with none of the phase at the start of a step, or at or above the
+  critical pressure, feeds its own state.
+
+Fluid entering a node through a drawing end carries the state of the node it
+comes from. A steady node stores nothing, so whatever enters it leaves it, and
+a steady solve ignores `draw`. Transient results report the stream of each
+drawing branch as `drawnEnthalpy` and `drawnQuality`: 0 for saturated
+liquid, 1 for saturated vapor, the node's quality when the end feeds the node
+state. Both are NaN while the flow leaves through an end without a draw.
+
+The tank does not stratify and its phases share one temperature. Liquid head
+above the outlet is not modeled; use the node `position` for elevation. A
+two-zone tank (section 4.5.5) separates the phases and carries the head.
+Verification is in `crates/core/tests/phase_draw.rs`: a 5 L N₂O tank drained
+of liquid at 0.3 kg/s and a heated tank vented of vapor follow an RK4
+integration of the equilibrium tank ODE with first-order convergence in
+$\Delta t$ (8.5e-5 and 7.5e-6 relative in pressure at $\Delta t$ = 0.025 s,
+2e-7 and 1e-8 after Richardson extrapolation), at $T = T_\text{sat}(P)$, with
+mass and energy closed at every step to 1e-11.
 
 ### 4.2 Equations of state
 
@@ -1581,6 +2000,7 @@ stiff method.
 | `realFluid`        | CoolProp $\rho(P,T)$                               | CoolProp $h(P,T)$, $u(P,T)$ | NIST-grade $\mu$, $c_p$, $c_v$; two-phase by HEM                                                                 |
 | `incompCoolant`    | CoolProp INCOMP fit $\rho(T, x)$                   | $h(T, P)$ of the fits       | Heat-transfer fluids and aqueous solutions (glycols, brines); $\mu$, $c_p$, $k$ fits in $T$; liquid only        |
 | `thermallyPerfectGas` | $\rho = P/(RT)$                                 | $h = \int_{298.15}^{T} c_p\,dT$ | $c_p(T)$ from the NASA polynomials; dry air or Jet-A lean products; Sutherland $\mu$, $k$                 |
+| `realMixture`      | $\rho = \sum_k \rho_k$, $P = \sum_k p_k(\rho_k, T)$ | $h = \sum_k Y_k h_k(\rho_k, T)$ | Dalton's law at partial density $\rho_k = Y_k\rho$ on HEOS; Wilke $\mu$; named fluids only (section 3.9.3) |
 
 A fluid spec is `{ model, preset?, params? }`. `preset` is a quick-select for
 the analytic models (`water`, `air` or `waterExpandable`) and is not used by
@@ -1598,10 +2018,35 @@ optional except the names and concentration of `realFluid` and
 | `realFluid`        | `fluidName`, `backend`           | Canonical CoolProp HEOS name or unambiguous alias; everything else comes from the equation of state. `backend`: `"tabular"` (default) or `"heos"`, see below |
 | `incompCoolant`    | `fluidName`, `concentration`     | CoolProp INCOMP library name (`MEG`, `MPG`, `T66`, …; `INCOMP::` prefix optional) and, for a solution, its fraction in the fluid's basis |
 | `thermallyPerfectGas` | `fuelAirRatio`, `fuel`        | Fuel–air mass ratio, 0 (dry air, default) to stoichiometric; `fuel`: `"jetA"` (default) |
+| `realMixture`      | `components`, `mixingRule`       | Named `realFluid` entries mixed; `"dalton"` (default, the only rule) |
 
 `fluidName` is the only way to select a real fluid; there is no `realFluid`
 preset. The name is resolved through the alias canonicalization of
 [`docs/fluid-catalogue.md`](fluid-catalogue.md).
+
+**Real-fluid mixtures (`realMixture`).** Each component $k$ occupies the
+whole volume at its partial density $\rho_k = Y_k\rho$ and the mixture
+temperature, and its HEOS Helmholtz energy gives its partial pressure $p_k$,
+enthalpy and entropy. Every property is the sum over components: no binary
+interaction terms, so the rule is exact in the ideal-gas limit and in the pure
+limit, and approximate where the components interact strongly, as dense
+helium over a liquid does. Against GERG-2008 [67] on CoolProp's mixture
+backend [13], over the same pure-fluid equations, the Dalton density deviates
+by at most 2.8 % (He–N₂), 3.0 % (He–O₂) and 1.6 % (He–H₂, normal hydrogen) up to 50 bar, and
+by 12 %, 14 % and 5.9 % at 200 bar, 250–350 K. In ullage over LN₂, LOX and
+LH₂ up to 10 bar the deviation is at most 2.8 %, 1.3 % and 1.6 %. Dalton's
+density is high where GERG-2008's cross second virial coefficient is
+positive, which for these pairs holds above about 45 K, and low in He–H₂ at
+20–40 K. A component whose partial state lies inside its dome contributes
+its saturated mixture at that density (fog). The
+$(P, h)$ state comes from a Newton flash in $(\ln\rho, T)$, converged to
+1e-13 relative in density and enthalpy. A flash that does not converge from
+its starting point, such as a compressed liquid reached from the gas side,
+is solved along the isobar as the root in $T$ of $h(P, T) = h$, bracketed by
+the components' temperature range. Viscosity is Wilke's rule (Wilke, J. Chem. Phys. 18:517,
+1950), and 0 when a present component has no viscosity model. The sound
+speed is the frozen-composition value, which an `orifice` fed by a mixture
+with no component in its dome uses for its expansibility.
 
 **Incompressible coolants (`incompCoolant`).** The 120 non-example fluids
 of CoolProp's incompressible library (`openflume fluids list --incomp`):
@@ -1803,6 +2248,33 @@ exponent. That is accurate for gases. For a dense supercritical fluid $\kappa$
 changes strongly along the expansion, and the closure over-predicts choked flow
 (by a median 30 % against nitrogen nozzle data, section 8.4). For a liquid,
 $\kappa$ is large, $Y \approx 1$, and the closure does not represent flashing.
+A liquid jet through a sharp-edged orifice flashes downstream of the orifice,
+and the closure at the real back pressure matches subcooled liquid-nitrogen
+orifice data (section 8.4).
+
+$\rho_\text{up}$ is the density of the upstream node. When that node is
+two-phase ($0 < x < 1$) it has neither a single-phase density nor $\kappa$,
+and the orifice uses the homogeneous-equilibrium (HEM) law on the real-fluid
+isentrope through the upstream state $(P_\text{up}, h_\text{up}, s_\text{up})$:
+
+$$\dot m = C_d A\, G(P_\text{down}), \qquad G(P) = \rho(P, s_\text{up})\sqrt{2\left(h_\text{up} - h(P, s_\text{up})\right)}$$
+
+$G$ rises as $P_\text{down}$ falls until it reaches its maximum $G^\ast$ at the
+critical pressure $P^\ast$. Below $P^\ast$ the flow is $C_d A\,G^\ast$ and no
+longer depends on back pressure: the orifice is choked. At small $\Delta P$,
+$G \to \sqrt{2\rho_\text{up}\Delta P}$, the Bernoulli law. HEM is the
+equilibrium limit: the mixture flashes as fast as the pressure falls. It is
+valid for a two-phase inlet in a restriction long enough for the phases to
+stay near equilibrium. Henry and Fauske [66] model the departure from
+equilibrium in nozzles, orifices and short tubes as a throat quality that
+lags the equilibrium quality, at low inlet quality, and their model reduces
+to HEM when the lag vanishes. A lagging quality keeps the mixture denser, so
+$G^\ast$ is a lower bound for a short restriction at low inlet quality.
+OpenFLUME's $G^\ast$ reproduces an independent HEM calculation to 10⁻⁶ on
+the NASA nozzle data of section 8.4. The law needs a `realFluid`, or a
+two-phase `realMixture` node (section 3.9.3); the
+quality is the node's state at the start of the Newton solve. The reported
+$\Delta P$ is $P_\text{from} - P_\text{to}$.
 
 #### 4.3.3 Cavitating venturi
 
@@ -1824,7 +2296,7 @@ The recovery factor $r$ starts at different values depending on how the branch
 is made. Omitting `recoveryFactor` gives the solver default 0.0, no diffuser
 recovery. Placing the component in the editor sets 0.5. Set it explicitly.
 
-The venturi requires `realFluid`, for $P_v$; validation rejects it otherwise.
+The venturi requires `realFluid` or `realMixture`, for $P_v$; validation rejects it otherwise. A `realMixture` inlet takes the vapor pressure of its condensable component (section 3.9.3).
 
 #### 4.3.4 Resistance
 
@@ -1841,22 +2313,53 @@ Reynolds number.
 Effective discharge area scales with position $p(t)$, optionally driven by a
 schedule:
 
-$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d Ap\right)^2}, \qquad \left(C_d A p\right)_\text{eff} = \max\left(pC_d A, 10^{-9}\right)$$
+$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \begin{cases} C_d A \max\left(p, \lambda\right) & \text{with } \texttt{leakage} = \lambda \\ pC_d A & \text{without} \end{cases}$$
 
-The floor area at $p = 0$ keeps the Jacobian non-singular; a fully closed valve
-therefore leaks negligibly rather than dividing by zero.
+$\rho$ is the density of the upstream node. A valve whose upstream node is
+two-phase uses the homogeneous-equilibrium law of the orifice (section 4.3.2)
+at its effective area $(C_d A p)_\text{eff}$, choked at the critical flux.
+
+At $p = 0$ without `leakage` the valve is shut and passes no flow: its
+momentum row is $\dot m = 0$ in place of the pressure balance. That row is
+the $p \to 0$ limit of the orifice row multiplied by $p^2$, and a Newton step
+does not depend on a constant row scale [65], so the Jacobian stays
+non-singular as the valve closes and opens again.
+The reported $\Delta P$ of a shut valve is the endpoint difference
+$P_\text{from} - P_\text{to}$.
+
+Set `leakage` to model real seat leakage from the seat leakage class or vendor
+data: the closed-valve leak as a fraction $\lambda$ of the open $C_d A$ in
+(0, 1). A closed valve then passes the fraction $\lambda$ of its open flow at
+the same $\Delta P$, the way seat leakage is rated (ANSI/FCI 70-2-2013 gives
+0.5 %, 0.1 % and 0.01 % of rated capacity for Classes II, III and IV). Below
+the zero-flow threshold of 10⁻⁷ kg/s the solver uses the secant
+$\Delta P = \dot m\,\dot m_0/(2\rho (C_dAp)_\text{eff}^2)$, which leaks less.
+
+A node whose every path to a boundary node runs through shut valves has no
+steady pressure: its mass balance is a sum of zero flows. A steady model with
+such nodes is refused with a validation error that names the nodes and the
+valves (**Closed valves … cut nodes … off from every boundary**). Open a valve,
+set its `leakage`, or solve a transient, where the node's stored mass holds
+its pressure. A transient model solved in steady mode is refused the same way.
 
 #### 4.3.7 Check valve
 
-Forward flow behaves as an orifice; reverse flow meets a smooth, very large
-resistance:
+Forward flow is an orifice; reverse flow meets the orifice law plus a very
+large linear resistance:
 
-$$\Delta P = C\dot m|\dot m| + R(\dot m)\dot m$$
+$$\Delta P = \begin{cases} C\dot m^2 & \dot m \ge 0 \\ C\dot m|\dot m| + R_0\dot m & \dot m < 0 \end{cases}$$
 
-with $C = 1/(2\rho C_d^2 A^2)$, $R(\dot m) = R_0 (1 - s)$,
-$s = \tfrac12\left[1 + \tanh(\dot m/\epsilon)\right]$, $R_0 = 10^{11}$, and
-$\epsilon = 10^{-3}$. The `tanh` switch is deliberate: a hard discontinuity at
-zero flow would stall Newton iteration.
+with $C = 1/(2\rho C_d^2 A^2)$ and $R_0 = 10^{11}$ Pa/(kg/s). $R_0$ is a
+numerical regularization and models no seat leakage. It lets $10^{-11}$ kg/s
+through per pascal of reverse drop, which keeps the steady state of a dead leg
+behind a blocking check valve unique: with exact blocking ($\dot m = 0$ for
+any reverse drop) the pressure of that leg is undetermined, and whether the
+valve blocks is known only at the solution. Any forward flow
+is the orifice flow of the same $C_d A$, however small. $\Delta P(\dot m)$ is
+continuous and increasing with a positive slope on both sides of zero flow, so
+Newton iteration has one root and a non-singular Jacobian. Below the zero-flow
+threshold $\dot m_0 = 10^{-7}$ kg/s the forward branch is the secant
+$C\dot m_0\dot m$, as for every other branch.
 
 #### 4.3.8 Dynamic check valve
 
@@ -1874,7 +2377,12 @@ pressure is $\Delta P_\text{crack} \approx F_\text{preload}/A_\text{disc}$.
 Fractional opening $p = x/x_\text{stroke}$ then drives the same orifice
 relation as `valve`/`checkValve`:
 
-$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}, \qquad \left(C_d A p\right)_\text{eff} = \max\left(pC_dA, 10^{-9}\right)$$
+$$\Delta P = \frac{\dot m|\dot m|}{2\rho\left(C_d A p\right)_\text{eff}^2}$$
+
+with the effective area of `valve` (§4.3.6): $C_dA\max(p, \lambda)$ with
+`leakage` $\lambda$, else $pC_dA$. A seated poppet ($x = 0$) without `leakage`
+is shut and passes no flow, like a `valve` at $p = 0$, and a steady model in
+which it cuts nodes off from every boundary is refused the same way.
 
 The ODE is integrated once per accepted transient step (semi-implicit Euler)
 with the pressure differential of the step just solved, never inside the Newton
@@ -2023,11 +2531,19 @@ takes.
 
 #### 4.3.14 Regulator
 
-Holds downstream pressure at a set point using a smooth minimum between the set
-pressure and an orifice-like upstream drop, so the component acts as a regulator
-while it has authority and as a restriction when it does not:
+An ideal regulator from `from` (inlet) to `to` (outlet) with three states.
+It holds the outlet at the set point while it has authority and flow passes. It
+locks up, with no flow, when the outlet is above the set point, and the outlet
+pressure then follows whatever is downstream. When the supply cannot hold the
+set point it is an orifice of `maxCdA`:
 
-$$P_\text{down} - \text{softmin}\left(P_\text{set}, P_\text{up} - \Delta P_\text{orifice}(\dot m)\right) = 0$$
+$$P_\text{out} - \text{softmin}\left(P_\text{eff}, P_\text{in} - \Delta P_\text{orifice}(\dot m)\right) = 0, \qquad P_\text{eff} = \max\left(P_\text{set}, P_\text{out} - P_\text{set}\frac{\dot m}{\dot m^*}\right)$$
+
+with $\dot m^* = (C_dA)_\text{max}\sqrt{2\rho P_\text{set}}$. $P_\text{eff}$ is
+the lockup condition: the row is the set-point row while
+$P_\text{out} - P_\text{set} < P_\text{set}\,\dot m/\dot m^*$, and reduces to
+$\dot m = 0$ above it. The regulator has no droop and no lockup band: it reopens
+as soon as the outlet falls to the set point.
 
 #### 4.3.15 Heated pipe
 
@@ -2035,6 +2551,54 @@ Identical hydraulics to `pipe`, plus convective heat transfer in
 effectiveness-NTU form against a specified wall temperature:
 
 $$\dot Q = \dot m c_p\varepsilon\left(T_\text{wall} - T_\text{in}\right), \qquad \varepsilon = 1 - \exp\left(-\frac{UA}{\dot m c_p}\right)$$
+
+The law is the exact integral of
+$\dot m\,\mathrm{d}h/\mathrm{d}x = (UA/L)(T_\text{wall} - T)$ along the pipe at the
+inlet pressure (Incropera and DeWitt, _Fundamentals of Heat and Mass Transfer_,
+section 8.3.3), with $T(h)$ taken piecewise:
+
+- In a single-phase region $T$ is linear in $h$ at the slope
+  $(\partial T/\partial h)_P = 1/c_p$ of the state the region starts from: the
+  inlet, or the saturated liquid or vapor where the stream leaves the dome.
+  Over that region the heat is the effectiveness-NTU law above. A stream that
+  stays in its inlet region takes exactly that law.
+- Inside the saturation dome the stream stays at $T_\text{sat}$ while the heat
+  changes its quality, so $\mathrm{d}h/\mathrm{d}x$ is constant at
+  $UA\,(T_\text{wall} - T_\text{sat})/(\dot m L)$ until the stream reaches the
+  saturated vapor (or the saturated liquid when the wall is colder) or the pipe
+  ends.
+- A region ends where $h$ reaches the dome edge, and the next region continues
+  from that saturated state over the rest of the length.
+
+A subcooled liquid heated above $T_\text{sat}$ thus boils at the point where its
+enthalpy reaches the saturated liquid, and can dry out and superheat. A
+two-phase inlet that stays in the dome takes
+
+$$\dot Q = UA\left(T_\text{wall} - T_\text{sat}\right)$$
+
+and one that dries out within the pipe takes
+$\dot m\,(h_g - h_\text{in})$ plus the vapor law from $T_\text{sat}$ at
+$c_{p,g}$ over the remaining length. The heat is continuous where the inlet
+crosses a dome edge, and it vanishes with the flow from any inlet: as
+$\dot m \to 0$ the stream reaches the wall temperature within a vanishing
+length, and $\dot Q \to \dot m\,(h_\infty - h_\text{in})$ with $h_\infty$ the
+enthalpy where the last region's line meets $T_\text{wall}$. A stream whose
+line reaches the dome edge below a wall colder than $T_\text{sat}$ would be
+cooled back across the edge by the dome, and stays at the edge. At or above
+the critical pressure the path has one region.
+
+With `boilingModel: "miropolskii"` a real fluid whose inlet lies in its dome
+takes the Miropolskii coefficient $h_c$ of section 4.4 at the inlet state in
+place of $UA$, as $h_c \pi D L$, over the dome part of its path. The
+single-phase parts, and a dome part entered from the liquid or the vapor, keep
+$UA$. A heated pipe with a boiling model therefore still changes its heat
+where a subcooled inlet becomes two-phase, by
+$(h_c \pi D L - UA)(T_\text{wall} - T_\text{sat})$.
+
+A `realMixture` stream with a single present component follows that
+component's dome. A mixture of several present components has no dome edges:
+its path has one region, and a stream whose components all lie inside their
+domes, with no finite $c_p$, takes $UA\,(T_\text{wall} - T_\text{in})$.
 
 The heat is delivered to the downstream node's energy balance. This is the
 lightweight alternative to building an explicit solid node and conductor when the
@@ -2291,11 +2855,13 @@ the critical pressure the flow is choked and does not depend on $P_2$.
 `model` selects `dyer` (default), `spi` or `hem`; `spi` has no critical
 flow. Reverse flow uses the same law from the higher-pressure end.
 
-The injector requires `realFluid`. The row has no analytic derivative, because
+The injector requires `realFluid` or `realMixture`; a `realMixture` inlet takes the vapor pressure and critical temperature of its condensable component (section 3.9.3). The row has no analytic derivative, because
 the isentrope and the critical-flow search are value-only flashes, so the
 Jacobian patches it by finite differences (section 4.6.1). The inlet is the
 upstream node state: a lumped two-phase tank node delivers its mixture
-enthalpy and density, not saturated liquid drawn from the bottom of the tank.
+enthalpy and density. A branch with `"draw": { "from": "liquid" }` (section
+4.1.7) feeds the injector or the line upstream of it saturated liquid from the
+bottom of the tank.
 
 **Validation.** Waxman, Zimmerman, Cantwell and Zilliac (AIAA 2013-3636, NTRS
 20190001326) tabulate CO₂ flow through a 1.5 mm square-edged orifice (their
@@ -2930,6 +3496,229 @@ whose drive cannot overcome friction at rest is balanced at rest. The
 transient spin-up and the steady balance of the same network agree
 (`crates/core/tests/examples.rs`, cold-gas turbopump).
 
+#### 4.5.5 Two-zone tanks
+
+The liquid zone $L$ and the ullage $U$ of a tank are joined by a massless
+flat interface whose displacement $x$ is the change of the liquid volume:
+$V_L = V_{L,0} + x$, $V_U = V_{U,0} - x$. It is the interface of
+section 4.5.3 with no pressure difference, so its row holds $P_L = P_U$
+and both energy rows carry the boundary work $-P\,dV/dt$. Its stops are
+the upper fill limit and the empty tank. This is the FLAT interface of
+SINDA/FLUINT twinned tanks.
+
+**Surface exchange.** The surface is at $T_s = T_\text{sat}(P_U)$. Each
+zone exchanges heat with it over the surface area $A_i$:
+
+$$q_v = h_v A_i (T_U - T_s), \qquad q_l = h_l A_i (T_L - T_s)$$
+
+with $h_v$ and $h_l$ the sides' constants or their natural-convection
+coefficients (below). The surface stores nothing, so the evaporation rate (negative for
+condensation) is
+
+$$\dot m_i\,(h_{g,s} - h_{f,s}) = q_v + q_l$$
+
+with the saturated enthalpies at $P_U$.
+
+**Separation.** Two complementarity flows keep each zone on its side of the
+dome. With the extended quality $x = (h - h_f)/(h_g - h_f)$, negative for
+subcooled liquid and above 1 for superheated vapor:
+
+- separation $\dot m_b \ge 0$ carries vapor formed in the liquid to the
+  ullage at $h_g(P_L)$, with $x_L \le 0$ and $\dot m_b\,x_L = 0$;
+- rain-out $\dot m_r \ge 0$ carries condensate formed in the ullage to the
+  liquid at $h_f(P_U)$, with $x_U \ge 1$ and $\dot m_r\,(x_U - 1) = 0$.
+
+Each is a Newton row in the min form, $\min(\dot m_b, -x_L m_L/\Delta t) = 0$
+(Facchinei and Pang, *Finite-Dimensional Variational Inequalities and
+Complementarity Problems*, Springer, 2003, §1.5), with $m_L/\Delta t$ the
+zone's step-start mass over the step.
+
+**Gas ingestion.** A third flow $0 \le \dot m_g \le \dot m_\text{out}$ keeps
+the liquid volume at or above the lower limit $V_\text{min}$, with
+$\dot m_\text{out}$ the liquid zone's total outflow. Its row is the
+box-constrained complementarity
+
+$$\min\!\big(\dot m_g,\ \max(\dot m_g - \dot m_\text{out},\ (V_L - V_\text{min})\,\rho_L^n/\Delta t)\big) = 0$$
+
+so $\dot m_g = 0$ while $V_L > V_\text{min}$, $V_L = V_\text{min}$ while
+$0 < \dot m_g < \dot m_\text{out}$, and the liquid volume falls below the
+limit only once the outlets take nothing but gas. Each outlet of the
+liquid zone carries the fraction $\varphi = \dot m_g/\dot m_\text{out}$ of
+its flow at the ullage state and the rest at the liquid zone's outflow
+state. Branch results report the blend as `drawnEnthalpy` and
+`drawnQuality`.
+
+**Zone balances.** The ullage gains the mass
+$\dot m_i + \dot m_b - \dot m_r - \dot m_g$ and the energy
+
+$$E = \dot m_i h_{g,s} - q_v + \dot m_b h_g(P_L) - \dot m_r h_f(P_U) - \dot m_g h_U$$
+
+and the liquid loses both. Written once for both zones, the pair conserves
+mass and energy at every Newton iterate.
+
+**A gas in the ullage.** With a non-condensable gas $g$ in the ullage, the
+surface is at $T_s = T_\text{sat}(P_s)$, with $P_s$ the vapor's partial
+pressure there and the gas at $P_{g,s} = P_U - P_s$. $P_{g,s}$ is a Newton
+unknown of the tank. The surface balance gives the evaporation as above,
+with $h_{f,s}$ and $h_{g,s}$ at $P_s$. The vapor $v$ leaves the surface
+through a stagnant film of gas of thickness $\delta$. Fick's law for the
+binary pair, $j_v = -\rho D_{12}\,dy/dz$ in the mass-average frame, with
+the gas at rest gives the vapor flux $n_v = -\rho D_{12}/(1 - y)\,dy/dz$.
+At constant $\rho D_{12}$ across the film it integrates to
+
+$$\dot m_i'' = g \ln\frac{1 - y_\infty}{1 - y_s}, \qquad g = \frac{\rho D_{12}}{\delta}$$
+
+with $\rho D_{12}$ the input `rhoD12`, $y$ the vapor mass fraction,
+$y_\infty$ that of the bulk ullage and $y_s$ that of the surface, where the saturated vapor $\rho_g(P_s)$ and
+the gas at $(P_{g,s}, T_s)$ mix by Dalton's law. The row of $P_{g,s}$ is
+the same law in exponential form, regular as the gas vanishes,
+
+$$R_s = g\left[\frac{1 - y_s}{1 - y_\infty} - \exp\!\left(-\frac{\dot m_i''}{g}\right)\right] = 0 \quad [\text{kg/(m²·s)}]$$
+
+with $\dot m_i''$ from the surface balance. With no gas in the ullage its
+root is $P_{g,s} = 0$, the tank of one fluid. Every exchange flow carries
+vapor only: the ullage's species balances take
+$\dot m_i + \dot m_b - \dot m_r$ on the vapor. Rain-out keeps the vapor
+at or above saturation at the ullage temperature: $x_U$ becomes the
+vapor's extended quality at its partial density,
+$x = (1/\rho_v - v_f(T_U))/(v_g(T_U) - v_f(T_U))$, and condensate
+leaves at $h_f(T_U)$. Above the liquid's critical temperature no
+condensate forms and $\dot m_r = 0$.
+
+**Natural convection at the surface.** The `naturalConvection` law treats
+the surface as an isothermal horizontal plate seen by each zone (Lienhard
+[71], §8.4). With $\Delta T = T_\text{zone} - T_s$ and the zone's
+properties at the film temperature $T_f = (T_\text{zone} + T_s)/2$,
+
+$$Ra = \frac{a\,|\beta\,\Delta T|\,L^3}{\nu\,\alpha}, \qquad Pr = \frac{\nu}{\alpha}, \qquad h = \frac{Nu\,k}{L}$$
+
+with $a$ the tank's acceleration and $\beta = -(1/\rho)(\partial\rho/\partial T)_P$
+from the equation of state. A zone is unstable when the fluid at the
+surface is lighter than the zone below it ($\beta\Delta T > 0$ for the
+liquid) or heavier than the zone above it ($\beta\Delta T < 0$ for the
+ullage), and stable otherwise:
+
+| Case | Correlation | Length $L$ | Stated range |
+| ---- | ----------- | ---------- | ------------ |
+| Unstable, $Ra < Ra_x$ | $Nu_l = 0.560\,Ra^{1/4}/[1 + (0.492/Pr)^{9/16}]^{4/9}$ [71, Eq. 8.37a], then $Nu = 1.4/\ln(1 + 1.4/Nu_l)$ [71, Eq. 8.37b] | $L^* = A/P = D/4$ | $1 < Ra < 10^7$ |
+| Unstable, $Ra \ge Ra_x$ | $Nu = 0.14\,Ra^{1/3}(1 + 0.0107\,Pr)/(1 + 0.01\,Pr)$ [71, Eq. 8.35] | $L^*$ ($h$ does not depend on it) | $10^7 \le Ra \le 2\cdot10^{11}$, $0.024 \le Pr \le 2000$ |
+| Stable | $Nu = 0.82\,Ra^{1/5}\,Pr^{0.034}$, circular plates [71, Eq. 8.39] | $D$ | none stated |
+
+$D = 2\sqrt{A_i/\pi}$ is the diameter of the circular surface and
+$L^* = A/P$ the length scale of Lloyd and Moran. The liquid takes its
+properties at $P_L$, the ullage at $P_U$, a `realMixture` ullage at its
+bulk composition with its Wilke viscosity and Mason–Saxena conductivity
+(Lienhard allows the free-stream composition where the composition varies
+little, §11.9). A zone of one fluid keeps its film temperature 0.25 K
+inside its own side of the dome for the property call, which fails on the
+saturation line: the guard moves $h$ only, and only within 0.5 K of
+saturation. Outside the stated ranges the forms extend. There is no
+conduction limit, which does not exist for a plane in an infinite medium
+[71, §8.4, footnote 6], so $h \to 0$ with $\Delta T$: as
+$|\Delta T|^{1/5}$ when stable and as $1/\ln(1/|\Delta T|)$ in the
+thick-layer form. $q = h A_i \Delta T$ is continuous through
+$\Delta T = 0$ with a zero slope there, without a floor or a smoothing
+width. An unstable side at a Prandtl number outside 0.024–2000, the range
+of Eq. 8.35, stops the solve with an error; the stable side takes any $Pr$.
+
+The unstable side departs from Lienhard in two ways, so that $h$ is
+continuous in $Ra$. Lienhard recommends Eq. 8.35 "for horizontal plates
+with $Ra_L \geqslant 10^7$" and Eqs. 8.37 "for $1 < Ra_{L^*} < 10^7$",
+with Eq. 8.37b for thick boundary layers below $Nu_{L^*} = 10$. Taken
+literally, $h$ steps at $Ra = 10^7$ by 12 % at $Pr$ = 2.2, 22 % at
+$Pr$ = 0.88 and 120 % at $Pr$ = 0.024. OpenFLUME applies Eq. 8.37b at
+every $Nu$ on the laminar side; the correction adds at most 0.7 to $Nu$,
+7 % at $Nu$ = 10. It then switches where the two unstable forms cross,
+at $Ra_x(Pr)$, by taking the larger of the two. The forms cross once for
+every $Pr$: the corrected laminar form grows at most as $Ra^{1/4}$, the
+turbulent one as $Ra^{1/3}$. $Ra_x$ lies outside one of the stated ranges
+for every $Pr$ but 17.6 and 447, where it is $10^7$:
+
+| $Pr$ | $Ra_x$ | Use outside the stated range |
+| ---- | ------ | ---------------------------- |
+| 0.024 | 1.2e4 | Eq. 8.35, 830× below its $10^7$ |
+| 0.2 | 2.4e5 | Eq. 8.35, 41× below |
+| 0.88 | 1.6e6 | Eq. 8.35, 6.4× below |
+| 2.2 | 3.6e6 | Eq. 8.35, 2.8× below |
+| 10 | 8.5e6 | Eq. 8.35, 1.2× below |
+| 17.6–447 | up to 1.13e7, at $Pr \approx 50$ | Eq. 8.37, up to 13 % above its $10^7$ |
+| 2000 | 9.6e6 | Eq. 8.35, 1.04× below |
+
+The stable correlation
+assumes the flow is free at the plate's edges; the tank wall blocks that
+circulation, which lowers $h$ [71, §8.4]. On the Jacobian path the film
+properties carry their derivatives in $P$, $T$ and the mass fraction by
+central differences of the property calls.
+
+**Geometry and head.** $A_i$ and the level $z$ follow $V_L$ through the
+geometry: closed forms for spheres, spheroids and cylinder heads, a
+safeguarded Newton on $V(z)$ for the level, and linear interpolation for a
+table. A branch end at the liquid zone sees $P_L + \rho_L a z$, with $a$
+the tank's acceleration, in its momentum row; its derivative carries
+$dz/dV_L = 1/A_i$. Pumps and turbomachines evaluate their work and inlet
+properties at the node pressure.
+
+**Wall bands.** A band's liquid conductor carries
+$h\,w\,A\,(T_w - T_L)$ and its ullage conductor
+$h\,(1 - w)\,A\,(T_w - T_U)$, with $w = (z - z_0)/(z_1 - z_0)$ held to
+$[0, 1]$. The height fraction is the area fraction for a spherical zone
+and a cylinder side. A band with `condensation` whose wall is below $T_s$
+carries a film on its dry part $A_\text{dry} = (1 - w)A$ in place of its
+ullage conductor: the film takes $q_c = h_c A_\text{dry}(T_s - T_w)$ into
+the wall, the vapor gives it $q_s = h_v A_\text{dry}(T_U - T_s)$ at the
+ullage conductor's coefficient, and the condensate
+$\dot m_c = (q_c - q_s)/h_{fg}$ drains to the liquid at $h_{f,s}$.
+
+$A_i$, the level, $w$ and whether a film is on are evaluated at the state
+the kernel is built on and lagged per outer iteration, like the conductor
+coefficients of section 4.4.1. With $h_l, h_v \to \infty$ the zones reach
+$T_s$ and the tank is the equilibrium tank of one lumped node with a
+liquid draw (section 4.1.7). With $h_l = h_v = 0$ and no phase change the
+zones exchange only boundary work, and a compressed vapor ullage follows
+its isentrope.
+
+Verification is in `crates/core/tests/tanks.rs`. A saturated N₂O tank
+drained of liquid steps like a lumped node with a liquid draw to 1e-8
+relative in pressure, and follows an RK4 integration of the equilibrium tank
+ODE with first-order convergence in $\Delta t$. Heated at 20 kW, its gap to
+the lumped tank falls as $1/h$, to 1.5e-7 relative at $h$ = 1e8 W/(m²·K).
+An adiabatic ullage compressed by liquid inflow follows its HEOS isentrope,
+first order in $\Delta t$ and within 2e-4 at $\Delta t$ = 0.025 s. Mass and
+energy close at every step to the solve tolerance, and with wall films
+fluid plus wall energy close to 1e-8 of the film heat. The analytic Jacobian
+of the tank columns, the blended outlet and the liquid head matches finite
+differences to 1e-5. The liquid stops at each fill limit, and at the lower
+one the outlet ingests gas. The band conductances split by the wetted
+fraction to 1e-9. `crates/core/tests/lh2_two_zone_tank.rs` compares the
+native Sample F with the deck (section 7.30).
+
+`crates/core/tests/tank_gas.rs` verifies the tank with helium over N₂O.
+With a helium mass fraction of 0 or 1e-12 the tank matches the tank of
+one fluid to 1e-9 relative in the zone pressures and temperatures, fill
+and surface temperature, and its exchange flows to 1e-9 of the outflow; a
+fraction of 1e-6 moves them by about 3e-8. Drained through rain-out and
+flashing, the helium, the N₂O and the energy close at every step to 1e-9
+of the outflow. At every sample the reported surface satisfies
+$T_s = T_\text{sat}(P_s)$, the surface balance and the film law,
+recomputed from the helium and N₂O fluids, to 1e-9. The analytic Jacobian
+of the surface column matches finite differences.
+
+`crates/core/tests/tank_surface_convection.rs` verifies the
+natural-convection law. Each branch matches its closed form to 1e-14, and
+a hand-worked state (liquid N₂O properties, a 0.2 m surface, 1 K) gives
+$h$ = 278.57 W/(m²·K) to 1e-4. The branch follows the sign of
+$\beta\Delta T$ and switches at $Ra = 10^7$ and $Nu = 10$; the flux is
+exactly 0 with a zero derivative at $\Delta T = 0$, and $h$ falls at every
+decade of $\Delta T$ down to 1e-12 K. In an N₂O tank of one fluid and in
+the helium-pressurized tank, the reported surface heat of every sample
+matches the correlation recomputed from the fluids and the mixture to
+1e-9. The analytic Jacobian of both tanks matches central differences of
+the residual to 1e-5. A constant-law tank run is pinned to the bit.
+
+The zones are uniform: the model does not resolve thermal stratification.
+A diffusion coefficient computed from the gas pair, the gas's solubility
+in the liquid and finite-rate separation are not modeled.
+
 ### 4.6 Solution procedure
 
 #### 4.6.1 Steady state
@@ -3001,13 +3790,24 @@ Marching from $t = 0$ to `endTime` in uniform steps of `dt`, each step:
    is certified `converged` only when the row-floor-scaled residual of its best
    Newton iterate is below $10^{3}\,\text{tol}$, the same bar for every fluid
    model (converged steps sit at $10^{-5}$–$10^{-4}$, stalled ones at
-   $0.1$–$10$). Two conditions withdraw certification whatever the residual: a
+   $0.1$–$10$) and every internal node's mass row
+   $R_{\text{mass},i}$ is below $10^{3}\,\text{tol}$ of the mass flow through
+   the node, $\sum |\dot m|$ of its branches. A node that carries less than the
+   network's flow scale (the largest $|\dot m|$ at the start of the step, up
+   to $10^{-3}$ kg/s) is judged against that scale, and an imbalance within
+   $10^{-12}$ of the node's mass $\rho V$ per step is round-off. The scaled residual
+   judges a mass row against 0.1 kg/s, so on its own it cannot see a node lose
+   none of a milligram-per-second flow. Two conditions withdraw certification whatever the residual: a
    real-fluid property evaluation that fell through to the last-resort
    fabricated state, and a reaction sub-step whose stiff integration failed.
    A step built on either is not a solution of the equations.
 
-Every step is appended to the trajectory, converged or not. Unconverged steps
-are flagged `converged: false`. `stepResiduals` and `stepResidualsScaled`
+Every step is appended to the trajectory, converged or not. A step that misses
+the bar holds the best iterate its Newton iterations reached, never the
+previous step's state: that state breaks every node mass balance by
+$\dot m\,\Delta t$. `stepConverged[n]` is `true` when the step ending at
+`times[n + 1]` met the bar, and the result's `converged` is `true` only when
+every step did. `stepResiduals` and `stepResidualsScaled`
 record the raw and scaled norm reached, `stepNewtonIterations` each step's inner
 Newton iterations (Jacobian evaluations) over all its outer iterations, and
 `stepOuterIterations` the outer coupling iterations (section 4.4.1). Fixed
@@ -3148,13 +3948,36 @@ are per instance, and a pool of property states serves concurrent flashes, so
 threads can share one fluid. Section 4.2 describes the two property backends,
 `"tabular"` and `"heos"`.
 
+The transport models are CoolProp's, with one addition. CoolProp has none
+for nitrous oxide, so the binary carries the extended corresponding-states
+models of REFPROP 10 [68], with nitrogen as the reference fluid. Their
+expanded uncertainty (k = 2) is 5 % for the gas, 10 % for the viscosity of
+the saturated liquid and 5 % for the conductivity of the liquid above 277 K
+and below 35 MPa, higher elsewhere. NISTIR 8209 gives no range of its own;
+the equation of state covers 182.33 to 525 K up to 50 MPa. The models
+reproduce the check values of [68] and REFPROP 10 output from the NIST
+Chemistry WebBook to 2e-6 relative. Two rules of the implementation are
+not stated in [68]; they reproduce NIST REFPROP 10's implementation of the
+published model, as its WebBook output shows. Below the critical density
+and below 8.41 MPa, the reference fluid is evaluated at the critical-ratio
+state, with no shape factors. Near the critical point, on the saturation
+line above 307 K for example, the critical enhancement of k is limited to
+the background conductivity.
+
+Known limitation: the first rule makes the N₂O transport properties
+discontinuous above the critical temperature. Across the critical density
+μ jumps by up to 5.3 % and k by up to 4.3 %, largest next to the critical
+temperature; across 8.41 MPa μ jumps by up to 4.9 % and k by up to 1.4 %.
+A Newton solve whose state crosses one of these lines sees a step in
+friction and heat transfer.
+
 Not every catalog fluid has transport models. A real fluid without a viscosity
 model runs frictionless (μ = 0). Without a conductivity model its convection
 correlations use k = 0, so h is not physical. The command line and the
-readiness checklist warn about such a fluid (NitrousOxide, for example) and
-name the elements that read μ: pipes without a fixed `frictionFactor`, heated
-pipes, bends, rectangular and capillary channels, custom resistances with a
-K(Re) table, user components, and convection correlations that use Re or Pr.
+readiness checklist warn about such a fluid and name the elements that read
+μ: pipes without a fixed `frictionFactor`, heated pipes, bends, rectangular
+and capillary channels, custom resistances with a K(Re) table, user
+components, and convection correlations that use Re or Pr.
 Orifices, valves, pumps, injectors, nozzles and the other flow laws do not
 read μ, so a network built from them draws no viscosity warning. A
 network can declare `fluid.params.transport = "external"` and supply its own
@@ -3294,8 +4117,11 @@ fn main() {
 `should_abort` or `cancel` lets a caller stop a run early; the result then
 carries the partial trajectory with `aborted`. Check `result.converged` before
 using any number. The solver returns its best state either way. Failures other
-than non-convergence (an invalid network, a user-code error) are
-`Err(SolverError)`.
+than non-convergence are `Err(SolverError)`. `solve_steady` and
+`solve_transient` validate the model as written, in its own `settings.mode`,
+and refuse a model that `validate_network` rejects with
+`SolverError::InvalidModel`, which carries the `ValidationIssue`s. A user-code
+error mid-solve is another variant.
 
 ### 5.6 User-authored components
 
@@ -3364,7 +4190,7 @@ buttons for **New**, **Load**, **Save**, **Undo** and **Redo**. **Load** opens
 any file the editor can hold, including an unfinished model the solver would
 still reject (no boundary node yet, a transient without volumes); the status bar
 then shows its remaining issues. It refuses only files that are not a network,
-or whose element references dangle. **Examples** lists the twenty-eight shipped
+or whose element references dangle. **Examples** lists the thirty shipped
 models in six groups. On the right, **Run** starts a solve. While it runs, the
 button reads **Running…** with **Cancel** beside it, and live progress reads
 `Iter … · residual …` for a steady run or `t = … s / … s · dt = … s` for a
@@ -3423,7 +4249,7 @@ the boundary pressures and run. It disappears when you place the first element.
 **Parts panel.** The left dock has two tabs, **Parts** and **Outline** (section
 6.11). **Parts** opens for an empty model and **Outline** for a built one; your
 choice then holds for the session. Parts are grouped as **Nodes** (Boundary,
-Volume node, Text note), **Pipes and fittings**, **Valves and orifices**,
+Volume node, Two-zone tank, Text note), **Pipes and fittings**, **Valves and orifices**,
 **Pumps and turbomachinery** (with **Shaft**), **Moving boundaries** (Piston,
 Bellows, Diaphragm), **Thermal: solids and conductors** (Solid node,
 Ambient, and the conduction, convection and radiation ties) and **Library
@@ -3442,6 +4268,11 @@ finds Bend. A badge shows a part's keyboard shortcut (section 6.13).
   that branch's type. A thermal tie retypes a conductor and an interface part
   retypes an interface the same way.
 - **Shaft**: links machines rather than nodes (section 6.4).
+- **Two-zone tank**: click it and then the canvas. The **New two-zone tank**
+  dialog asks for the **Lower fill limit**, the **Upper fill limit**, the
+  liquid-side and vapor-side h and the **Acceleration**, which have no
+  default, and **Create tank**
+  adds a liquid node, an ullage node and the tank over them (section 3.16).
 
 **Navigating.** Two-finger scroll on a trackpad, or the mouse wheel, pans.
 Space-drag, middle-drag and right-drag also pan. Pinch, or Ctrl/Cmd + scroll,
@@ -3478,8 +4309,13 @@ connections leave.
 the quantity painted on the diagram: **Pressure**, **Temperature**, **Mass
 flow** and **ΔP**, plus **Quality** for a two-phase result. **More** lists every
 other quantity the result carries (the same channels that feed the plots and
-tables), and **None**. Pressure and temperature color the nodes, mass flow and
-ΔP the branches, and elements a quantity does not apply to are muted. The
+tables), and **None**. After a run with a `realMixture`, its **Composition**
+group lists **Mass fraction (*name*)**, **Mole fraction (*name*)**, **Partial
+pressure (*name*)** and **Condensate fraction (*name*)** for each component a
+node carries. Pressure and temperature color the nodes, mass flow and
+ΔP the branches, a composition the nodes that hold its component, and elements
+a quantity does not apply to are muted. A mass, mole or condensate fraction
+spans at least 0 to 1 on the legend. The
 legend sits inline beside the chips: minimum, colormap, maximum and unit.
 
 Click the colormap, or the **Color range** toggle beside it, to open the range
@@ -3706,7 +4542,10 @@ flow guess** is the Newton warm start `initialMdot`; left blank it reads
 _Auto (0.1 kg/s)_ and does not constrain the solution. The exception is a
 transient pipe with **Fluid inertia** on, which uses it as ṁ at t = 0 in its
 (L/A)·dṁ/dt term. There it is an initial condition: set it to the real starting
-flow, 0 for fluid at rest behind a closed valve.
+flow, 0 for fluid at rest behind a closed valve. **Phase draw** sets `draw`
+(section 4.1.7) for the components that take it: **From end takes** and **To
+end takes** each offer **Mixture (node state)**, **Saturated liquid** and
+**Saturated vapor**.
 
 A heat exchanger's **Other stream** lists the branches that can carry its
 other stream. **Pick on canvas** waits for a click on one, and **Go to**
@@ -4049,6 +4888,13 @@ near-sonic or sonic flow, mass that does not balance at a steady junction,
 solver advisories), each selecting the element it is about. Then come the
 collapsible **Run details**, **Result tables**, **Solver diary** and **Run
 history**.
+
+The **Nodes** table under **Result tables** ends with the composition of a
+`realMixture` run: one column per component for **Mass fraction (*name*)**,
+**Mole fraction (*name*)**, **Partial pressure (*name*)** and **Condensate
+fraction (*name*)**, at the final time of a transient. A node that does not
+hold the component shows a dash. The compact tables of the dock leave them
+out.
 
 ### 6.9 Parameter sweeps
 
@@ -4656,12 +5502,18 @@ by mass) drains through a 1 m, 10.9 mm feed line and a Dyer `injector`
 (12 mm², $C_d$ 0.66) into a chamber held at 20 bar.
 
 **Model.** The run tank and the injector manifold are lumped two-phase
-internal nodes; the chamber is a boundary. Fixed step of 0.1 s to 4 s.
+internal nodes; the chamber is a boundary. The feed line draws liquid
+(`"draw": { "from": "liquid" }`, section 4.1.7), so it takes saturated
+liquid at the tank pressure while the vapor stays in the tank as ullage.
+Fixed step of 0.1 s to 4 s.
 
-**Check.** Run-tank pressure and injector flow fall together, from 0.33 kg/s
-at 47.4 bar to 0.25 kg/s at 39.8 bar, as liquid flashes in the tank. The
-lumped node delivers its mixture enthalpy, so the injector inlet is a
-well-mixed tank state rather than saturated liquid drawn from the bottom.
+**Check.** Run-tank pressure and injector flow fall together, from 0.347 kg/s
+at 47.1 bar (t = 0.5 s) to 0.320 kg/s at 40.9 bar (t = 4 s), as liquid flashes
+in the tank and its quality rises from 0.02 to 0.13. The manifold receives
+saturated liquid that has flashed to 0.3 % quality across the line. Without
+the draw the line carries the tank mixture, and the flow falls to 0.254 kg/s
+at 39.8 bar. The run tank follows the equilibrium tank model of Zimmerman et
+al. (AIAA 2013-4045). The example cites no test data.
 
 ### 7.20 Electric pump feed (speed ramp)
 
@@ -5020,7 +5872,128 @@ In the adiabatic bound the bottle cools to 248 K and reaches 1041 psia at
 456 s, where both regulators lose authority; the tank pressures sag to
 270 psi at cutoff, and the bottle ends the burn at 841 psia and 228 K.
 
-### 7.29 Additional configurations
+### 7.29 N₂O self-pressurizing feed (two-zone tank)
+
+_Propulsion · transient · real-fluid N₂O · two-zone tank_
+
+**Problem.** The feed of section 7.19, with the 5 L run tank 90 % full of
+saturated N₂O at 48 bar, run to 14 s so that the tank empties of liquid.
+
+**Model.** The run tank is a two-zone tank (section 3.16): a 4.5 L liquid
+zone and a 0.5 L ullage in a sphere, fill limits 2 % and 98 %, with no heat
+across the liquid surface ($h = 0$ on both sides). The feed line leaves the
+liquid zone at the tank bottom and sees the liquid head. Fixed step of
+0.1 s.
+
+**Check.** While liquid remains, the tank follows the lumped tank of
+section 7.19: the ullage pressure and the injector flow agree with it to
+0.001 bar and 2e-4 kg/s at every sample to 4 s, as flashing liquid
+separates into the ullage at 0.08 kg/s at 0.4 s, falling to 0.004 kg/s at
+10 s. At 10.4 s the
+liquid reaches the 2 % limit and the tank reports `liquidDepleted`. The feed
+line then ingests ullage gas, the injector flow drops from 0.25 kg/s to
+0.07 kg/s, and the tank blows down to the 20 bar chamber by 14 s.
+
+Both zones stay saturated throughout, so the surface carries no heat at any
+coefficient: with $h$ = 1e5 W/(m²·K) on both sides the ullage pressure
+agrees with $h = 0$ to 1e-9 relative at every sample
+(`crates/core/tests/tanks.rs`).
+
+**Caveat.** Surface coefficients matter once a zone leaves saturation, in a
+heated or pressurized tank; they are empirical, so set them for your tank.
+The example cites no test data.
+
+### 7.30 LH₂ tank no-vent fill (two-zone tank)
+
+_Cryogenics · transient · real-fluid parahydrogen · two-zone tank, wall bands_
+
+**Problem.** SINDA/FLUINT Sample Problem F, as in section 7.13.
+
+**Model.** The emulation's registers, logic and controllers are replaced by
+one two-zone tank: a 1.0668 m sphere, fill limits 1 % and 99 %, surface
+coefficients 0.750 W/(m²·K) on the liquid side and 0.0637 W/(m²·K) on the
+vapor side. Nine wall bands of $D/9$ each tie a wall node to both zones at
+113.6 W/(m²·K) to the liquid and 22.7 W/(m²·K) to the ullage, with a
+condensing film of 113.6 W/(m²·K) on the dry part below saturation. These
+are the emulation's coefficients. The tank starts half full and saturated at
+245.5 kPa.
+
+**Check.** At 15 minutes, against the deck: fill 72.6 % (73.9), pressure
+59.40 psia (59.72), vapor temperature 48.37 R (47.39), liquid temperature
+38.83 R (38.10) and thermodynamic-vent flow 0.0512 lbm/hr (0.0522). Fill,
+pressure, liquid temperature and vent flow are within 2 %, the emulation's
+agreement with the deck. The vapor temperature is 2.08 % high, a recorded
+disagreement (`crates/core/tests/lh2_two_zone_tank.rs`). Against the
+emulation the native tank is within about 1 %.
+
+**Caveat.** The deck's nucleate-boiling enhancement on wetted walls above
+saturation is not modeled. The vapor-cooled shield and the internal heat
+exchanger are thermal mass only, as in section 7.13.
+
+### 7.31 N₂O helium-pressurized feed (two-zone tank)
+
+_Propulsion · transient · real-fluid N₂O, helium · two-zone tank with a non-condensable gas_
+
+**Problem.** The feed of section 7.29 from a run tank topped up with
+helium: 5 L, 80 % full of N₂O liquid at 288 K, the ullage 17 bar of helium
+over 43 bar of N₂O vapor, 60 bar in all.
+
+**Model.** The ullage node is a `realMixture` of helium and N₂O, the
+liquid node the named fluid N₂O (section 3.16). Both sides of the surface
+take the `naturalConvection` law. Fixed step of 0.1 s to 8 s.
+
+$\rho D_{12}$ = 8.70e-5 kg/(m·s) is a Chapman–Enskog estimate. The first
+approximation [69, Eq. 8.2-44] gives $D_{12}$ = 0.572 cm²/s for
+helium–N₂O at 288 K and 1 atm. It takes the Lennard-Jones parameters of
+Svehla [70, Table I]: 2.551 Å and 10.22 K for helium, 3.828 Å and
+232.4 K for N₂O. The pair values follow the combining rules $\sigma_{12} = (\sigma_1 + \sigma_2)/2$ and
+$\epsilon_{12} = \sqrt{\epsilon_1 \epsilon_2}$ [69, Eqs. 8.4-8, 8.4-9], so
+$T^* = kT/\epsilon_{12}$ = 5.91 and $\Omega^{(1,1)*}$ = 0.815,
+interpolated in [69, Table I-M]. Dilute-gas theory makes $\rho D_{12}$
+independent of density. The ideal-gas density at 1 atm and 288 K of the
+ullage's composition, 20 % helium by mole, is 1.52 kg/m³, which turns
+0.572 cm²/s into 8.70e-5 kg/(m·s). The ullage at 60 bar is far
+from an ideal gas: at the start, Z = 0.72 at 125.3 kg/m³. Enskog's
+rigid-sphere theory [69, Eq. 9.3-41] puts $\rho D_{12}$ 9–15 % below its
+dilute value at this density, a correction the estimate leaves out. The
+film conductance $\rho D_{12}/\delta$ stays fixed as the ullage expands
+from 125 kg/m³ to 77 kg/m³ by 8 s.
+
+The film thickness $\delta$ = 1.66 mm is $k_U/h_U$ at the start: the
+ullage's film conductivity, 0.0329 W/(m·K), over its natural-convection
+coefficient, 19.9 W/(m²·K). A stagnant film of thickness $\delta$ has
+$h = k/\delta$ [71, Eq. 11.87], and the evaporation law carries the vapor
+across the same film, the heat and mass transfer analogy at a Lewis number
+of 1. The ullage's Lewis number is 0.20, and the Chilton–Colburn form of
+the analogy [71, Eq. 11.73] gives a diffusion film of 2.8 mm. $\delta$ is
+held at its starting value while $h_U$ changes. Halving or doubling
+$\delta$ moves the surface temperature at 8 s by −0.30 K or +0.43 K and
+the surface vapor pressure by −0.8 % or +1.1 %. The ullage pressure and
+the injector flow move by less than 1e-5 relative: the evaporation,
+2.3e-4 kg/s at 8 s, is 2 % of the vapor the flashing liquid sends to the
+ullage.
+
+**Check.** The liquid starts subcooled: the surface sits at 43.4 bar of
+N₂O vapor and 286.6 K, below the liquid's 288 K. The liquid side is
+unstable from the start, at $Ra$ between 3e9 and 2e10 on $L^*$, and its
+coefficient rises from 385 W/(m²·K) to 698 W/(m²·K) at 1 s. The ullage
+starts 1.4 K above the surface, stably stratified at 19.9 W/(m²·K). The
+expanding helium cools it below the surface by 0.1 s, and the vapor side
+turns unstable at 37–87 W/(m²·K), $Ra$ up to 1.1e9. From 0.2 s N₂O rains
+out of the ullage. By 1 s the tank pressure, 42.6 bar, is below the
+liquid's vapor pressure, and the liquid flashes. At 8 s the fill is
+15.7 %, the ullage pressure 32.1 bar with 28.9 bar of N₂O at the surface,
+and the injector flow 0.27 kg/s. The helium mass in the ullage is
+constant to 2e-13 relative.
+
+**Caveat.** The run ends before the liquid reaches its 2 % fill limit:
+there the feed line would ingest helium, which stops the solve. The
+stable start of the vapor side assumes free circulation at the edges of
+the surface, which the tank wall blocks. $\rho D_{12}$ and the film
+thickness are inputs; set them for your tank. The example cites no test
+data.
+
+### 7.32 Additional configurations
 
 More networks are kept as test fixtures and golden configurations
 (`crates/core/tests/golden/builders/*.fn`, `crates/core/tests/fixtures/`) and
@@ -5277,14 +6250,14 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `type`              | Label               | Parameters                                                                                           | Relation | Restrictions                                                   |
 | ------------------- | ------------------- | ---------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------- |
 | `pipe`              | Pipe                | `length`, `diameter`, `roughness`, `elevationChange?`, `inertia?`, `frictionFactor?`, `diameterOut?` | §4.3.1   | `inertia` transient-only                                       |
-| `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`                                                        | §4.3.6   | `position` on [0,1]                                            |
+| `valve`             | Valve               | `area`, `cd`, `position`, `positionSchedule?`, `leakage?`                                            | §4.3.6   | `position` on [0,1]; `leakage` on (0,1); shut at 0 without `leakage` |
 | `orifice`           | Orifice             | `area`, `cd`                                                                                         | §4.3.2   | $Y(r,\kappa)$ from the branch fluid; chokes when $r < r_*$     |
 | `pump`              | Pump                | `curve` as $(Q,\Delta P_\text{rise})$ pairs, `ratedSpeed?`, `speed?` (rpm), `efficiency?`, `lockedRotorK?`, `lockedRotorArea?` | §4.3.10  | rise must decrease monotonically; locked-rotor fields at `speed` 0 and on a shaft |
 | `checkValve`        | Check valve         | `area`, `cd`                                                                                         | §4.3.7   | —                                                              |
-| `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`  | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1] |
+| `dynamicCheckValve` | Dynamic check valve | `area`, `cd`, `discArea?`, `mass`, `springRate`, `preload`, `damping`, `stroke`, `initialPosition?`, `leakage?` | §4.3.8   | `mass`, `springRate`, `stroke` > 0; `initialPosition` on [0,1]; `leakage` on (0,1); seated poppet shut without `leakage` |
 | `reliefValve`       | Relief valve        | `crackPressure`, `fullOpenPressure`, `area`, `cd`                                                    | §4.3.9   | full-open > crack                                              |
 | `flowSource`        | Flow source         | `massFlow`, `massFlowSchedule?`                                                                      | §4.3.13  | —                                                              |
-| `cavitatingVenturi` | Cavitating venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid`                                           |
+| `cavitatingVenturi` | Cavitating venturi  | `throatArea`, `cd`, `recoveryFactor?`                                                                | §4.3.3   | requires `realFluid` or `realMixture`                          |
 | `resistance`        | Resistance          | `k`, `area`                                                                                          | §4.3.4   | $k \ge 0$                                                      |
 | `bend`              | Bend                | `diameter`, `angle`, `rOverD`, `roughness?`                                                          | §4.3.11  | angle on (0,180]                                               |
 | `areaChange`        | Area change         | `areaIn`, `areaOut`                                                                                  | §4.3.12  | both positive                                                  |
@@ -5296,10 +6269,13 @@ Editor labels are grouped **Common**, **Advanced** and **Custom** in the
 | `capillaryChannel`  | Capillary channel   | rect fields, `contactAngle` (+ per-wall), `surfaceTension?`, `stopValve?`, `initialFill?`, …         | §4.3.19  | incompressible fluid; angles on [0,180]                        |
 | `heatExchanger`     | Heat exchanger      | `otherBranch`, `arrangement`, `ua`, `k`, `area`, `segments?`                                         | §4.3.20  | internal outlet nodes; `segments` counter/parallel only; no species |
 | `userComponent`     | Local component     | `component`, `params?`, `area?`                                                                      | §4.3.17  | must exist in the library                                      |
-| `injector`          | Injector (two-phase) | `area`, `cd`, `model?` (`dyer`, `spi`, `hem`)                                                       | §4.3.21  | requires `realFluid`                                           |
-| `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
+| `injector`          | Injector (two-phase) | `area`, `cd`, `model?` (`dyer`, `spi`, `hem`)                                                       | §4.3.21  | requires `realFluid` or `realMixture`                          |
+| `turbine`           | Turbine             | `speed`, `map?` or `flowModel?` with design point or `nozzleArea`, `efficiency?`, `meanDiameter?`    | §4.3.23  | `idealGas`, `thermallyPerfectGas`, `realFluid` or `realMixture`; no species; shaft member (§3.15) |
 | `compressor`        | Compressor          | `speed`, `map` (β lines: `speeds`, `betas`, `flow`, `pressureRatio`, `efficiency`, scalers)          | §4.3.24  | `idealGas`, `thermallyPerfectGas` or `realFluid`; no species; shaft member (§3.15) |
-| `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas`, `thermallyPerfectGas` or `realFluid`; `areaRatio` ≥ 1; efficiencies on (0,1] |
+| `nozzle`            | Nozzle              | `throatArea`, `areaRatio`, `dischargeCoefficient?`, `thrustEfficiency?`                              | §4.3.22  | `idealGas`, `thermallyPerfectGas`, `realFluid` or `realMixture`; `areaRatio` ≥ 1; efficiencies on (0,1] |
+
+`pump`, `capillaryChannel` and `compressor` cannot touch a `realMixture`
+node (section 3.9.3).
 
 ## Appendix B. Conductor quick reference
 
@@ -5334,6 +6310,7 @@ conductorRec ::= "conductor " jsonString ": " jsonString " -> " jsonString
                  " " conductorKind " data: " jsonObject
 interfaceRec ::= "interface " jsonString ": " jsonString " -> " jsonString
                  " " interfaceType " data: " jsonObject
+tankRec      ::= "tank " jsonString " " tankType " data: " jsonObject
 ```
 
 One record per line, with LF newlines. Values are read and written as JSON and
@@ -5342,7 +6319,7 @@ load. Empty optional collections are written explicitly, so a round trip is
 byte-stable.
 
 A record's `data` object carries every field not already on the record line. For
-a branch that is `{ label?, initialMdot?, ...component fields except type }`, so
+a branch that is `{ label?, initialMdot?, draw?, ...component fields except type }`, so
 the Newton mass-flow warm start survives a save and load with the geometry. The
 central momentum-flux scheme needs it for near-choked compressible ducts
 (section 4.1.2).
@@ -5572,6 +6549,30 @@ the active one first. Runs are filed under the variant that produced them.
 64. Toray Composite Materials America, _TORAYCA T1000G Technical Data
     Sheet_, 2024.
     [https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf](https://toraycma.com/wp-content/uploads/T1000G-Data-Sheet_02.16.2024.pdf)
+65. Deuflhard, P., _Newton Methods for Nonlinear Problems: Affine Invariance
+    and Adaptive Algorithms_, Springer, 2004, section 1.2.
+66. Henry, R. E., and Fauske, H. K., "The Two-Phase Critical Flow of
+    One-Component Mixtures in Nozzles, Orifices, and Short Tubes," _Journal
+    of Heat Transfer_ 93(2), 1971, pp. 179–187.
+    [https://doi.org/10.1115/1.3449782](https://doi.org/10.1115/1.3449782)
+67. Kunz, O., and Wagner, W., "The GERG-2008 Wide-Range Equation of State
+    for Natural Gases and Other Mixtures: An Expansion of GERG-2004,"
+    _Journal of Chemical & Engineering Data_ 57(11), 2012, pp. 3032–3091.
+    [https://doi.org/10.1021/je300655b](https://doi.org/10.1021/je300655b)
+68. Huber, M. L., "Models for Viscosity, Thermal Conductivity, and Surface
+    Tension of Selected Pure Fluids as Implemented in REFPROP v10.0," NISTIR
+    8209, National Institute of Standards and Technology, 2018, section
+    6.11.2.
+    [https://doi.org/10.6028/NIST.IR.8209](https://doi.org/10.6028/NIST.IR.8209)
+69. Hirschfelder, J. O., Curtiss, C. F., and Bird, R. B., _Molecular
+    Theory of Gases and Liquids_, Wiley, 1954: Eqs. 8.2-44, 8.4-8, 8.4-9
+    and 9.3-41, Table I-M.
+70. Svehla, R. A., _Estimated Viscosities and Thermal Conductivities of
+    Gases at High Temperatures_, NASA TR R-132, 1962, Table I.
+    [https://ntrs.nasa.gov/citations/19630012982](https://ntrs.nasa.gov/citations/19630012982)
+71. Lienhard, J. H., V, and Lienhard, J. H., IV, _A Heat Transfer
+    Textbook_, 6th ed., Phlogiston Press, 2024, sections 8.4 and 11.7–11.9.
+    [https://ahtt.mit.edu/](https://ahtt.mit.edu/)
 
 ## Companion documentation
 

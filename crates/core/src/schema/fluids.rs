@@ -4,13 +4,14 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Equation-of-state class for a fluid specification.
-pub const FLUID_MODELS: [FluidModelKind; 6] = [
+pub const FLUID_MODELS: [FluidModelKind; 7] = [
     FluidModelKind::Incompressible,
     FluidModelKind::IdealGas,
     FluidModelKind::ExpandableLiquid,
     FluidModelKind::RealFluid,
     FluidModelKind::IncompCoolant,
     FluidModelKind::ThermallyPerfectGas,
+    FluidModelKind::RealMixture,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -32,6 +33,12 @@ pub enum FluidModelKind {
     /// combustion products of a fuel.  Params: `fuelAirRatio` (fuel–air
     /// mass ratio, default 0 = air) and `fuel` (`"jetA"`, the default).
     ThermallyPerfectGas,
+    /// A mixture of named `realFluid` entries by Dalton's law at partial
+    /// density (`fluids::DaltonMixture`), evaluated on HEOS.  Params:
+    /// `components` (the names of the `realFluid` entries of `fluids`, in
+    /// order) and `mixingRule` (`"dalton"`, the only rule and the default).
+    /// Named fluids only; a node of the mixture carries its composition.
+    RealMixture,
 }
 
 impl FluidModelKind {
@@ -44,6 +51,7 @@ impl FluidModelKind {
             FluidModelKind::RealFluid => "realFluid",
             FluidModelKind::IncompCoolant => "incompCoolant",
             FluidModelKind::ThermallyPerfectGas => "thermallyPerfectGas",
+            FluidModelKind::RealMixture => "realMixture",
         }
     }
 
@@ -58,7 +66,8 @@ impl FluidModelKind {
         match self {
             FluidModelKind::IdealGas
             | FluidModelKind::RealFluid
-            | FluidModelKind::ThermallyPerfectGas => true,
+            | FluidModelKind::ThermallyPerfectGas
+            | FluidModelKind::RealMixture => true,
             FluidModelKind::Incompressible
             | FluidModelKind::ExpandableLiquid
             | FluidModelKind::IncompCoolant => false,
@@ -75,7 +84,8 @@ impl FluidModelKind {
         match self {
             FluidModelKind::RealFluid
             | FluidModelKind::IncompCoolant
-            | FluidModelKind::ThermallyPerfectGas => true,
+            | FluidModelKind::ThermallyPerfectGas
+            | FluidModelKind::RealMixture => true,
             FluidModelKind::Incompressible
             | FluidModelKind::IdealGas
             | FluidModelKind::ExpandableLiquid => false,
@@ -91,26 +101,45 @@ pub enum FluidPreset {
     WaterExpandable,
 }
 
-/// A `FluidSpec.params` value: number or string.
+/// A `FluidSpec.params` value: number, string or list of names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum FluidParamValue {
     Number(f64),
     Text(String),
+    /// A list of names (`realMixture.components`).
+    Names(Vec<String>),
 }
 
 impl FluidParamValue {
     pub fn as_number(&self) -> Option<f64> {
         match self {
             FluidParamValue::Number(v) => Some(*v),
-            FluidParamValue::Text(_) => None,
+            FluidParamValue::Text(_) | FluidParamValue::Names(_) => None,
         }
     }
 
     pub fn as_text(&self) -> Option<&str> {
         match self {
             FluidParamValue::Text(s) => Some(s),
-            FluidParamValue::Number(_) => None,
+            FluidParamValue::Number(_) | FluidParamValue::Names(_) => None,
+        }
+    }
+
+    /// The value as a message shows it: a string as is, a number printed
+    /// like JavaScript, a list as its JSON array.
+    pub fn label(&self) -> String {
+        match self {
+            FluidParamValue::Text(s) => s.clone(),
+            FluidParamValue::Number(n) => crate::js_compat::js_number_to_string(*n),
+            FluidParamValue::Names(v) => serde_json::to_string(v).unwrap_or_default(),
+        }
+    }
+
+    pub fn as_names(&self) -> Option<&[String]> {
+        match self {
+            FluidParamValue::Names(v) => Some(v),
+            FluidParamValue::Number(_) | FluidParamValue::Text(_) => None,
         }
     }
 }

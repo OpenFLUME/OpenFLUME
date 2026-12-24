@@ -177,8 +177,10 @@ Euler with a fixed step, Δt = {{34}} s for nitrogen and {{35}} s for hydrogen
 300 s) and each run's measured initial wall temperature. Nothing in this
 report is fitted: N, Δt and the initial temperature are fixed by the definitions
 above, the closure constants are the published ones, and K is set from the
-physical argument above. A solve that accepts a step whose scaled residual stays above
-0.01 (a stalled step) is flagged: such steps do not conserve energy, and the
+physical argument above. A solve with a step that does not converge is flagged: a
+step whose scaled residual stays above 0.01 (a stalled step), or whose fluid
+energy balances do not close against the heat their walls carry. Such steps do
+not conserve energy, and the
 energy closure (fluid enthalpy gain over the wall energy removed) is listed
 with every Table-6 row. Flagged rows are reported but excluded from the
 summary statistics, which are given with and without them.
@@ -199,8 +201,11 @@ to the fluid a segment length L/N upstream of it (20 m at N = 3).
 OpenFLUME errors are relative to experiment. N = {{18}} for all eighteen rows; N = {{10}} only for the
 four representative rows (— : not solved). Station-4 knee as defined above.
 ᵃ: mean initial wall temperature of the eleven runs (no digitized run of this
-test). * : the solve accepted stalled steps (flagged). † : the solve failed or was stopped at the time limit.
+test). * : the solve has steps that did not converge (flagged). † : the solve failed or was stopped at the time limit.
 Energy closure: fluid energy gain over wall energy removed, minus one, at N = {{18}}.
+The solver certifies a step only when each fluid node's energy balance agrees
+with the heat its wall ties carry, so the closure measures what the solve
+leaves out: without the subcooled LN₂ rows it is within ±{{113}} %.
 
 {{37}}
 {{38}}
@@ -236,7 +241,7 @@ on the four representative cases at N = {{18}} (also quartered) and at N = {{10}
 {{50}}
 {{51}}
 
-(* : the solve accepted stalled steps; † : failed or stopped at the time limit.) Between Δt and Δt/2 the
+(* : the solve has steps that did not converge; † : failed or stopped at the time limit.) Between Δt and Δt/2 the
 chilldown time moves by at most {{52}} s at N = {{18}} and {{53}} s at N = {{10}}
 over the cases where both completed.{{54}}
 
@@ -394,7 +399,7 @@ are at the step used (Δt = {{34}} s).
 
 {{95}}
 
-What the diagnostics show (a * on N marks a solve with stalled steps, a † one stopped at the
+What the diagnostics show (a * on N marks a solve with steps that did not converge, a † one stopped at the
 time limit; their numbers are listed but not used in the statements below):
 
 1. **Shelf and handoff.** {{96}}
@@ -442,7 +447,7 @@ RMSE at N = {{101}} is {{104}} for the saturated runs and {{105}} for the subcoo
 | Table-6 rows without a compromised record ({{109}} rows) | Validation against experiment | Trusted | The error, with the definition, initial temperature and discretization stated |
 | Table-6 rows whose digitized record is compromised ({{110}} rows) | Validation against experiment | Diagnostic only | The trend; the error with that caveat |
 | GFSSP Table-6 predictions | Code-to-code | Reference | Agreement between codes, not with experiment |
-| Rows with stalled steps ({{111}} at N = {{18}}) | Validation against experiment | Flagged | The time with the flag; excluded from the summary statistics |
+| Rows with steps that did not converge ({{111}} at N = {{18}}) | Validation against experiment | Flagged | The time with the flag; excluded from the summary statistics |
 | Subcooled LN₂ rows | Validation against experiment | Sensitive to an unpublished input (GFSSP's exit restriction, outlet pressure) | That the time depends on the outlet node's phase; not a point estimate |
 | Trusted trace runs (Figs. 2, 5, 10, 11, 12, 13, 14) | Validation against experiment | Trusted, reported (not gated) | Station order, knees where available, RMSE as a baseline |
 | Diagnostic trace runs (Figs. 3, 4, 6, 7) | Validation against experiment | Diagnostic only | Nothing quantitative |

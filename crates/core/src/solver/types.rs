@@ -34,23 +34,27 @@ use crate::combustion::model::CombustionModel;
 use crate::components::factory::FactoryError;
 use crate::components::{
     BranchComponent, CavitatingVenturi, ComponentError, Compressor, FlowSource, Injector, Nozzle,
-    Orifice, Regulator, SharedFluid, Turbine,
+    Orifice, Regulator, SharedFluid, Turbine, Valve,
 };
 use crate::controller_runtime::ControllerError;
+use crate::correlations::horizontal_surface::ZoneSide;
 use crate::correlations::{CorrelationConductor, CorrelationCtx};
 use crate::fluid_assignment::{FluidAssignment, FluidAssignmentError};
-use crate::fluids::{FluidError, FluidPhase, IdealGasMixture, MassFractions, ThermallyPerfectGas};
+use crate::fluids::{
+    DaltonMixture, FluidError, FluidPhase, IdealGasMixture, MassFractions, ThermallyPerfectGas,
+};
 use crate::heat_pipe::{HeatPipeError, HeatPipeModel};
 use crate::js_compat::js_number_to_string;
 use crate::param_bindings::ParameterBindingsError;
 use crate::phase_change::PhaseChangeModel;
 use crate::schema::{
-    ArrheniusReaction, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId, NodeKind,
-    SolidNode,
+    ArrheniusReaction, BranchDraw, BranchId, ConductorId, FluidNode, MomentumFluxScheme, NodeId,
+    NodeKind, SolidNode, TankId,
 };
 use crate::solid_properties::{PiecewiseLinearProperty, SolidPropertyError};
 use crate::thermoelectric::ThermoelectricModel;
 use crate::usercode::expression::ExpressionError;
+use crate::validate::ValidationIssue;
 
 /// A solver failure.
 ///
@@ -100,6 +104,14 @@ pub enum SolverError {
         #[source]
         source: ComponentError,
     },
+    /// The performance of a nozzle could not be evaluated at a solved
+    /// state; names the branch.
+    #[error("nozzle {branch}: no performance at the solved state: {source}")]
+    NozzlePerformance {
+        branch: BranchId,
+        #[source]
+        source: Box<SolverError>,
+    },
     /// The real-fluid state of a boundary node could not be evaluated at the
     /// boundary's (P, T) or (P, quality).
     #[error(
@@ -123,6 +135,13 @@ pub enum SolverError {
     UnknownJunctionNode { junction: String, node: NodeId },
     #[error("buildSolverContext: junction {junction} inlet references missing branch \"{branch}\"")]
     JunctionMissingBranch { junction: String, branch: BranchId },
+    /// The model fails semantic validation (`validate::validate_network`).
+    /// The solve entry points refuse it: several invalid models converge to
+    /// a non-physical state instead of failing, e.g. a reacting junction
+    /// without `settings.kineticEnergy` has no energy row for its CEA closure
+    /// to replace and settles at the mixing temperature of its inlets.
+    #[error("the model failed validation: {}", issue_list(.issues))]
+    InvalidModel { issues: Vec<ValidationIssue> },
     /// A formula-bound conductor `k` reached the solver unresolved.
     #[error("unresolved formula parameter {{ expr: {expr:?} }} reached the solver")]
     UnresolvedFormula { expr: String },
@@ -146,6 +165,55 @@ pub enum SolverError {
         stream: BranchId,
         node: NodeId,
         duty: f64,
+    },
+
+    /// A realMixture node discharges into an internal node of a pure
+    /// component fluid, which has no composition to receive it.  Validation
+    /// allows the branch (flow from the component into the mixture is the
+    /// pressurization case); this is the reversed flow it cannot see.
+    #[error(
+        "branch {branch}: the realMixture of node {from} flows into node {node} of pure fluid \"{fluid}\" ({} kg/s), which cannot hold a mixture; make {node} a boundary (a sink) or a node of the mixture, or fix the flow direction",
+        js_number_to_string(*.mdot)
+    )]
+    MixtureIntoPureNode {
+        branch: BranchId,
+        from: NodeId,
+        node: NodeId,
+        fluid: String,
+        mdot: f64,
+    },
+
+    /// A tank's pressure reached the critical pressure of its fluid, where
+    /// liquid and vapor are no longer distinct and the tank has no liquid
+    /// surface.
+    #[error(
+        "tank {tank}: pressure {} Pa is at or above the critical pressure of its fluid; a two-zone tank needs a liquid surface",
+        js_number_to_string(*.p)
+    )]
+    TankSupercritical { tank: TankId, p: f64 },
+    /// The natural-convection law at an unstable side of a tank's surface
+    /// met a Prandtl number outside the range of its turbulent form.
+    #[error(
+        "tank {tank}: the zone {} its liquid surface is unstable at a Prandtl number of {}, outside 0.024–2000, the range of the naturalConvection law (Lienhard eq. 8.35); give that side a constant coefficient",
+        side.as_str(),
+        js_number_to_string(*pr)
+    )]
+    TankSurfacePrandtl {
+        tank: TankId,
+        side: ZoneSide,
+        pr: f64,
+    },
+    /// The liquid of a tank with a non-condensable gas reached its lower
+    /// fill limit: its outlets would take ullage gas into a zone and a line
+    /// of one fluid, which cannot hold the gas.
+    #[error(
+        "tank {tank}: the liquid reached its lower fill limit and the outlets would ingest {} kg/s of ullage gas with \"{gas}\" in it; a zone of one fluid cannot hold it (lower the fill limit or end the run before)",
+        js_number_to_string(*.mdot)
+    )]
+    TankIngestsMixture {
+        tank: TankId,
+        gas: String,
+        mdot: f64,
     },
 
     #[error("Transient simulation requires settings.dt > 0")]
@@ -198,15 +266,31 @@ pub enum SolverError {
 
 pub type SolverResult<T> = Result<T, SolverError>;
 
+/// The validation messages of [`SolverError::InvalidModel`], one sentence
+/// list.
+fn issue_list(issues: &[ValidationIssue]) -> String {
+    issues
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// How the momentum row of a branch is closed.  The answer is a static property
 /// of the component, so it is classified once at context build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MomentumClosure {
     /// `ṁ − ṁ_imposed(t)` (FlowSource).
     FlowSource,
-    /// Y-factor closure in pressure units when the high-pressure node's fluid
-    /// supplies κ; otherwise the Bernoulli ΔP row (Orifice).
+    /// The homogeneous-equilibrium flow law in pressure units when the
+    /// high-pressure node is two-phase, the Y-factor closure in pressure
+    /// units when its fluid supplies κ; otherwise the Bernoulli ΔP row
+    /// (Orifice).
     Orifice,
+    /// The homogeneous-equilibrium flow law in pressure units when the
+    /// high-pressure node is two-phase; otherwise the ΔP row of its
+    /// Bernoulli drop (Valve).
+    Valve,
     /// `ṁ − ṁ_venturi(P_up, P_down, T_up)` (CavitatingVenturi).
     CavitatingVenturi,
     /// `P_down − softmin(P_set, P_up − ΔP)` (Regulator).
@@ -236,6 +320,8 @@ impl MomentumClosure {
             MomentumClosure::FlowSource
         } else if any.is::<Orifice>() {
             MomentumClosure::Orifice
+        } else if any.is::<Valve>() {
+            MomentumClosure::Valve
         } else if any.is::<CavitatingVenturi>() {
             MomentumClosure::CavitatingVenturi
         } else if any.is::<Regulator>() {
@@ -268,6 +354,8 @@ pub struct SolverBranch {
     pub closure: MomentumClosure,
     /// `(L, A)` of a `Pipe`/`HeatedPipe` with `inertia: true`.
     pub pipe_inertia: Option<(f64, f64)>,
+    /// Phase-selective outflow per end (`Branch::draw`; see `solver::draw`).
+    pub draw: BranchDraw,
 }
 
 /// Flow area \[m²\] of a component, or NaN when it has none — the same
@@ -299,6 +387,11 @@ impl SolverBranch {
     /// The component of a [`MomentumClosure::Orifice`] branch.
     pub fn orifice(&self) -> SolverResult<&Orifice> {
         self.typed_component(MomentumClosure::Orifice)
+    }
+
+    /// The component of a [`MomentumClosure::Valve`] branch.
+    pub fn valve(&self) -> SolverResult<&Valve> {
+        self.typed_component(MomentumClosure::Valve)
     }
 
     /// The component of a [`MomentumClosure::CavitatingVenturi`] branch.
@@ -557,6 +650,17 @@ impl crate::correlations::NodeFluidLookup for FluidAssignment<SharedFluid> {
     }
 }
 
+/// A `realMixture` named fluid of the network.
+#[derive(Debug, Clone)]
+pub struct SolverMixture {
+    /// Its key in `fluids`.
+    pub name: String,
+    pub mixture: Arc<DaltonMixture>,
+    /// The `fluids` keys of its components, in component order: the keys of
+    /// every composition record of its nodes.
+    pub components: Vec<String>,
+}
+
 pub struct SolverContext {
     /// The network default fluid.
     pub fluid: SharedFluid,
@@ -667,6 +771,19 @@ pub struct SolverContext {
     /// Per node index: the volume law of a variable-volume node (wall
     /// compliance or an interface); `None` keeps the constant `volume`.
     pub volume_laws: Vec<Option<super::interfaces::VolumeLaw>>,
+    /// The `realMixture` named fluids that some node holds.
+    pub mixtures: Vec<SolverMixture>,
+    /// Per node index: its entry of `mixtures`, for a node of a mixture.
+    pub node_mixture: Vec<Option<usize>>,
+    /// Per node index: the `fluids` key of the node's fluid (`""` for the
+    /// default fluid).
+    pub node_fluid_key: Vec<String>,
+    /// Per node index: the initial composition of a mixture node, in
+    /// component order.
+    pub mixture_y0: Vec<Option<Vec<f64>>>,
+    /// Two-zone tanks, in config order.  Their internal interfaces follow
+    /// the user interfaces in `interfaces`.
+    pub tanks: Vec<super::tanks::SolverTank>,
 }
 
 impl std::fmt::Debug for SolverContext {
@@ -696,7 +813,10 @@ impl SolverContext {
     /// converges only when both are solved together, or a turbine or
     /// compressor, whose shaft work sets its outlet enthalpy.
     pub fn coupled_energy(&self) -> bool {
+        // A mixture node's energy row is coupled to its species rows through
+        // ρ(P, h, Y) and u(P, h, Y), so the energy is solved with them.
         self.kinetic_energy
+            || !self.mixtures.is_empty()
             || !self.heat_exchangers.is_empty()
             || !self.turbomachines.is_empty()
             || self.junctions.iter().any(|j| j.fuel_source().is_some())
@@ -796,19 +916,79 @@ impl SolverContext {
     }
 
     /// Re-tabulate `node_fluid` / `branch_fluid` (and the correlation
-    /// layer's lookup) after a named fluid model was swapped.
+    /// layer's lookup) after a named fluid model was swapped.  A mixture
+    /// node keeps its own composition adapter, and a branch out of one the
+    /// adapter of its from node.
     pub fn refresh_fluid_tables(&mut self) {
         for (i, n) in self.nodes.iter().enumerate() {
+            if self.node_mixture[i].is_some() {
+                continue;
+            }
             if let Ok(f) = self.fluid_assignment.node(n.id.as_str()) {
                 self.node_fluid[i] = f.clone();
             }
         }
         for (j, b) in self.branches.iter().enumerate() {
+            if self.node_mixture[b.from_idx].is_some() {
+                continue;
+            }
             if let Ok(f) = self.fluid_assignment.branch(b.id.as_str()) {
                 self.branch_fluid[j] = f.clone();
             }
         }
         self.corr.fluid_assignment = Some(Arc::new(self.fluid_assignment.clone()));
+    }
+}
+
+impl SolverContext {
+    /// The mixture of `node` and its entry, for a node of a mixture.
+    #[inline]
+    pub fn mixture_of(&self, node: usize) -> Option<&SolverMixture> {
+        self.node_mixture[node].map(|m| &self.mixtures[m])
+    }
+
+    /// The mass fractions of mixture node `node` in `state`, in component
+    /// order (`None` for a node of a pure fluid).
+    pub fn mixture_y(&self, state: &StepState, node: usize) -> Option<Vec<f64>> {
+        let mix = self.mixture_of(node)?;
+        let rec = state.node_y[node].as_deref();
+        Some(
+            mix.components
+                .iter()
+                .map(|c| rec.and_then(|r| r.get(c)).copied().unwrap_or(0.0))
+                .collect(),
+        )
+    }
+
+    /// The component index of pure-fluid `node`'s fluid in mixture `m`.
+    pub fn component_in(&self, m: usize, node: usize) -> Option<usize> {
+        if self.node_mixture[node].is_some() {
+            return None;
+        }
+        let key = &self.node_fluid_key[node];
+        self.mixtures[m].components.iter().position(|c| c == key)
+    }
+
+    /// The composition record of a mixture `m` with mass fractions `y`.
+    pub fn mixture_record(&self, m: usize, y: &[f64]) -> Arc<MassFractions> {
+        Arc::new(
+            self.mixtures[m]
+                .components
+                .iter()
+                .cloned()
+                .zip(y.iter().copied())
+                .collect(),
+        )
+    }
+
+    /// The fluid model of `node` at its composition in `state`: the
+    /// [`MixtureAtComposition`](crate::fluids::MixtureAtComposition) adapter
+    /// for a mixture node, else `node_fluid`.
+    pub fn fluid_of(&self, state: &StepState, node: usize) -> SolverResult<SharedFluid> {
+        let (Some(m), Some(y)) = (self.node_mixture[node], self.mixture_y(state, node)) else {
+            return Ok(self.node_fluid[node].clone());
+        };
+        Ok(Arc::new(self.mixtures[m].mixture.at_composition(&y)?))
     }
 }
 
@@ -834,6 +1014,13 @@ pub struct StepState {
     pub iface_x: Vec<f64>,
     /// Interface velocities at the end of the step \[m/s\] (0 on a stop).
     pub iface_v: Vec<f64>,
+    /// Separation, rain-out and gas-ingestion flow of every tank \[kg/s\],
+    /// `tanks` order (empty without tanks).
+    pub tank_flows: Vec<[f64; super::dof_map::TANK_FLOWS]>,
+    /// Partial pressure of the gas at the liquid surface of every tank
+    /// \[Pa\], `tanks` order: the Newton unknown of a tank with a gas in
+    /// its ullage, NaN for a tank of one fluid.
+    pub tank_surface_gas_p: Vec<f64>,
 }
 
 impl StepState {

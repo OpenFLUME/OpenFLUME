@@ -74,10 +74,10 @@ const SLOW: &[&str] = &[
 fn examples_list_names_every_example() {
     let out = run(&["examples", "list"]);
     assert_eq!(out.code, 0);
-    assert_eq!(out.stdout.lines().count(), 28);
+    assert_eq!(out.stdout.lines().count(), 31);
     assert!(out.stdout.contains("tank-blowdown"));
     assert!(out.stdout.contains("Tank blowdown"));
-    assert_eq!(slugs().len(), 28);
+    assert_eq!(slugs().len(), 31);
 }
 
 #[test]
@@ -258,33 +258,55 @@ fn solve_refuses_an_invalid_model_with_exit_2() {
 /// A real fluid without a viscosity model runs on the μ = 0 fallback; the
 /// model is valid, but `validate` and `solve` say so when an element reads μ.
 #[test]
-fn a_fluid_without_a_viscosity_model_is_valid_with_a_warning() {
+fn a_fluid_without_a_transport_model_is_valid_with_a_warning() {
     let venturi = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../core/tests/golden/builders/nitrous-oxide-cavitating-venturi-steady.fn"
     );
-    // The venturi law does not read μ: no warning.
-    let quiet_venturi = run(&["validate", venturi]);
-    assert_eq!(quiet_venturi.code, 0, "stderr: {}", quiet_venturi.stderr);
-    assert!(
-        !quiet_venturi.stderr.contains("no viscosity model"),
-        "stderr: {}",
-        quiet_venturi.stderr
-    );
-    // A Colebrook pipe in its place reads μ.
     let tmp = TempDir::new().unwrap();
-    let path = tmp.path().join("n2o-pipe.fn");
+    // Nitrous oxide has the NISTIR 8209 transport models: a Colebrook pipe
+    // in place of the venturi reads μ and draws no warning.
+    let n2o_pipe = tmp.path().join("n2o-pipe.fn");
     let text = std::fs::read_to_string(venturi).unwrap().replace(
         r#"cavitatingVenturi data: {"label":"Cavitating venturi","throatArea":0.0000049087,"cd":0.84,"recoveryFactor":0.55}"#,
         r#"pipe data: {"label":"Line","length":1,"diameter":0.002,"roughness":0.0000015}"#,
     );
     assert!(text.contains("pipe data"));
-    std::fs::write(&path, text).unwrap();
+    std::fs::write(&n2o_pipe, text).unwrap();
+    let out = run(&["validate", n2o_pipe.to_str().unwrap()]);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert!(!out.stderr.contains("warning:"), "stderr: {}", out.stderr);
+
+    // Hydrogen sulfide has no conductivity model: the correlation on `conv`
+    // reads k = 0.
+    let path = tmp.path().join("h2s-convection.json");
+    let model_json = serde_json::json!({
+        "meta": { "name": "h2s", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-6, "maxIterations": 100 },
+        "fluid": { "model": "realFluid", "params": { "fluidName": "HydrogenSulfide" } },
+        "nodes": [
+            { "id": "A", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300 },
+            { "id": "M", "type": "internal", "x": 100, "y": 0, "pressure": 1.5e5, "temperature": 300 },
+            { "id": "B", "type": "boundary", "x": 200, "y": 0, "pressure": 1e5, "temperature": 300 }
+        ],
+        "solidNodes": [
+            { "id": "W", "type": "solid", "x": 100, "y": 100, "temperature": 350, "mass": 1, "cp": 500 }
+        ],
+        "branches": [
+            { "id": "b1", "from": "A", "to": "M", "component": { "type": "orifice", "area": 1e-5, "cd": 0.6 } },
+            { "id": "b2", "from": "M", "to": "B", "component": { "type": "orifice", "area": 1e-5, "cd": 0.6 } }
+        ],
+        "conductors": [
+            { "id": "conv", "from": "M", "to": "W", "type": { "kind": "convection", "area": 0.01,
+                "correlation": { "model": "dittusBoelter", "diameter": 0.02, "flowArea": 3e-4 } } }
+        ]
+    });
+    std::fs::write(&path, model_json.to_string()).unwrap();
     let model = path.to_str().unwrap();
     let out = run(&["validate", model]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     assert!(
-        out.stderr.contains("warning:") && out.stderr.contains("no viscosity model"),
+        out.stderr.contains("warning:") && out.stderr.contains("no thermal-conductivity model"),
         "stderr: {}",
         out.stderr
     );
@@ -301,7 +323,7 @@ fn a_fluid_without_a_viscosity_model_is_valid_with_a_warning() {
 
     let solved = run(&["solve", model]);
     assert!(
-        solved.stderr.contains("no viscosity model"),
+        solved.stderr.contains("no thermal-conductivity model"),
         "stderr: {}",
         solved.stderr
     );
@@ -431,6 +453,129 @@ fn mode_override_runs_a_transient_model_steady() {
     let v = solve_json(&["example:tank-blowdown", "--mode", "steady"]);
     assert!(v.get("times").is_none());
     assert!(v["iterations"].is_number());
+}
+
+/// The model is validated as written (transient, where controllers are
+/// valid), by the CLI and by the solver entry point alike, so `--mode steady`
+/// runs a model that has a controller.
+#[test]
+fn mode_override_runs_a_transient_model_with_a_controller_steady() {
+    let v = solve_json(&["example:electric-pump-feed-speed-ramp", "--mode", "steady"]);
+    assert!(v.get("times").is_none());
+    assert_eq!(v["converged"], Value::Bool(true));
+}
+
+/// `--mode` against `settings.mode` warns once on stderr, naming only what
+/// the model has, and leaves the result and exit code alone.
+#[test]
+fn mode_override_warns_what_it_leaves_out() {
+    let warning = |out: &Out| -> Vec<String> {
+        out.stderr
+            .lines()
+            .filter(|l| l.starts_with("warning: solving this "))
+            .map(str::to_string)
+            .collect()
+    };
+    let cases = [
+        (
+            "example:electric-pump-feed-speed-ramp",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its controllers",
+        ),
+        (
+            "example:entrapped-air-line",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its gas cushions",
+        ),
+        (
+            "example:thermoelectric-detector-cooler",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its thermoelectric current schedules",
+        ),
+        (
+            "example:piston-tank-blowdown",
+            "steady",
+            "warning: solving this transient model in steady mode ignores its interface dynamics",
+        ),
+        (
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/tests/golden/builders/chilldown2p-n2-l6-ttwf-dt2.5-end5.fn"
+            ),
+            "steady",
+            "warning: solving this transient model in steady mode ignores its TT-WF wetted-fraction evolution",
+        ),
+        (
+            "example:single-spool-gas-turbine-nasa-t-mats-maps",
+            "transient",
+            "warning: solving this steady model in transient mode skips the transient-only checks of: internal node volumes and initial states; shaft inertia",
+        ),
+    ];
+    for (model, mode, expected) in cases {
+        let out = run(&[
+            "solve",
+            model,
+            "--mode",
+            mode,
+            "--set",
+            "settings.maxIterations=1",
+            "--set",
+            "settings.endTime=0.001",
+            "--set",
+            "settings.dt=0.001",
+        ]);
+        assert_eq!(warning(&out), [expected], "{model}: {}", out.stderr);
+    }
+
+    // Nothing left out (tank-blowdown has none of the features), the model's
+    // own mode, and -q: no warning.
+    for args in [
+        &["solve", "example:tank-blowdown", "--mode", "steady"][..],
+        &[
+            "solve",
+            "example:electric-pump-feed-speed-ramp",
+            "--mode",
+            "transient",
+        ][..],
+        &[
+            "solve",
+            "example:electric-pump-feed-speed-ramp",
+            "--mode",
+            "steady",
+            "-q",
+        ][..],
+    ] {
+        let out = run(args);
+        assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+        assert!(warning(&out).is_empty(), "{args:?}: {}", out.stderr);
+    }
+
+    // The warning changes neither the result nor the exit code.
+    let args = ["example:electric-pump-feed-speed-ramp", "--mode", "steady"];
+    let mut quiet = vec!["solve", "--json", "-q"];
+    quiet.extend_from_slice(&args);
+    let mut loud = vec!["solve", "--json"];
+    loud.extend_from_slice(&args);
+    let (q, l) = (run(&quiet), run(&loud));
+    assert_eq!((q.code, l.code), (0, 0));
+    assert_eq!(q.stdout, l.stdout);
+    assert_eq!(warning(&l).len(), 1, "{}", l.stderr);
+
+    // A sweep warns once, for the base model.
+    let out = run(&[
+        "sweep",
+        "example:electric-pump-feed-speed-ramp",
+        "--mode",
+        "steady",
+        "--param",
+        "settings.maxIterations=1,2",
+    ]);
+    assert_eq!(
+        warning(&out),
+        ["warning: solving this transient model in steady mode ignores its controllers"],
+        "{}",
+        out.stderr
+    );
 }
 
 #[test]
@@ -822,6 +967,217 @@ fn props_input_errors_exit_2() {
         ])
         .code,
         2
+    );
+}
+
+#[test]
+fn mixture_props_are_the_dalton_mixture_state() {
+    // Reference: DaltonMixture::state_pt and ::transport of the same
+    // components at the same (P, T, Y), called here. Tolerance: exact (0
+    // ulp); JSON numbers round-trip f64.
+    let (p, t, y) = (50e5, 300.0, [0.125, 0.875]);
+    let v = props_json(&[
+        "--mixture",
+        "Helium:0.125,Nitrogen:0.875",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    let mix = openflume_core::fluids::DaltonMixture::new(&["Helium", "Nitrogen"]).unwrap();
+    let st = mix.state_pt(p, t, &y, true).unwrap();
+    let tr = mix.transport(&st);
+    assert_eq!(v["backend"], "heos");
+    assert_eq!(f(&v["density"]), st.rho, "{v}");
+    assert_eq!(f(&v["enthalpy"]), st.h);
+    assert_eq!(f(&v["entropy"]), st.s);
+    assert_eq!(f(&v["cp"]), st.cp.unwrap());
+    assert_eq!(f(&v["speedOfSound"]), st.sound_speed.unwrap());
+    assert_eq!(f(&v["viscosity"]), tr.mu.unwrap());
+    assert_eq!(f(&v["thermalConductivity"]), tr.k.unwrap());
+    let pk = st.partial_pressures();
+    for (i, name) in ["Helium", "Nitrogen"].iter().enumerate() {
+        assert_eq!(f(&v[format!("{name}.massFraction")]), y[i]);
+        assert_eq!(f(&v[format!("{name}.moleFraction")]), st.mole_fractions[i]);
+        assert_eq!(f(&v[format!("{name}.partialPressure")]), pk[i]);
+        assert!(v[format!("{name}.condensateFraction")].is_null(), "{v}");
+    }
+    // Mole fractions in give the same state as the mass fractions they
+    // convert to: x_He = (Y/M)_He / Σ Y/M, so the round trip agrees to the
+    // rounding of the conversion, 1e-12 relative in ρ.
+    let x = st.mole_fractions.clone();
+    let spec = format!("Helium:{},Nitrogen:{}", x[0], x[1]);
+    let m = props_json(&[
+        "--mixture",
+        &spec,
+        "--mole-fractions",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    assert!(((f(&m["density"]) - st.rho) / st.rho).abs() < 1e-12, "{m}");
+    // Partial pressures in: the pressure is their sum, to the 1e-13
+    // relative residual of each component's (p_k, T) density root.
+    let pp = props_json(&[
+        "--mixture",
+        "Helium:1e5,Nitrogen:1e5",
+        "--partial-pressures",
+        "-T",
+        "300",
+    ]);
+    assert!((f(&pp["pressure"]) - 2e5).abs() < 1e-7, "{pp}");
+    assert!(
+        (f(&pp["Helium.partialPressure"]) - 1e5).abs() < 1e-7,
+        "{pp}"
+    );
+}
+
+#[test]
+fn a_mixture_with_one_present_component_prints_the_pure_fluid() {
+    // Reference: `fluids props Nitrogen --backend heos` at 50 bar, 300 K.
+    // Tolerance: the printed precision (10 significant digits); Dalton's
+    // law at Y_He = 0 is pure nitrogen, up to the 1e-13 relative pressure
+    // residual of the mixture's density root.
+    let rows = |args: &[&str]| -> Vec<(String, String)> {
+        let out = run(args);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        out.stdout
+            .lines()
+            .filter_map(|l| {
+                let mut it = l.split_whitespace();
+                Some((it.next()?.to_string(), it.next()?.to_string()))
+            })
+            .collect()
+    };
+    let pure = rows(&[
+        "fluids",
+        "props",
+        "Nitrogen",
+        "--backend",
+        "heos",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    let mix = rows(&[
+        "fluids",
+        "props",
+        "--mixture",
+        "Helium:0,Nitrogen:1",
+        "-P",
+        "50e5",
+        "-T",
+        "300",
+    ]);
+    assert_eq!(pure.len(), 10, "{pure:?}");
+    for (name, value) in &pure {
+        let got = mix
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("{name} missing from {mix:?}"));
+        assert_eq!(&got.1, value, "{name}");
+    }
+}
+
+#[test]
+fn a_fogged_mixture_reports_its_condensate() {
+    // He + N2O at 6 MPa, 293 K, Y_He = 0.005: helium carries about 0.96 MPa,
+    // so N2O sits at its vapor pressure (about 5.04 MPa, CoolProp HEOS) at a
+    // partial density of about 314 kg/m³, between the saturated vapor
+    // (157 kg/m³) and liquid (786 kg/m³) densities. Lever rule:
+    // 1 − q = (1/ρ_v − 1/ρ_k)/(1/ρ_v − 1/ρ_l) ≈ 0.62.
+    let v = props_json(&[
+        "--mixture",
+        "Helium:0.005,NitrousOxide:0.995",
+        "-P",
+        "6e6",
+        "-T",
+        "293",
+    ]);
+    let c = f(&v["NitrousOxide.condensateFraction"]);
+    assert!((c - 0.62).abs() < 0.02, "{v}");
+    assert!(v["Helium.condensateFraction"].is_null());
+    let p_n2o = f(&v["NitrousOxide.partialPressure"]);
+    assert!((p_n2o - 5.04e6).abs() < 0.01e6, "{p_n2o}");
+    // Wilke's rule over helium and the NISTIR 8209 N2O viscosity.
+    assert!(f(&v["viscosity"]) > 0.0, "{v}");
+    // Xenon has no HEOS viscosity model: unavailable, never 0.
+    let text = run(&[
+        "fluids",
+        "props",
+        "--mixture",
+        "Helium:0.5,Xenon:0.5",
+        "-P",
+        "1e5",
+        "-T",
+        "300",
+    ]);
+    assert_eq!(text.code, 0);
+    assert!(
+        text.stdout.contains("n/a (no viscosity model for Xenon)"),
+        "{}",
+        text.stdout
+    );
+}
+
+#[test]
+fn mixture_input_errors_exit_2() {
+    let bad = |args: &[&str], message: &str| {
+        let mut a = vec!["fluids", "props", "--mixture"];
+        a.extend_from_slice(args);
+        let out = run(&a);
+        assert_eq!(out.code, 2, "{args:?}: {}", out.stdout);
+        assert!(out.stderr.contains(message), "{args:?}: {}", out.stderr);
+    };
+    let pt = ["-P", "1e6", "-T", "300"];
+    let with = |spec: &'static str, rest: &[&'static str]| {
+        let mut a = vec![spec];
+        a.extend_from_slice(rest);
+        a
+    };
+    bad(
+        &with("Unobtainium:1", &pt),
+        "\"Unobtainium\" is not a CoolProp HEOS fluid",
+    );
+    bad(
+        &with("Helium:0.5,Nitrogen:0.6", &pt),
+        "mass fractions sum to 1.1",
+    );
+    bad(
+        &with("Helium:-0.1,Nitrogen:1.1", &pt),
+        "must be finite and not negative",
+    );
+    bad(&with("Helium=1", &pt), "expected NAME:VALUE");
+    bad(&with("Helium:x", &pt), "\"x\" is not a number");
+    bad(&with("Helium:0.5,Helium:0.5", &pt), "listed twice");
+    bad(&["Helium:0.5,Nitrogen:0.5", "-T", "300"], "needs -P");
+    bad(
+        &[
+            "Helium:1e5,Nitrogen:1e5",
+            "--partial-pressures",
+            "-P",
+            "2e5",
+            "-T",
+            "300",
+        ],
+        "takes -T and no -P",
+    );
+    bad(
+        &with(
+            "Helium:0.5,Nitrogen:0.5",
+            &["-P", "1e6", "-T", "300", "--backend", "tabular"],
+        ),
+        "evaluated on HEOS",
+    );
+    // Arguments that do not apply to a mixture are usage errors.
+    bad(
+        &with(
+            "Nitrogen:1",
+            &["-P", "1e6", "-T", "300", "--prop", "density"],
+        ),
+        "cannot be used with",
     );
 }
 
@@ -1336,4 +1692,29 @@ fn fluids_props_reports_and_selects_the_backend() {
     assert_eq!(w["backend"], "heos");
     let (a, b) = (f(&v["density"]), f(&w["density"]));
     assert!((a - b).abs() <= 1e-7 * b, "{a} vs {b}");
+}
+
+#[test]
+fn the_summary_lists_tanks_and_the_csv_their_histories() {
+    let out = run(&[
+        "solve",
+        "example:n2o-self-pressurizing-feed-two-zone-tank",
+        "-q",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let row = out
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("runTank"))
+        .expect("a tank row");
+    assert!(row.ends_with("lower (liquid depleted)"), "{row}");
+    let csv = run(&[
+        "solve",
+        "example:n2o-self-pressurizing-feed-two-zone-tank",
+        "--csv",
+        "-q",
+    ]);
+    let header = csv.stdout.lines().next().unwrap();
+    assert!(header.contains("tank.runTank.fillFraction"));
+    assert!(header.contains("tank.runTank.liquidDepleted"));
 }

@@ -57,8 +57,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use openflume_heos::{HeosState, InputPair, Param, Phase, TabularState};
 
 use cache::ShardedGenCache;
-use cache::key_bits;
-pub use cache::{GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY};
+pub use cache::{GenCacheMap, LruMap, PROPERTY_CACHE_CAPACITY, key_bits};
 pub use jsfmt::{to_exponential as js_to_exponential, to_fixed as js_to_fixed};
 use jsfmt::{to_exponential, to_fixed};
 use pool::{PooledState, StatePool, lock};
@@ -94,21 +93,7 @@ pub struct FluidCacheSizes {
 }
 
 /// Saturation-curve pressure slopes (`satDerivCache` value).
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct SatDerivs {
-    /// dTsat/dP along the saturation curve [K/Pa].
-    dtsat: f64,
-    /// dh_f/dP (saturated-liquid enthalpy slope).
-    dhf: f64,
-    /// dh_g/dP (saturated-vapor enthalpy slope; sign is fluid/pressure
-    /// dependent: negative for N2/N2O/H2 here, positive for Water below
-    /// ~3 MPa).
-    dhg: f64,
-    /// dρ_f/dP.
-    drhof: f64,
-    /// dρ_g/dP.
-    drhog: f64,
-}
+type SatDerivs = super::SatDerivatives;
 
 /// FUSED `(P, h)` cache entry: one key serves all three entry points.  Fields
 /// fill progressively (`state_ph` populates `st` and `u` together, and — for
@@ -1416,6 +1401,11 @@ impl<S: EosState> FluidModel for EosFluid<S> {
     fn saturation_property(&self, p: f64, prop: SatProperty) -> FluidResult<f64> {
         self.require_positive_p(sat_operation(prop), p)?;
         Ok(self.get_sat_props(p)?.get(prop))
+    }
+
+    fn saturation_derivatives(&self, p: f64) -> FluidResult<super::SatDerivatives> {
+        self.require_positive_p("saturationDerivatives", p)?;
+        self.get_sat_derivs(p)
     }
 
     fn saturation_pressure(&self, t: f64) -> FluidResult<f64> {

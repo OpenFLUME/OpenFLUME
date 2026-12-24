@@ -70,7 +70,7 @@ fn resolve(
         result,
         live_result: live,
         running,
-        color_by: by,
+        color_by: by.map(Into::into),
         time_index,
         result_stale: stale,
         domain_override: over,
@@ -510,11 +510,23 @@ fn fill_for_canvas_prefers_data_then_muted_then_base() {
         base
     );
     assert_eq!(
-        fill_for_canvas(P, None, Some((0.0, 2.0)), MAG, base),
+        fill_for_canvas(
+            P.map(ColorQuantity::from).as_ref(),
+            None,
+            Some((0.0, 2.0)),
+            MAG,
+            base
+        ),
         RAMP_MUTED
     );
     assert_eq!(
-        fill_for_canvas(P, Some(0.0), Some((0.0, 2.0)), MAG, base),
+        fill_for_canvas(
+            P.map(ColorQuantity::from).as_ref(),
+            Some(0.0),
+            Some((0.0, 2.0)),
+            MAG,
+            base
+        ),
         ColorMap::Magnitude.sample(0.0)
     );
 }
@@ -524,7 +536,7 @@ fn options_are_every_registered_field_once_and_groups_use_the_first_carrying_ent
     let opts = color_by_options();
     let names: std::collections::HashSet<_> = opts.iter().map(|o| o.field).collect();
     assert_eq!(names.len(), opts.len());
-    assert_eq!(opts.len(), 42);
+    assert_eq!(opts.len(), 44);
     let groups = color_by_groups();
     assert_eq!(
         groups.iter().map(|g| g.0).collect::<Vec<_>>(),
@@ -641,4 +653,123 @@ mod range_editor {
             }
         }
     }
+}
+
+// ── mixture composition ─────────────────────────────────────────────────
+
+/// n1 holds He–N₂ in steady state, n2 is pure: a fixture of `base_config`.
+fn steady_mixture() -> SolveOutput {
+    let mut v = serde_json::to_value(match steady() {
+        SolveOutput::Steady(s) => *s,
+        SolveOutput::Transient(_) => unreachable!(),
+    })
+    .unwrap();
+    let n1 = &mut v["nodes"]["n1"];
+    n1["massFractions"] = json!({ "he": 0.25, "n2": 0.75 });
+    n1["moleFractions"] = json!({ "he": 0.7, "n2": 0.3 });
+    n1["partialPressures"] = json!({ "he": 1.33e5, "n2": 0.57e5 });
+    n1["condensateFractions"] = json!({ "he": 0.0, "n2": 0.0 });
+    SolveOutput::Steady(Box::new(serde_json::from_value(v).unwrap()))
+}
+
+fn by(q: ColorQuantity, result: Option<&SolveOutput>) -> ColorData {
+    resolve_color_data(&ColorInputs {
+        config: &base_config(),
+        result,
+        live_result: None,
+        running: false,
+        color_by: Some(q),
+        time_index: None,
+        result_stale: false,
+        domain_override: None,
+    })
+}
+
+#[test]
+fn a_composition_quantity_paints_the_nodes_that_carry_its_component() {
+    let r = steady_mixture();
+    let pp = by(
+        ColorQuantity::of_component(ChannelField::PartialPressure, "he"),
+        Some(&r),
+    );
+    assert_eq!(pp.node_values["n1"], 1.33e5);
+    assert!(!pp.node_values.contains_key("n2"), "a pure node is muted");
+    assert!(pp.branch_values.is_empty() && pp.solid_values.is_empty());
+    assert_eq!(pp.label, "Partial pressure (he)");
+    assert_eq!(pp.unit_kind, QuantityKind::Pressure);
+    assert_eq!(pp.data_mode, DataMode::Results);
+    // A fraction keeps its physical [0, 1] domain.
+    let y = by(
+        ColorQuantity::of_component(ChannelField::MassFraction, "n2"),
+        Some(&r),
+    );
+    assert_eq!(y.node_values["n1"], 0.75);
+    assert_eq!(y.domain, (0.0, 1.0));
+    assert_eq!(y.unit_kind, QuantityKind::Dimensionless);
+    assert_eq!(y.label, "Mass fraction (n2)");
+    // A component no node carries, and the time before a run: no values.
+    let none = by(
+        ColorQuantity::of_component(ChannelField::MassFraction, "o2"),
+        Some(&r),
+    );
+    assert!(!none.has_data);
+    let before = by(
+        ColorQuantity::of_component(ChannelField::MassFraction, "he"),
+        None,
+    );
+    assert!(!before.has_data);
+    assert_eq!(before.data_mode, DataMode::None);
+}
+
+#[test]
+fn a_transient_composition_is_read_at_the_time_step() {
+    let mut v = serde_json::to_value(match transient() {
+        SolveOutput::Transient(t) => *t,
+        SolveOutput::Steady(_) => unreachable!(),
+    })
+    .unwrap();
+    v["nodes"]["n2"]["condensateFractions"] = json!({ "n2": [0.0, 0.2, 0.4] });
+    let r = SolveOutput::Transient(Box::new(serde_json::from_value(v).unwrap()));
+    let q = ColorQuantity::of_component(ChannelField::CondensateFraction, "n2");
+    let at = |i| {
+        resolve_color_data(&ColorInputs {
+            config: &base_config(),
+            result: Some(&r),
+            live_result: None,
+            running: false,
+            color_by: Some(q.clone()),
+            time_index: Some(i),
+            result_stale: false,
+            domain_override: None,
+        })
+        .node_values["n2"]
+    };
+    assert_eq!(at(1), 0.2);
+    assert_eq!(at(2), 0.4);
+}
+
+#[test]
+fn the_picker_offers_each_component_of_each_composition_field() {
+    let r = steady_mixture();
+    let labels: Vec<String> = composition_color_options(Some(&r))
+        .iter()
+        .map(ColorQuantity::label)
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Mass fraction (he)",
+            "Mass fraction (n2)",
+            "Mole fraction (he)",
+            "Mole fraction (n2)",
+            "Partial pressure (he)",
+            "Partial pressure (n2)",
+            "Condensate fraction (he)",
+            "Condensate fraction (n2)",
+        ]
+    );
+    assert!(composition_color_options(Some(&steady())).is_empty());
+    assert!(composition_color_options(None).is_empty());
+    // The per-field groups keep leaving the composition fields out.
+    assert!(color_by_options().iter().all(|o| !o.field.is_composition()));
 }

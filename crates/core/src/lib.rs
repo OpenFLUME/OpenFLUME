@@ -29,6 +29,7 @@ pub mod formula_fields;
 pub mod geometry;
 pub mod graph;
 pub mod heat_pipe;
+pub mod isolation;
 pub mod js_compat;
 pub mod logic_runtime;
 /// Deterministic elementary functions, JavaScript family: V8's `Math.*`

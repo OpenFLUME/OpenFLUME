@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use openflume_core::fluids::FluidModelExt;
+use openflume_core::math::DetMath;
 
 use super::charts::{Legend, LineChart, MarkerShape, Mode, Series, colors as C};
 use super::jsfmt::{exponential, fixed, num};
@@ -116,6 +117,19 @@ fn s2(x: f64) -> String {
 fn sci(x: f64) -> String {
     exponential(x, 1)
 }
+/// The power of ten above a closure residual (energy or mass imbalance of a
+/// converged panel), printed in place of its digits.  The residual is set by
+/// the outer iterate at which the solve certifies, so its digits differ
+/// between the tabular and HEOS backends (TP1A energy 6.5e-6 against 9.0e-6,
+/// mass 0 against 2.0e-16) while the bound is the result.  `floor` keeps a
+/// round-off residual, which may be exactly 0, on a stable decade.
+fn below(x: f64, floor: f64) -> String {
+    format!("1e{}", x.max(floor).dlog10().floor() as i32 + 1)
+}
+/// Round-off floor of a panel's mass imbalance.
+const MASS_ROUND_OFF: f64 = 2.0 * f64::EPSILON;
+/// Smallest energy imbalance printed as its own decade.
+const ENERGY_FLOOR: f64 = 1e-12;
 fn stat_line(s: &ErrorStats) -> String {
     format!(
         "RMS {}, max {}, bias {}",
@@ -722,10 +736,10 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
                             "no"
                         }
                         .to_string(),
-                        sci(r.closure_max),
+                        format!("< {}", below(r.closure_max, ENERGY_FLOOR)),
                         f1(r.q_rej),
                         f1(r.q_flu),
-                        sci(r.mass_max),
+                        format!("< {}", below(r.mass_max, MASS_ROUND_OFF)),
                         f1(r.p_offset_max),
                         f1(r.seconds),
                     ]
@@ -867,8 +881,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
             "Not all panel solves converged. "
         }
         .into(), // 13
-        sci(max_energy),           // 14
-        sci(max_mass),             // 15
+        below(max_energy, ENERGY_FLOOR), // 14
+        below(max_mass, MASS_ROUND_OFF), // 15
         fixed(MRS_GEOMETRY.id / 0.0254, 3), // 16
         table(
             &[
@@ -974,7 +988,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         range(drop_1a),            // 51
         fixed(r54.e_of_hand.bias / r1a.e_of_hand.bias, 1), // 52
         sci(tol16),                // 53
-        sci(close16),              // 54
+        below(close16, ENERGY_FLOOR), // 54
         f2(rms_base4),             // 55
         table(
             &[

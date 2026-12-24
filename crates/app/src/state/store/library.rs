@@ -124,6 +124,7 @@ impl Store {
                 from: from.into(),
                 to: to.into(),
                 initial_mdot: None,
+                draw: None,
                 component,
             },
             Some((local.key.clone(), local.library_entry())),

@@ -22,6 +22,20 @@
       "file": "n2o-self-pressurizing-feed.fn"
     },
     {
+      "slug": "n2o-self-pressurizing-feed-two-zone-tank",
+      "name": "N2O self-pressurizing feed (two-zone tank)",
+      "group": "Propulsion",
+      "mode": "transient",
+      "file": "n2o-self-pressurizing-feed-two-zone-tank.fn"
+    },
+    {
+      "slug": "n2o-helium-pressurized-feed-two-zone-tank",
+      "name": "N2O helium-pressurized feed (two-zone tank)",
+      "group": "Propulsion",
+      "mode": "transient",
+      "file": "n2o-helium-pressurized-feed-two-zone-tank.fn"
+    },
+    {
       "slug": "electric-pump-feed-speed-ramp",
       "name": "Electric pump feed (speed ramp)",
       "group": "Propulsion",
@@ -118,6 +132,13 @@
       "group": "Cryogenics",
       "mode": "transient",
       "file": "lh2-tank-no-vent-fill.fn"
+    },
+    {
+      "slug": "lh2-tank-no-vent-fill-two-zone-tank",
+      "name": "LH2 tank no-vent fill (two-zone tank)",
+      "group": "Cryogenics",
+      "mode": "transient",
+      "file": "lh2-tank-no-vent-fill-two-zone-tank.fn"
     },
     {
       "slug": "extension-cryo-tank-vent-control-transient",

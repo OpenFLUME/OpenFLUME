@@ -146,12 +146,17 @@ equation of state for the fluid. Nothing is fitted.
   their data with ideal flow at the measured throat area) and C_d = 0.61
   for the sharp-edged orifice (the standard high-Reynolds-number value;
   White, *Fluid Mechanics*).
-- **Reference model (not an OpenFLUME closure):** isentropic homogeneous
-  equilibrium flow, G* = max over P of ρ(P, s0)√(2(h0 − h(P, s0))), computed
-  directly from CoolProp and multiplied by the same C_d. It separates the
-  error of each closure's idealization from the non-equilibrium physics that
-  no equilibrium model contains. Its implementation is checked against the
-  ideal-gas critical flux of nitrogen at 300 K (gate test, < 0.5 %).
+- **Reference model, HEM:** isentropic homogeneous equilibrium flow,
+  G* = max over P of ρ(P, s0)√(2(h0 − h(P, s0))), computed directly from
+  CoolProp and multiplied by the same C_d. It separates the error of each
+  closure's idealization from the non-equilibrium physics that no
+  equilibrium model contains. Its implementation is checked against the
+  ideal-gas critical flux of nitrogen at 300 K (gate test, < 0.5 %). HEM is
+  also the law of an `orifice` or `valve` fed by a two-phase node. OpenFLUME
+  applies it only to such inlets, which these data do not contain, so here it
+  remains a reference. OpenFLUME's implementation of the law reproduces the
+  reference to 1e-6 relative from every usable nozzle stagnation state (gate
+  test).
 
 All 378 solves converged.
 
@@ -336,7 +341,7 @@ effect.
 | Nozzles, supercritical, `orifice` | Validation against experiment | Documented disagreement | Over-prediction, median +30 % |
 | Sharp-edged orifice, `orifice` at P_b | Validation against experiment | Validated within the stated range | Subcooled −6.1 % to +1.3 % at C_d = 0.61 |
 | Hord venturi, throat-pressure assumption | Validation against experiment (closure assumption) | Documented disagreement | Cavity 6–55 % below P_v(T0) |
-| HEM reference | Reference model, not OpenFLUME | — | Context only |
+| HEM reference | Reference model; the two-phase-inlet law of `orifice` and `valve`, not tested here at two-phase inlets | — | Context only |
 
 ## Conclusions
 

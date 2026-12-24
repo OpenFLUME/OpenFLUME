@@ -113,7 +113,7 @@ const CHAOTIC_ROW_PREFIXES: &[&str] = &[
     "| 14 trusted rows |",
     "| Subcooled LN₂ |",
     "| OpenFLUME, N = ",
-    "| Rows with stalled steps",
+    "| Rows with steps that did not converge",
     // Representative-subset row of subcooled LH₂ 86.73 psia: its N = 6 knee
     // is branch-sensitive (10⁻¹⁵ perturbations give 50.5–53.7 s;
     // docs/dev/verification-record.md).  Its N = 3 value is still
@@ -207,9 +207,33 @@ fn table6_n3(report: &str, prefix: &str) -> Option<f64> {
     cell.split_whitespace().next()?.parse().ok()
 }
 
+/// Does a unit report a solve that did not converge: a table row with a
+/// value marked `*`, or an item of the list of solves that did not converge?
+pub fn is_non_converged(unit: &str) -> bool {
+    let marked_row = unit.starts_with('|')
+        && unit
+            .as_bytes()
+            .windows(2)
+            .any(|w| w[1] == b'*' && (w[0].is_ascii_digit() || w[0] == b')'));
+    let listed = unit.starts_with("- `")
+        && (unit.contains(": steps that did not converge") || unit.contains("stalled step"));
+    marked_row || listed
+}
+
 /// Compare a regenerated chilldown report with the committed one.
 pub fn compare(old: &str, new: &str, tol: &Tolerances) -> Comparison {
-    let mut cmp = check::compare_markdown_excluding(old, new, tol, &is_chaotic);
+    compare_with(old, new, tol, &is_chaotic)
+}
+
+/// [`compare`] between reports of two real-fluid backends, without the
+/// solves that did not converge (the reason is at
+/// [`Tolerances::cross_backend`]).
+pub fn compare_cross_backend(old: &str, new: &str, tol: &Tolerances) -> Comparison {
+    compare_with(old, new, tol, &|u| is_chaotic(u) || is_non_converged(u))
+}
+
+fn compare_with(old: &str, new: &str, tol: &Tolerances, skip: &dyn Fn(&str) -> bool) -> Comparison {
+    let mut cmp = check::compare_markdown_excluding(old, new, tol, skip);
     for b in SUBCOOLED_LN2_N3_ENSEMBLE {
         cmp.band_checks.push(BandCheck {
             label: format!("{} N = 3 knee [s]", b.row),
@@ -252,6 +276,45 @@ mod tests {
         let sat2 = sat.replace("122.1 (−6.1 %)", "123.0 (−5.4 %)");
         let c = compare(&old, &format!("{sat2}\n{ROW}\n"), &Tolerances::default());
         assert_eq!(c.violations().count(), 2);
+    }
+
+    #[test]
+    fn the_cross_backend_check_leaves_out_only_the_solves_that_did_not_converge() {
+        let flagged = "| LH₂ subcooled | 86.73 | 30 | 54.0* | 51.7* | 50.8* | not run | 1.0 | — |";
+        let listed = "- `t6|subLH2-P136.72|N3|NOK`: steps that did not converge, none stalled";
+        let converged = "| LH₂ saturated 74.97 | 3 | 57.0 | 55.7 | 54.9 | 54.6 | 0.8 | 0.3 |";
+        assert!(is_non_converged(flagged));
+        assert!(is_non_converged(listed));
+        assert!(is_non_converged(
+            "- `dt|subLN2-P61.74|N30|P|dt2.5`: 5 stalled steps"
+        ));
+        assert!(!is_non_converged(converged));
+        assert!(!is_non_converged("- `t6|subLH2-P36.75|N3|P`: failed"));
+        assert!(!is_non_converged("**Shelf and handoff.** 1.0*"));
+        let old = format!("{converged}\n{flagged}\n");
+        let new = format!(
+            "{converged}\n{}\n\n{listed}\n",
+            flagged.replace("50.8*", "50.3*").replace("1.0 |", "1.4 |")
+        );
+        // (No subcooled-LN₂ rows here, so only the digits and text decide.)
+        let digits_and_text_agree =
+            |c: &Comparison| c.violations().count() == 0 && c.text_diffs.is_empty();
+        let c = compare_cross_backend(&old, &new, &Tolerances::cross_backend());
+        assert!(digits_and_text_agree(&c), "{}", c.summary());
+        // The same-backend check still compares them.
+        assert!(!digits_and_text_agree(&compare(
+            &old,
+            &new,
+            &Tolerances::default()
+        )));
+        // A converged row is still compared across backends.
+        let moved = converged.replace("55.7", "55.2");
+        let c = compare_cross_backend(
+            &old,
+            &format!("{moved}\n{flagged}\n"),
+            &Tolerances::cross_backend(),
+        );
+        assert!(!digits_and_text_agree(&c));
     }
 
     #[test]

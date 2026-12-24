@@ -150,7 +150,7 @@ The solver lifecycle is identical in structure to the TT-WF `fWet`/latch lifecyc
   - `dt` = accepted step size ⇒ the conservative commit of §2 (two half-step commits on the adaptive path), then the snapshot is appended to `TransientResult.fluidFront`.
 - Aborted runs return partial results sliced consistently (histories always align 1:1 with `times`).
 
-Because the state is not in `StepState`, adaptive trial cloning needs nothing new: rejected trials never reach the commit call. The `commitCount` diagnostic equals the number of accepted steps (one commit per accepted step, never more).
+Because the state is not in `StepState`, adaptive trial cloning needs nothing new: rejected trials never reach the commit call. The `commitCount` diagnostic equals the number of accepted steps (one commit per accepted step, never more). A fixed step that does not converge commits nothing: its history entry repeats the previous one, and the next commit starts from the node masses of the last commit, so the tracer budget does not close over that pair of steps.
 
 ## 6. Verification summary
 

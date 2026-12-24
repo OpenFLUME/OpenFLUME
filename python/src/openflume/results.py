@@ -37,7 +37,7 @@ def _array(values: list[Any]) -> Any:
     return numpy.asarray(values)
 
 
-_SERIES_TABLES = ("nodes", "branches", "solidNodes", "conductors", "junctions", "interfaces", "shafts")
+_SERIES_TABLES = ("nodes", "branches", "solidNodes", "conductors", "junctions", "interfaces", "tanks", "shafts")
 
 
 class _Result(Mapping[str, Any]):
@@ -90,6 +90,10 @@ class _Result(Mapping[str, Any]):
     @property
     def interfaces(self) -> dict[str, dict[str, Any]]:
         return self.raw.get("interfaces") or {}
+
+    @property
+    def tanks(self) -> dict[str, dict[str, Any]]:
+        return self.raw.get("tanks") or {}
 
     @property
     def shafts(self) -> dict[str, dict[str, Any]]:
@@ -194,7 +198,8 @@ class TransientResult(_Result):
 
     ``times`` [s] holds every accepted step; every per-entity history
     (``nodes[id]["pressure"]``, ``branches[id]["mdot"]``, ...) is aligned 1:1
-    with it.
+    with it.  A branch with a ``draw`` also carries ``drawnEnthalpy`` [J/kg]
+    and ``drawnQuality`` of the stream it takes from its node.
     """
 
     mode = "transient"
@@ -208,11 +213,23 @@ class TransientResult(_Result):
     def stats(self) -> dict[str, Any]:
         return dict(self.raw.get("stats") or {})
 
+    @property
+    def step_converged(self) -> list[bool] | None:
+        """Per-step convergence flags (``raw["stepConverged"]``).
+
+        ``step_converged[n]`` is True when the step ending at ``times[n + 1]``
+        met the convergence bar; ``converged`` is True when all of them are.
+        A step that missed the bar holds its best iterate. None for adaptive
+        stepping, which keeps only the steps it accepts.
+        """
+        flags = self.raw.get("stepConverged")
+        return [bool(f) for f in flags] if flags is not None else None
+
     def series(self, entity_id: str, quantity: str, *, kind: str | None = None) -> Any:
         """One history, e.g. ``series("tank", "pressure")`` or ``series("orifice", "mdot")``.
 
         ``kind`` (``"nodes"``, ``"branches"``, ``"solidNodes"``, ``"conductors"``,
-        ``"junctions"``, ``"interfaces"``, ``"shafts"``) is only needed when ids collide
+        ``"junctions"``, ``"interfaces"``, ``"tanks"``, ``"shafts"``) is only needed when ids collide
         across kinds.
         Returns a numpy array when numpy is installed, else a list.
         """

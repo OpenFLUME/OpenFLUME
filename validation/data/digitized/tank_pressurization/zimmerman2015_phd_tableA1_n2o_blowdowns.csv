@@ -1,0 +1,30 @@
+# ---
+# dataset: zimmerman2015_phd_tableA1_n2o_blowdowns
+# source: Zimmerman, J.E., "Self-Pressurizing Propellant Tank Dynamics,"
+#   PhD dissertation, Stanford University, 2015 (CC BY-NC 3.0).
+#   Appendix A, Table A.1 "Test parameters table", printed p. 319 (PDF p. 353).
+#   PDF: https://stacks.stanford.edu/file/druid:ds271zh2987/main_adob-augmented.pdf
+#   (purl https://purl.stanford.edu/ds271zh2987)
+# context: the five N2O rows of Table A.1 (the CO2 rows are omitted).
+#   Vessels: quartz tube, ID 25.4 mm, OD 38.1 mm, open internal length
+#   356.9 mm, 0.1808 L (0.1845 L with the entrance and exit tubing), printed
+#   p. 87; flat glass gauge (Penberthy 2TLC8, 316 SS, borosilicate windows),
+#   mean cross-section 1103 mm2, internal length 641 mm, 1.233 L (1.239 L with
+#   tubing), wall about 12 mm, printed p. 90. Bottom outlet through an
+#   O'Keefe orifice venting to atmosphere immediately downstream of the valve
+#   (printed p. 95); orifice length and L/D in Table 3.4 (printed p. 94).
+#   Ti is the mean initial temperature. t_LRO is the time of liquid run-out,
+#   P_LRO the pressure there; P_min and P_max are the minimum and the
+#   following maximum of the early pressure recovery. Test 287 lists no t_min
+#   or t_max (N/A in the table); the time columns are omitted here.
+# columns: test,vessel,fluid,orifice_d_mm,fill_pct,Ti_C,tLRO_s,Pi_MPa,
+#   PLRO_MPa,Pmin_MPa,Pmax_MPa
+# notes: transcribed from the text layer and checked against the page image.
+# extracted: 2026-12-22
+# ---
+test,vessel,fluid,orifice_d_mm,fill_pct,Ti_C,tLRO_s,Pi_MPa,PLRO_MPa,Pmin_MPa,Pmax_MPa
+275,Quartz,N2O,0.5588,83.3,20.39,14.600,5.004,3.584,4.616,4.713
+281,Quartz,N2O,0.8128,82.8,19.54,7.171,4.937,3.385,4.331,4.468
+287,Quartz,N2O,0.8128,82.7,28.45,6.388,6.103,4.131,5.533,5.554
+279,Quartz,N2O,1.3208,83.4,10.75,3.247,4.251,2.657,3.247,3.365
+289,Glass Gauge,N2O,2.2606,82.7,19.12,5.922,5.045,3.609,4.409,4.646

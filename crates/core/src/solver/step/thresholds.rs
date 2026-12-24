@@ -29,6 +29,21 @@ pub(super) const CERTIFY_FLOOR_POWER: f64 = 1e4;
 /// Converged steps sit at ~1e-5…1e-4, stalled ones at ~0.1…10, so the bar
 /// sits inside a ~1000× separation.
 pub(super) const CERTIFY_SCALED_BAR_FACTOR: f64 = 1e3;
+/// Relative resolution of a node's mass content over a step, below which
+/// the mass-balance gate (`certification::mass_balance_mismatch`) sees no
+/// imbalance.  A converged closed node at rest leaves its mass row at the
+/// precision of its density: up to 3.8 ulps of ρV/dt single-phase (the
+/// cryogenic vent-control tank behind its closed vent, both real-fluid
+/// backends) and up to 6.5e-14 (290 ulps) for HEOS inside the dome (the
+/// sealed K-Site LH₂ tank of the self-pressurization report).  1e-12 sits
+/// 15 times above the dome measurement; the frozen steps of issue #91 sit
+/// at 1.5e-3 of the content.
+pub(super) const MASS_CONTENT_RESOLUTION: f64 = 1e-12;
+/// Smallest tie heat \[W\] a fluid node's wall-tie mismatch is judged
+/// against (`thermal::convection_mismatch`): the 1 W lower bound of the
+/// Newton energy-row scale, so a tie carrying almost no heat is held to an
+/// absolute mismatch of `tol`·CERTIFY_SCALED_BAR_FACTOR watts.
+pub(super) const TIE_HEAT_GUARD: f64 = 1.0;
 /// Outer state-settling bars, as multiples of `tol`: Δh \[J/kg\] with any
 /// node in the dome, Δh in a real-fluid network, ΔT \[K\] in an analytic one.
 pub(super) const SETTLE_FACTOR_TWO_PHASE: f64 = 1e6;

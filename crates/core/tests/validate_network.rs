@@ -485,7 +485,21 @@ mod transient_step_count_validation {
 
     #[test]
     fn the_solver_returns_a_typed_error_when_validation_is_bypassed() {
+        // A transient model: solve_transient validates it and refuses it.
         let cfg = decode_network_config(&fixed(1e-6, 1e12)).unwrap();
+        let err = solve_transient(&cfg, TransientOptions::default()).unwrap_err();
+        assert!(
+            matches!(&err, SolverError::InvalidModel { issues }
+                if issues.iter().any(|i| i.to_string().contains("fixed time steps"))),
+            "{err}"
+        );
+        // A steady model passes validation without the transient checks; run
+        // with the transient solver (`solve --mode transient`), the step
+        // count guard itself returns the typed error.
+        let mut steady = fixed(1e-6, 1e12);
+        steady["settings"]["mode"] = json!("steady");
+        assert!(validate(&steady).is_empty(), "{:?}", validate(&steady));
+        let cfg = decode_network_config(&steady).unwrap();
         let err = solve_transient(&cfg, TransientOptions::default()).unwrap_err();
         assert!(
             matches!(

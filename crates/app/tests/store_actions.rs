@@ -80,7 +80,8 @@ fn duplicates_selected_nodes_with_internal_edges_reminted_ids_offset_and_copy_la
             branches: 1,
             conductors: 0,
             interfaces: 0,
-            shafts: 0
+            shafts: 0,
+            tanks: 0
         })
     );
     let c = s.config();
@@ -126,7 +127,8 @@ fn partial_selections_do_not_duplicate_dangling_edges() {
             branches: 0,
             conductors: 0,
             interfaces: 0,
-            shafts: 0
+            shafts: 0,
+            tanks: 0
         })
     );
     assert_eq!(s.config().branches.len(), 1);
@@ -147,7 +149,8 @@ fn a_single_selected_branch_duplicates_as_a_parallel_branch() {
             branches: 1,
             conductors: 0,
             interfaces: 0,
-            shafts: 0
+            shafts: 0,
+            tanks: 0
         })
     );
     let c = s.config();

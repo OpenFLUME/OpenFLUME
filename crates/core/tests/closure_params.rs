@@ -547,9 +547,14 @@ mod convection_closure_plumbing {
         let p = 5e5;
         let sat = fluid.saturation(p).unwrap();
         let h_mix = 0.5 * (sat.hf + sat.hg);
+        // A 1 m pipe: the dome piece then takes 7.1 kW at the default
+        // coefficient and 14 kW doubled, both short of the 17 kW that dries
+        // out 0.2 kg/s at quality 0.5, so Q = h·πDL·(T_w − T_sat) is linear in
+        // the coefficient.  At 10 m the stream dries out within the pipe and
+        // the heat is capped by ṁ (h_g − h_in) plus the vapor's share.
         let mk = |closure: Option<&ResolvedClosureParams>| {
             HeatedPipe::new(
-                10.0,
+                1.0,
                 0.015875,
                 1.5e-6,
                 0.0,
@@ -575,6 +580,10 @@ mod convection_closure_plumbing {
             ..Default::default()
         }));
         let q2 = heat(&mk(Some(&doubled)));
+        assert!(
+            q2 < 0.2 * (sat.hg - h_mix),
+            "the doubled case stays in the dome"
+        );
         assert!((q2 / q0 - 2.0).abs() < 1e-12);
     }
 

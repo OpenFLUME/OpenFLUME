@@ -7,6 +7,7 @@ use egui::accesskit::Toggled;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use openflume_app::state::channels::ChannelField;
+use openflume_app::state::color_data::ColorQuantity;
 use openflume_app::state::examples::example_by_slug;
 use openflume_app::state::selection::Selection;
 use openflume_app::state::store::Store;
@@ -57,7 +58,7 @@ fn a_steady_run_opens_the_dock_with_tables_and_colours_by_pressure() {
     h.get_by_label_contains("Junction: P (kPa) 283.9");
     assert_eq!(
         h.state().store.results().color_by,
-        Some(ChannelField::Pressure),
+        Some(ChannelField::Pressure.into()),
         "Run colors the canvas by pressure"
     );
     assert!(chip_on(&h, "Color by Pressure"));
@@ -114,16 +115,22 @@ fn clicking_a_colour_chip_recolours_and_the_choice_survives_the_next_run() {
     run(&mut h);
     h.get_by_label("Color by Mass flow").click();
     h.run_steps(3);
-    assert_eq!(h.state().store.results().color_by, Some(ChannelField::Mdot));
+    assert_eq!(
+        h.state().store.results().color_by,
+        Some(ChannelField::Mdot.into())
+    );
     assert!(chip_on(&h, "Color by Mass flow"));
     assert!(!chip_on(&h, "Color by Pressure"));
     h.get_by_label("Color by ΔP").click();
     h.run_steps(3);
-    assert_eq!(h.state().store.results().color_by, Some(ChannelField::DP));
+    assert_eq!(
+        h.state().store.results().color_by,
+        Some(ChannelField::DP.into())
+    );
     run(&mut h);
     assert_eq!(
         h.state().store.results().color_by,
-        Some(ChannelField::DP),
+        Some(ChannelField::DP.into()),
         "the user's choice wins over Run's default"
     );
 }
@@ -141,7 +148,7 @@ fn the_quality_chip_is_offered_only_for_a_two_phase_result() {
     h.run_steps(3);
     assert_eq!(
         h.state().store.results().color_by,
-        Some(ChannelField::Quality)
+        Some(ChannelField::Quality.into())
     );
 }
 
@@ -224,7 +231,7 @@ fn the_chilldown_opens_on_temperature_and_colours_by_it() {
     );
     assert_eq!(
         h.state().store.results().color_by,
-        Some(ChannelField::Temperature),
+        Some(ChannelField::Temperature.into()),
         "the color follows the opening view"
     );
     for wall in ["Wall 1", "Wall 6", "Wall 11", "Wall 15", "Wall 20"] {
@@ -427,4 +434,59 @@ fn space_over_the_dock_plays_and_pauses_and_playback_goes_idle_at_the_end() {
     std::thread::sleep(std::time::Duration::from_millis(400));
     let frames = h.try_run().expect("idle after playback");
     assert!(frames <= 10, "{frames} frames");
+}
+
+/// A He–N₂ stream through a heated pipe into a node vented to 1 bar.
+fn mixture_app() -> StudioApp {
+    let heos = |name: &str| serde_json::json!({ "model": "realFluid", "params": { "fluidName": name, "backend": "heos" } });
+    let y = serde_json::json!({ "he": 0.2, "n2": 0.8 });
+    let config = decode(serde_json::json!({
+        "meta": { "name": "mixture", "version": 2 },
+        "settings": { "mode": "steady", "tolerance": 1e-8, "maxIterations": 200 },
+        "fluid": heos("Nitrogen"),
+        "fluids": {
+            "he": heos("Helium"),
+            "n2": heos("Nitrogen"),
+            "gas": { "model": "realMixture", "params": { "components": ["he", "n2"] } }
+        },
+        "nodes": [
+            { "id": "inlet", "type": "boundary", "x": 0, "y": 0, "pressure": 2e5, "temperature": 300, "fluid": "gas", "massFractions": y },
+            { "id": "mid", "type": "internal", "x": 200, "y": 0, "volume": 1e-3, "pressure": 1.5e5, "temperature": 350, "fluid": "gas", "massFractions": y },
+            { "id": "out", "type": "boundary", "x": 400, "y": 0, "pressure": 1e5, "temperature": 300, "fluid": "gas", "massFractions": y }
+        ],
+        "branches": [
+            { "id": "hp", "from": "inlet", "to": "mid", "component": { "type": "heatedPipe",
+              "length": 1.0, "diameter": 0.01, "roughness": 1e-6, "ua": 2.0, "wallTemperature": 400.0 } },
+            { "id": "vent", "from": "mid", "to": "out", "component": { "type": "orifice", "area": 2e-5, "cd": 0.6 } }
+        ]
+    }));
+    let mut store = Store::in_memory();
+    store.load_example(config);
+    StudioApp::with_store(Box::new(TestPlatform::default()), store)
+}
+
+#[test]
+fn more_colors_the_canvas_by_a_mixture_component() {
+    let mut h = harness(mixture_app());
+    h.run_steps(2);
+    run(&mut h);
+    assert!(h.state().store.results().result.is_some());
+    h.get_by_label("More color quantities").click();
+    h.run_steps(3);
+    h.get_by_label("Composition").scroll_to_me();
+    h.run_steps(3);
+    h.get_by_label("Mass fraction (he)").click();
+    h.run_steps(3);
+    let he = ColorQuantity::of_component(ChannelField::MassFraction, "he");
+    assert_eq!(h.state().store.results().color_by, Some(he));
+    assert!(!chip_on(&h, "Color by Pressure"));
+    // The More menu is named by its quantity, as a chip is, and selected.
+    assert!(h.query_by_label("More color quantities").is_none());
+    assert!(chip_on(&h, "Color by Mass fraction (he)"));
+    // Back on a chip it is the plain More menu again.
+    h.get_by_label("Color by Pressure").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Color by Mass fraction (he)").is_none());
+    let more = h.get_by_label("More color quantities");
+    assert_ne!(more.accesskit_node().is_selected(), Some(true));
 }

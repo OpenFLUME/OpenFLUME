@@ -20,8 +20,8 @@ use std::fmt;
 use thiserror::Error;
 
 use crate::schema::{
-    BranchId, ComponentKind, ConductorId, ConductorKind, FluidModelKind, InterfaceId,
-    InterfaceKind, NodeId,
+    BranchId, ComponentKind, ConductorId, ConductorKind, DrawEnd, FluidModelKind, InterfaceId,
+    InterfaceKind, NodeId, TankId,
 };
 
 /// The kind of document entity an issue can be attributed to.  Each kind has
@@ -35,6 +35,7 @@ pub enum EntityKind {
     Group,
     Note,
     Interface,
+    Tank,
 }
 
 impl EntityKind {
@@ -48,6 +49,7 @@ impl EntityKind {
             EntityKind::Group => "group",
             EntityKind::Note => "note",
             EntityKind::Interface => "interface",
+            EntityKind::Tank => "tank",
         }
     }
 
@@ -228,6 +230,55 @@ pub enum ComponentProblem {
     TurbineVelocityRatio,
 }
 
+/// What is wrong with a `realMixture` spec: the text after its label.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MixtureSpecProblem {
+    #[error("params.{key} is not a realMixture parameter (expected components, mixingRule)")]
+    UnknownParam { key: String },
+    #[error("params.components must be a non-empty list of named realFluid fluids")]
+    Components,
+    #[error("component \"{component}\" is not a named realFluid fluid")]
+    UnknownComponent { component: String },
+    #[error("component \"{component}\" is listed twice")]
+    DuplicateComponent { component: String },
+    #[error("components \"{first}\" and \"{second}\" are the same substance ({substance})")]
+    SameSubstance {
+        first: String,
+        second: String,
+        substance: String,
+    },
+    #[error("params.mixingRule must be \"dalton\", got {got}")]
+    MixingRule { got: String },
+}
+
+/// What is wrong with the composition of a `realMixture` node: the text
+/// after the node.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MixtureCompositionProblem {
+    #[error("needs massFractions or partialPressures (keyed by component name)")]
+    Missing,
+    #[error("takes massFractions or partialPressures, not both")]
+    Both,
+    #[error("{field} key \"{key}\" is not a component of the mixture (components: {components})")]
+    UnknownKey {
+        field: &'static str,
+        key: String,
+        components: String,
+    },
+    #[error("{field}.{key} must be a finite non-negative number")]
+    Value { field: &'static str, key: String },
+    #[error("{field} needs a positive entry")]
+    AllZero { field: &'static str },
+    #[error("partialPressures needs a temperature")]
+    PartialPressuresNeedTemperature,
+    #[error("partialPressures sets the pressure (their sum); remove pressure")]
+    PartialPressuresWithPressure,
+    #[error(
+        "partialPressures applies to internal nodes; give a boundary its pressure and massFractions"
+    )]
+    PartialPressuresOnBoundary,
+}
+
 /// One semantic validation problem.  `Display` is the user-facing message.
 ///
 /// New variants may be added as more validators are typed.
@@ -274,6 +325,33 @@ pub enum ValidationIssue {
     },
     #[error("Branch {id} initialMdot must be a finite number")]
     BranchInitialMdot { id: BranchId },
+    #[error(
+        "Branch {id} draw.{}: node {node} is a boundary. A boundary holds the state you give it; set its quality to 0 or 1 instead",
+        .end.as_str()
+    )]
+    DrawFromBoundary {
+        id: BranchId,
+        end: DrawEnd,
+        node: NodeId,
+    },
+    #[error(
+        "Branch {id} draw.{}: node {node} holds a {} fluid. A phase can only be drawn from a realFluid node",
+        .end.as_str(),
+        .model.as_str()
+    )]
+    DrawNeedsRealFluid {
+        id: BranchId,
+        end: DrawEnd,
+        node: NodeId,
+        model: FluidModelKind,
+    },
+    #[error(
+        "Branch {id}: a {} branch cannot draw a phase. Draw through a pipe, restriction, valve, flow source, injector or nozzle",
+        .kind.as_str()
+    )]
+    DrawComponentUnsupported { id: BranchId, kind: ComponentKind },
+    #[error("Branch {id} is the other stream of heat exchanger {by} and cannot draw a phase")]
+    DrawOnExchangerStream { id: BranchId, by: BranchId },
     #[error("{} {id} {problem}", .kind.issue_label())]
     Component {
         kind: ComponentKind,
@@ -434,9 +512,149 @@ pub enum ValidationIssue {
     #[error("Node {node}: compliance and gasCushion cannot be combined")]
     NodeComplianceGasCushion { node: NodeId },
     #[error(
-        "Interfaces and wall compliance do not support species transport or the ttWf fluidFront model"
+        "Interfaces, tanks and wall compliance do not support species transport or the ttWf fluidFront model"
     )]
     VariableVolumeUnsupported,
+
+    // ---- two-zone tanks ----
+    #[error("Tank {tank} references missing node: {node}")]
+    TankMissingNode { tank: TankId, node: NodeId },
+    #[error("Tank {id}: liquid and ullage must be two different nodes")]
+    TankSameNode { id: TankId },
+    #[error("Tank {id}: node {node} must be an internal node")]
+    TankNodeNotInternal { id: TankId, node: NodeId },
+    #[error("Tank {id}: node {node} already belongs to tank {other}")]
+    TankNodeShared {
+        id: TankId,
+        node: NodeId,
+        other: TankId,
+    },
+    #[error("Tank {id}: node {node} must hold a realFluid (it holds a {} fluid)", .model.as_str())]
+    TankNeedsRealFluid {
+        id: TankId,
+        node: NodeId,
+        model: FluidModelKind,
+    },
+    #[error("Tank {id}: liquid and ullage must hold the same fluid")]
+    TankFluidMismatch { id: TankId },
+    #[error("Tank {id} needs a transient solve (a steady tank has no storage to balance)")]
+    TankNeedsTransient { id: TankId },
+    #[error("Tank {id}: node {node} {what}; the tank sets its volume")]
+    TankNodeVolumeLaw {
+        id: TankId,
+        node: NodeId,
+        what: &'static str,
+    },
+    #[error("Tank {id} {field} {rule}")]
+    TankParam {
+        id: TankId,
+        field: &'static str,
+        rule: ParamRule,
+    },
+    #[error(
+        "Tank {id} fillLimits must satisfy 0 < min < initial fill < max < 1 (initial fill {fill})"
+    )]
+    TankFillLimits { id: TankId, fill: String },
+    #[error(
+        "Tank {id} geometry points must be at least 2 finite [fill, interfaceArea, level] rows with fill strictly increasing from 0 to 1, area non-negative and level non-negative and not decreasing"
+    )]
+    TankTable { id: TankId },
+    #[error(
+        "Tank {id} geometry: ellipsoidal heads need a positive headHeight, and two heads must fit in the tank volume (straight length {length} m)"
+    )]
+    TankHeads { id: TankId, length: String },
+    #[error("Tank {id} wall band {band}: {what}")]
+    TankBand {
+        id: TankId,
+        band: usize,
+        what: String,
+    },
+    #[error("Tank {id} geometry: headHeight applies to ellipsoidal heads only")]
+    TankHeadHeightUnused { id: TankId },
+    #[error(
+        "Tank {id} interface.{side}: the naturalConvection law needs a sphere, spheroid or verticalCylinder geometry, whose circular surface gives its length scales; a table gives no perimeter"
+    )]
+    TankNaturalConvectionTable { id: TankId, side: &'static str },
+    #[error(
+        "Tank {id} accelerationSchedule must be [time, value] pairs with time strictly increasing and values finite and non-negative"
+    )]
+    TankSchedule { id: TankId },
+    #[error("Tank {id}: liquid and ullage must start at the same pressure")]
+    TankPressureMismatch { id: TankId },
+    #[error(
+        "Tank {id} needs an acceleration [m/s²] along its axis or an accelerationSchedule; it has no default (standard gravity is 9.80665)"
+    )]
+    TankAccelerationMissing { id: TankId },
+    #[error("Tank {id}: the ullage's realMixture \"{mixture}\" {what}")]
+    TankUllageMixture {
+        id: TankId,
+        mixture: String,
+        what: String,
+    },
+    #[error(
+        "Tank {id} has a realMixture ullage and needs interface.massTransfer: rhoD12 [kg/(m·s)], the density times the diffusion coefficient of the vapor in the gas, and the filmThickness [m]; they have no default"
+    )]
+    TankMassTransferMissing { id: TankId },
+    #[error(
+        "Tank {id} interface.massTransfer applies to a realMixture ullage only; this ullage holds one fluid"
+    )]
+    TankMassTransferUnused { id: TankId },
+    #[error(
+        "Tank {id}: wall-band condensation needs an ullage of one fluid; with a non-condensable gas the film is diffusion-limited, which the film law does not model"
+    )]
+    TankWallFilmWithGas { id: TankId },
+
+    // ---- real-fluid mixtures ----
+    #[error(
+        "The default fluid cannot be a realMixture; declare the mixture under fluids and assign it to nodes"
+    )]
+    MixtureAsDefaultFluid,
+    #[error("Named fluid \"{fluid}\": {problem}")]
+    MixtureSpec {
+        fluid: String,
+        problem: MixtureSpecProblem,
+    },
+    #[error("Node {node} (realMixture \"{fluid}\") {problem}")]
+    MixtureComposition {
+        node: NodeId,
+        fluid: String,
+        problem: MixtureCompositionProblem,
+    },
+    #[error("Node {node}: {field} does not apply to a realMixture node")]
+    MixtureNodeField { node: NodeId, field: &'static str },
+    #[error("Node {node}: partialPressures applies only to a node of a realMixture fluid")]
+    PartialPressuresWithoutMixture { node: NodeId },
+    #[error(
+        "Branch {id} connects \"{from}\" and \"{to}\"; a branch joins a realMixture node only to a node of the same mixture or of one of its components"
+    )]
+    MixtureBranchFluids {
+        id: BranchId,
+        from: String,
+        to: String,
+    },
+    #[error(
+        "{} {id} does not support a realMixture fluid: it needs single-substance saturation, liquid or isentrope physics",
+        .kind.issue_label()
+    )]
+    MixtureComponentUnsupported { id: BranchId, kind: ComponentKind },
+    #[error(
+        "Heated pipe {id}: boilingModel does not apply at a realMixture node (a mixture has no single-substance boiling state)"
+    )]
+    MixtureBoilingModel { id: BranchId },
+    #[error("Conductor {id}: {what} does not support a realMixture node ({node})")]
+    MixtureConductor {
+        id: ConductorId,
+        node: NodeId,
+        what: &'static str,
+    },
+    #[error(
+        "Junction {junction}: a reacting junction does not support a realMixture node ({node})"
+    )]
+    MixtureJunction { junction: String, node: NodeId },
+    #[error("settings.{setting} does not support realMixture fluids")]
+    MixtureSetting { setting: &'static str },
+    #[error("Species transport and realMixture fluids cannot be combined in one network")]
+    MixtureWithSpecies,
 
     // ---- controllers ----
     #[error(
@@ -497,6 +715,14 @@ pub enum ValidationIssue {
         "Controller {id} can drive pump \"{target}\" to zero speed, and the pump has no lockedRotorK and lockedRotorArea: stopped, it will pass flow freely like an open pipe. Set lockedRotorK and lockedRotorArea, or a limits.min above 0"
     )]
     ControllerPumpCanStopWithoutLockedRotor { id: String, target: BranchId },
+
+    // ---- valves ----
+    /// See [`super::valves::validate_steady_isolation`].
+    #[error("{}", isolation_message(.nodes, .valves))]
+    NodesIsolatedByClosedValves {
+        nodes: Vec<NodeId>,
+        valves: Vec<BranchId>,
+    },
 
     // ---- settings ----
     /// A warning, not an error: see
@@ -560,6 +786,12 @@ impl ValidationIssue {
             ValidationIssue::UnknownLibraryEntry { branch, .. } => {
                 Some((EntityKind::Branch, branch.as_str()))
             }
+            ValidationIssue::DrawFromBoundary { id, .. }
+            | ValidationIssue::DrawNeedsRealFluid { id, .. }
+            | ValidationIssue::DrawComponentUnsupported { id, .. }
+            | ValidationIssue::DrawOnExchangerStream { id, .. } => {
+                Some((EntityKind::Branch, id.as_str()))
+            }
             ValidationIssue::InterfaceMissingNode { interface, .. } => {
                 Some((EntityKind::Interface, interface.as_str()))
             }
@@ -574,10 +806,48 @@ impl ValidationIssue {
             | ValidationIssue::InterfaceSteadyUndetermined { id } => {
                 Some((EntityKind::Interface, id.as_str()))
             }
+            ValidationIssue::TankMissingNode { tank, .. } => {
+                Some((EntityKind::Tank, tank.as_str()))
+            }
+            ValidationIssue::TankSameNode { id }
+            | ValidationIssue::TankNodeNotInternal { id, .. }
+            | ValidationIssue::TankNodeShared { id, .. }
+            | ValidationIssue::TankNeedsRealFluid { id, .. }
+            | ValidationIssue::TankFluidMismatch { id }
+            | ValidationIssue::TankNeedsTransient { id }
+            | ValidationIssue::TankNodeVolumeLaw { id, .. }
+            | ValidationIssue::TankParam { id, .. }
+            | ValidationIssue::TankFillLimits { id, .. }
+            | ValidationIssue::TankTable { id }
+            | ValidationIssue::TankHeads { id, .. }
+            | ValidationIssue::TankHeadHeightUnused { id }
+            | ValidationIssue::TankNaturalConvectionTable { id, .. }
+            | ValidationIssue::TankBand { id, .. }
+            | ValidationIssue::TankSchedule { id }
+            | ValidationIssue::TankPressureMismatch { id }
+            | ValidationIssue::TankAccelerationMissing { id }
+            | ValidationIssue::TankUllageMixture { id, .. }
+            | ValidationIssue::TankMassTransferMissing { id }
+            | ValidationIssue::TankMassTransferUnused { id }
+            | ValidationIssue::TankWallFilmWithGas { id } => Some((EntityKind::Tank, id.as_str())),
+            ValidationIssue::NodesIsolatedByClosedValves { nodes, .. } => {
+                nodes.first().map(|n| (EntityKind::Node, n.as_str()))
+            }
             ValidationIssue::NodeComplianceValue { node }
             | ValidationIssue::NodeComplianceBoundary { node }
-            | ValidationIssue::NodeComplianceGasCushion { node } => {
+            | ValidationIssue::NodeComplianceGasCushion { node }
+            | ValidationIssue::MixtureComposition { node, .. }
+            | ValidationIssue::MixtureNodeField { node, .. }
+            | ValidationIssue::PartialPressuresWithoutMixture { node } => {
                 Some((EntityKind::Node, node.as_str()))
+            }
+            ValidationIssue::MixtureBranchFluids { id, .. }
+            | ValidationIssue::MixtureComponentUnsupported { id, .. }
+            | ValidationIssue::MixtureBoilingModel { id } => {
+                Some((EntityKind::Branch, id.as_str()))
+            }
+            ValidationIssue::MixtureConductor { id, .. } => {
+                Some((EntityKind::Conductor, id.as_str()))
             }
             _ => None,
         }
@@ -607,7 +877,12 @@ impl ValidationIssue {
             | ValidationIssue::ControllerPumpCanStopWithoutLockedRotor { .. } => {
                 Some(IssueField::Controllers)
             }
-            ValidationIssue::ToleranceBelowRealFluidRounding { .. } => Some(IssueField::Settings),
+            ValidationIssue::ToleranceBelowRealFluidRounding { .. }
+            | ValidationIssue::MixtureSetting { .. } => Some(IssueField::Settings),
+            ValidationIssue::MixtureAsDefaultFluid
+            | ValidationIssue::MixtureSpec { .. }
+            | ValidationIssue::MixtureWithSpecies => Some(IssueField::Fluids),
+            ValidationIssue::MixtureJunction { .. } => Some(IssueField::Junctions),
             ValidationIssue::Field { field, .. } => Some(*field),
             _ => None,
         }
@@ -648,6 +923,41 @@ impl ComponentKind {
 }
 
 /// Render typed issues as the legacy message strings.
+/// Ids in a sentence: `a`, `a and b`, `a, b and c`.
+fn id_list<T: AsRef<str>>(ids: &[T]) -> String {
+    match ids {
+        [] => String::new(),
+        [one] => one.as_ref().to_string(),
+        [head @ .., last] => format!(
+            "{} and {}",
+            head.iter()
+                .map(AsRef::as_ref)
+                .collect::<Vec<_>>()
+                .join(", "),
+            last.as_ref()
+        ),
+    }
+}
+
+/// The message of [`ValidationIssue::NodesIsolatedByClosedValves`].
+fn isolation_message(nodes: &[NodeId], valves: &[BranchId]) -> String {
+    let (valve, cuts) = if valves.len() == 1 {
+        ("valve", "cuts")
+    } else {
+        ("valves", "cut")
+    };
+    let (node, pronoun) = if nodes.len() == 1 {
+        ("node", "it")
+    } else {
+        ("nodes", "them")
+    };
+    format!(
+        "Closed {valve} {} {cuts} {node} {} off from every boundary, so a steady solve has no pressure for {pronoun}. Open a valve, set its leakage, or solve a transient",
+        id_list(valves),
+        id_list(nodes)
+    )
+}
+
 pub fn issue_messages(issues: Vec<ValidationIssue>) -> Vec<String> {
     issues.into_iter().map(|i| i.to_string()).collect()
 }

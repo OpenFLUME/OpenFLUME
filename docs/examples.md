@@ -1,11 +1,11 @@
 ---
 title: Examples gallery
-description: The 28 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
+description: The 31 models that ship with OpenFLUME, grouped as in the Examples menu, each with what it shows and a link that opens it running in the browser.
 ---
 
 # Examples gallery
 
-OpenFLUME ships with twenty-eight example models, in the toolbar's **Examples**
+OpenFLUME ships with thirty-one example models, in the toolbar's **Examples**
 menu under the six groups used below. Each is one `.fn` file in
 [`examples/`](https://github.com/OpenFLUME/OpenFLUME/tree/main/examples),
 indexed by `examples/index.json`. User manual §7 describes each in more
@@ -60,13 +60,49 @@ regulated blowdown.
 _Transient · real-fluid N₂O · two-phase injector_
 
 A 5 L run tank of saturated nitrous oxide drains through a feed line and a
-Dyer two-phase injector into a chamber at 20 bar. The injector flow falls from
-0.33 kg/s to 0.25 kg/s as the run-tank pressure drops from 47 bar to 40 bar.
+Dyer two-phase injector into a chamber at 20 bar. The feed line draws
+saturated liquid from the bottom of the tank. The injector flow falls from
+0.35 kg/s to 0.32 kg/s as the run-tank pressure drops from 47 bar to 41 bar.
 
-Shows: the `injector` component, a lumped two-phase run tank, and mass
-flow against tank pressure.
+Shows: the `injector` component, a lumped two-phase run tank with a liquid
+`draw`, and mass flow against tank pressure.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-self-pressurizing-feed)
+
+### N2O self-pressurizing feed (two-zone tank)
+
+_Transient · real-fluid N₂O · two-zone tank · gas ingestion_
+
+The same feed with the run tank as a two-zone tank: a liquid zone and an
+ullage zone at one pressure. Both zones stay saturated, so no heat crosses the
+liquid surface at any coefficient. The
+feed line leaves the tank bottom and sees the liquid head. At 10.4 s the
+liquid reaches the 2 % fill limit, the feed line ingests ullage gas, and the
+tank blows down to the chamber pressure by 14 s.
+
+Shows: the `tanks` record, fill fraction and gas ingestion against the
+injector flow, and the tank row of the command-line summary.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-self-pressurizing-feed-two-zone-tank)
+
+### N2O helium-pressurized feed (two-zone tank)
+
+_Transient · real-fluid N₂O, helium · two-zone tank · non-condensable gas_
+
+The same feed from a run tank topped up with helium to 60 bar. The ullage is
+a `realMixture` of helium and N₂O vapor, and the vapor diffuses through the
+helium to the liquid surface. The liquid starts subcooled under the helium.
+The expanding ullage rains out N₂O, and from 0.9 s the liquid flashes. At
+8 s the ullage is at 32.1 bar and the injector flow 0.27 kg/s. Natural
+convection sets both surface coefficients. ρD₁₂ is a Chapman–Enskog estimate
+and the film thickness follows from the vapor-side coefficient at the start
+(user manual §7.31).
+
+Shows: a gas in the ullage, the `naturalConvection` surface law,
+`interface.massTransfer`, and the surface vapor pressure against the ullage
+pressure.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=n2o-helium-pressurized-feed-two-zone-tank)
 
 ### Electric pump feed (speed ramp)
 
@@ -316,6 +352,22 @@ stand in for features the schema lacks, and how to document which parts are
 emulated.
 
 [Open in browser](https://openflume.github.io/OpenFLUME/#example=lh2-tank-no-vent-fill)
+
+### LH2 tank no-vent fill (two-zone tank)
+
+_Transient · real-fluid parahydrogen · two-zone tank · wall bands · conjugate heat transfer_
+
+Sample Problem F with a native two-zone tank in place of the logic
+emulation, at the emulation's coefficients. Nine wall bands follow the
+level, and each dry band below saturation carries a condensing film. At 15
+minutes: fill 72.6 % (deck 73.9 %), pressure 59.40 psia (59.72), vapor
+48.4 R (47.4), liquid 38.8 R (38.1). The vapor temperature is 2.1 % above
+the deck.
+
+Shows: wall bands with wetted fractions, wall condensation, and a tank
+model with no registers or logic.
+
+[Open in browser](https://openflume.github.io/OpenFLUME/#example=lh2-tank-no-vent-fill-two-zone-tank)
 
 ### Extension: Cryo tank vent control (transient)
 

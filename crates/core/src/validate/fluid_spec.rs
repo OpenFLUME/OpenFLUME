@@ -94,7 +94,7 @@ fn validate_fluid_spec(spec: &FluidSpec, named: Option<&str>) -> Vec<String> {
     {
         let got = match t {
             FluidParamValue::Text(s) => json_string(s),
-            FluidParamValue::Number(n) => js_number_to_string(*n),
+            other => other.label(),
         };
         errors.push(format!(
             "{label}: params.transport must be \"{EXTERNAL_TRANSPORT}\" when present, got {got}"

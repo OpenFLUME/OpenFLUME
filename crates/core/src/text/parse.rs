@@ -13,7 +13,7 @@ use super::{
     ParseResult,
 };
 use crate::config::{ConfigDecodeError, decode_network_config_owned};
-use crate::schema::{ComponentKind, InterfaceKind, NetworkConfig};
+use crate::schema::{ComponentKind, InterfaceKind, NetworkConfig, TankKind};
 use crate::validate::references::validate_references;
 use crate::validate::{EntityKind, ValidationIssue};
 
@@ -30,8 +30,14 @@ const CONDUCTOR_KINDS: [&str; 5] = [
 /// Optional entity arrays whose present-but-empty state must survive the round
 /// trip (records already imply a present non-empty array).  A present-empty
 /// array is emitted as the marker line `<key>: []`.
-const OPTIONAL_ENTITY_ARRAYS: [&str; 5] =
-    ["solidNodes", "conductors", "interfaces", "groups", "notes"];
+const OPTIONAL_ENTITY_ARRAYS: [&str; 6] = [
+    "solidNodes",
+    "conductors",
+    "interfaces",
+    "tanks",
+    "groups",
+    "notes",
+];
 
 /// Keys a data payload must NOT carry (they live on the record line).
 const NODE_RESERVED_KEYS: [&str; 4] = ["id", "type", "x", "y"];
@@ -40,6 +46,7 @@ const SOLID_RESERVED_KEYS: [&str; 4] = ["id", "type", "x", "y"];
 const BRANCH_RESERVED_KEYS: [&str; 4] = ["id", "from", "to", "type"];
 const CONDUCTOR_RESERVED_KEYS: [&str; 4] = ["id", "from", "to", "kind"];
 const INTERFACE_RESERVED_KEYS: [&str; 4] = ["id", "from", "to", "type"];
+const TANK_RESERVED_KEYS: [&str; 2] = ["id", "type"];
 const GROUP_RESERVED_KEYS: [&str; 3] = ["id", "x", "y"];
 const NOTE_RESERVED_KEYS: [&str; 3] = ["id", "x", "y"];
 
@@ -319,6 +326,7 @@ struct EntityLines {
     branches: Vec<usize>,
     conductors: Vec<usize>,
     interfaces: Vec<usize>,
+    tanks: Vec<usize>,
     groups: Vec<usize>,
     notes: Vec<usize>,
 }
@@ -331,6 +339,7 @@ impl EntityLines {
             "branches" => Some(&self.branches),
             "conductors" => Some(&self.conductors),
             "interfaces" => Some(&self.interfaces),
+            "tanks" => Some(&self.tanks),
             "groups" => Some(&self.groups),
             "notes" => Some(&self.notes),
             _ => None,
@@ -350,6 +359,7 @@ struct Parser {
     branches: Vec<Map<String, Value>>,
     conductors: Vec<Map<String, Value>>,
     interfaces: Vec<Map<String, Value>>,
+    tanks: Vec<Map<String, Value>>,
     groups: Vec<Map<String, Value>>,
     notes: Vec<Map<String, Value>>,
     /// Empty-array presence markers: category → line of the `<key>: []` line.
@@ -374,6 +384,7 @@ impl Parser {
             branches: Vec::new(),
             conductors: Vec::new(),
             interfaces: Vec::new(),
+            tanks: Vec::new(),
             groups: Vec::new(),
             notes: Vec::new(),
             empty_markers: HashMap::new(),
@@ -719,6 +730,7 @@ impl Parser {
         };
         let label = data.shift_remove("label");
         let initial_mdot = data.shift_remove("initialMdot");
+        let draw = data.shift_remove("draw");
         let mut branch = Map::new();
         branch.insert("id".into(), Value::String(id.clone()));
         branch.insert("from".into(), Value::String(from));
@@ -728,6 +740,9 @@ impl Parser {
         }
         if let Some(mdot) = initial_mdot {
             branch.insert("initialMdot".into(), mdot);
+        }
+        if let Some(draw) = draw {
+            branch.insert("draw".into(), draw);
         }
         let mut component = Map::new();
         component.insert("type".into(), Value::String(ty.into()));
@@ -852,6 +867,52 @@ impl Parser {
         self.record_line(EntityKind::Interface, &id, line_no);
     }
 
+    fn parse_tank_record(&mut self, c: &mut Cursor, line_no: usize) {
+        if !c.require_ws() {
+            self.syntax(
+                line_no,
+                "tank record: expected `tank <JSON-id> <type> data: <JSON>`",
+            );
+            return;
+        }
+        let Some(id) = c.scan_json_string() else {
+            self.syntax(line_no, "tank record: expected JSON-quoted id");
+            return;
+        };
+        let ctx = format!("tank {}", js_string(&id));
+        let expected = TankKind::ALL
+            .iter()
+            .map(|k| format!("'{}'", k.as_str()))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        if !c.require_ws() {
+            self.syntax(line_no, format!("{ctx}: expected tank type ({expected})"));
+            return;
+        }
+        let kind = c.scan_identifier();
+        let Some(kind) = kind.filter(|k| TankKind::from_name(k).is_some()) else {
+            let message = match kind {
+                None => format!("{ctx}: expected tank type ({expected})"),
+                Some(k) => format!(
+                    "{ctx}: unknown tank type {} (expected {expected})",
+                    js_string(k)
+                ),
+            };
+            self.syntax(line_no, message);
+            return;
+        };
+        let Some(data) = self.parse_data_payload(c, line_no, &ctx, &TANK_RESERVED_KEYS) else {
+            return;
+        };
+        let mut tank = Map::new();
+        tank.insert("id".into(), Value::String(id.clone()));
+        tank.insert("type".into(), Value::String(kind.into()));
+        tank.extend(data);
+        self.entity_lines.tanks.push(line_no);
+        self.tanks.push(tank);
+        self.record_line(EntityKind::Tank, &id, line_no);
+    }
+
     /// `group` / `note` records share one shape: `<kw> <id> @ (x, y) data: {…}`.
     fn parse_positioned_record(
         &mut self,
@@ -914,6 +975,7 @@ impl Parser {
             "branch" => self.parse_branch_record(&mut c, line_no),
             "conductor" => self.parse_conductor_record(&mut c, line_no),
             "interface" => self.parse_interface_record(&mut c, line_no),
+            "tank" => self.parse_tank_record(&mut c, line_no),
             "group" => self.parse_positioned_record(
                 EntityKind::Group,
                 &mut c,
@@ -1051,6 +1113,7 @@ impl Parser {
             ("solidNodes", self.solid_nodes.len()),
             ("conductors", self.conductors.len()),
             ("interfaces", self.interfaces.len()),
+            ("tanks", self.tanks.len()),
             ("groups", self.groups.len()),
             ("notes", self.notes.len()),
         ];
@@ -1124,6 +1187,7 @@ impl Parser {
             ("solidNodes", &mut self.solid_nodes),
             ("conductors", &mut self.conductors),
             ("interfaces", &mut self.interfaces),
+            ("tanks", &mut self.tanks),
             ("groups", &mut self.groups),
             ("notes", &mut self.notes),
         ] {

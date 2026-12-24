@@ -1155,8 +1155,9 @@ mod bit_identity_of_existing_models {
         }
     }
 
-    const GOLDEN_REL_TOL: f64 = 16.0 * f64::EPSILON;
-    const REAL_FLUID_GOLDEN_REL_TOL: f64 = 1e-12;
+    /// Relative bar of the Miropolskii transient against its pre-change
+    /// digits after the fluid–solid tie fix (#89); evidence at the case.
+    const TIE_FIX_MOVE_REL: f64 = 1e-5;
 
     #[test]
     fn constant_h_steady_regression_reproduces_exact_pre_change_digits() {
@@ -1164,7 +1165,10 @@ mod bit_identity_of_existing_models {
             "meta": { "name": "regression", "version": 2 },
             "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 500, "relaxation": 0.9 },
             "fluid": { "model": "incompressible", "preset": "water" },
-            "nodes": [{ "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 }],
+            "nodes": [
+                { "id": "f1", "type": "boundary", "x": 0, "y": 0, "pressure": 1e5, "temperature": 300 },
+                { "id": "f2", "type": "boundary", "x": 1, "y": 0, "pressure": 1e5, "temperature": 300 }
+            ],
             "solidNodes": [
                 { "id": "a1", "type": "ambient", "x": 0, "y": 0, "temperature": 400 },
                 { "id": "s1", "type": "solid", "x": 1, "y": 0, "temperature": 350 }
@@ -1173,7 +1177,7 @@ mod bit_identity_of_existing_models {
                 { "id": "cond1", "from": "a1", "to": "s1", "type": { "kind": "conduction", "k": 10, "area": 0.01, "length": 0.1 } },
                 { "id": "conv1", "from": "s1", "to": "f1", "type": { "kind": "convection", "h": 100, "area": 0.01 } }
             ],
-            "branches": [{ "id": "dummy", "from": "f1", "to": "f1", "component": { "type": "flowSource", "massFlow": 0 } }]
+            "branches": [{ "id": "dummy", "from": "f1", "to": "f2", "component": { "type": "flowSource", "massFlow": 0 } }]
         })));
         assert!(res.converged);
         let c = &res.conductors.as_ref().unwrap()["conv1"];
@@ -1183,7 +1187,7 @@ mod bit_identity_of_existing_models {
     }
 
     #[test]
-    fn miropolskii_two_phase_transient_reproduces_exact_pre_change_digits() {
+    fn miropolskii_two_phase_transient_reproduces_the_pre_change_digits_within_the_tie_fix_move() {
         let dd = 0.015875_f64;
         let afl2 = (std::f64::consts::PI / 4.0) * dd * dd;
         let conv = |id: &str, from: &str, to: &str| {
@@ -1221,13 +1225,19 @@ mod bit_identity_of_existing_models {
             ]
         })));
         assert!(rt.converged);
-        // The TS goldens are pinned at 16 ulp against CoolProp's exact
-        // floating-point path.  `openflume-heos` reproduces CoolProp HEOS to
-        // ~1e-15 relative but not bit-for-bit; through the Newton solve that
-        // surfaces as ≤ 3.4e-14 relative on the h / pressure / quality traces
-        // (the wall temperatures still agree within 16 ulp).  1e-12 keeps
-        // ~30× margin and stays ~10 orders below any closure change.
-        let tol = REAL_FLUID_GOLDEN_REL_TOL;
+        // Golden move (#89): the fluid balances read the walls through their
+        // linearized response, which changes the outer-iteration path, so at
+        // this tolerance (1e-6) every trace moves within its own convergence
+        // error.  At 1e-12 the 0.5.2 solver and this one agree to 1.6e-9 K on
+        // the wall temperatures; at 1e-6 the pre-change digits sit 0.82 mK
+        // from that solution and this result 0.79 mK.  The largest wall heat a
+        // fluid balance missed at a step's final outer iteration is 0.37 mW
+        // in both.  Measured move, relative: 1.3e-6 (w2), 3.3e-6 (c1 h),
+        // 2.4e-6 (c1 heat rate), 4.8e-8 (m1 pressure), 5.9e-9 (m1 T), 3.7e-6
+        // (m1 quality); each below the pre-change result's own distance from
+        // the 1e-12 solution (7.4e-7 … 8.3e-6).  Held to twice the largest,
+        // rounded up.
+        let tol = TIE_FIX_MOVE_REL;
         let solids = rt.solid_nodes.as_ref().unwrap();
         let c1 = &rt.conductors.as_ref().unwrap()["c1"];
         let m1 = &rt.nodes["m1"];
@@ -1240,7 +1250,7 @@ mod bit_identity_of_existing_models {
                 244.5593191303614,
                 242.8010865507715,
             ],
-            GOLDEN_REL_TOL,
+            tol,
         );
         expect_golden_trace(
             &solids["w2"].temperature,
@@ -1251,7 +1261,7 @@ mod bit_identity_of_existing_models {
                 244.3407590130666,
                 242.54303566789494,
             ],
-            GOLDEN_REL_TOL,
+            tol,
         );
         expect_golden_trace(
             c1.heat_transfer_coeff.as_ref().unwrap(),

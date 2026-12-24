@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use openflume_core::schema::{
     Branch, BranchId, Conductor, ConductorId, FluidNode, InterfaceId, InterfaceKind, NetworkConfig,
-    NodeId, NodeKind, Note, Param, ShaftMember, SolidKind, SolidNode,
+    NodeId, NodeKind, Note, Param, ShaftMember, SolidKind, SolidNode, TankId, WallBand,
 };
 
 use super::Store;
@@ -17,6 +17,12 @@ use crate::state::connection_rules::{
 use crate::state::ids::{EdgeId, FlowRect, create_id, find_free_position};
 use crate::state::selection::Selection;
 use crate::state::shaft_ui::{member_error, new_shaft};
+use crate::state::tank_ui::{BandPick, BandSlot, TankEntry, band_pick_error, new_tank};
+
+/// Vertical distance between the centres of a new tank's ullage (above) and
+/// liquid (below) nodes \[world px\]: four grid cells, room for the level
+/// between them.
+pub const TANK_ZONE_SPACING: f64 = 4.0 * CANVAS_GRID_SIZE;
 
 /// Where a new element lands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +55,7 @@ pub fn blank_fluid_node(id: &str, kind: NodeKind, x: f64, y: f64) -> FluidNode {
         gas_cushion: None,
         compliance: None,
         mass_fractions: None,
+        partial_pressures: None,
         fluid: None,
         fluid_front_inlet: None,
         initially_wet: None,
@@ -154,6 +161,111 @@ impl Store {
         id
     }
 
+    /// Place a two-zone tank centred at `at`: an internal liquid node at
+    /// the bottom and an ullage node above it, each with the canvas defaults
+    /// of a volume node (P = 101325 Pa, V = 0.1 m³) and quality 0 and 1
+    /// (saturated liquid and vapor) in place of a temperature, and the tank
+    /// record over them with `entry`.  One undo step; selects the tank.
+    pub fn place_tank(&mut self, at: Placement, group: Option<&str>, entry: TankEntry) -> TankId {
+        let size = fluid_node_size(NodeKind::Internal);
+        let (cx, cy) = match at {
+            Placement::Pointer(x, y) => (x, y),
+            Placement::Free(x, y) => {
+                let (fx, fy) = self.free_drop_position(x, y, &[]);
+                (fx + size / 2.0, fy + size / 2.0)
+            }
+        };
+        let mut taken = self.node_id_set();
+        let zone = |label: &str, dy: f64, quality: f64, taken: &mut HashSet<NodeId>| {
+            let id: NodeId = create_id("N", taken);
+            taken.insert(id.clone());
+            let p = grid_origin_for_center(CanvasPoint::new(cx, cy + dy), size, size);
+            let mut node = blank_fluid_node(id.as_str(), NodeKind::Internal, p.x, p.y);
+            node.label = Some(label.to_string());
+            node.pressure = Some(Param::Value(101325.0));
+            node.quality = Some(quality);
+            node.volume = Some(Param::Value(0.1));
+            node.group = group.map(str::to_string);
+            node
+        };
+        let ullage = zone("Ullage", -TANK_ZONE_SPACING / 2.0, 1.0, &mut taken);
+        let liquid = zone("Liquid", TANK_ZONE_SPACING / 2.0, 0.0, &mut taken);
+        let tanks: HashSet<TankId> = self
+            .config
+            .tanks
+            .iter()
+            .flatten()
+            .map(|t| t.id.clone())
+            .collect();
+        let id: TankId = create_id("tank", &tanks);
+        let tank = new_tank(id.as_str(), liquid.id.as_str(), ullage.id.as_str(), entry);
+        self.edit(|c| {
+            c.nodes.push(ullage);
+            c.nodes.push(liquid);
+            c.tanks.get_or_insert_with(Vec::new).push(tank);
+        });
+        self.set_selection(Selection::Tank(id.clone()));
+        self.notice = format!("Created two-zone tank {id}");
+        id
+    }
+
+    /// Add an empty wall band to tank `id`: its solid and conductors come
+    /// from the panel or a pick on the canvas, its heights from the user.
+    pub fn add_tank_band(&mut self, id: &str) -> bool {
+        self.update_tank(id, |t| {
+            t.wall_bands.push(WallBand {
+                solid: "".into(),
+                z: [0.0, 0.0],
+                liquid_conductor: "".into(),
+                ullage_conductor: "".into(),
+                condensation: None,
+            })
+        })
+    }
+
+    /// Fill `slot` of band `band` of tank `tank` with `value` (a solid node
+    /// or conductor id), when it qualifies.
+    pub fn set_tank_band_field(
+        &mut self,
+        tank: &str,
+        band: usize,
+        slot: BandSlot,
+        value: &str,
+    ) -> Result<(), String> {
+        let Some(t) = self.config.tanks.iter().flatten().find(|t| t.id == tank) else {
+            return Err(format!("Tank {tank} does not exist"));
+        };
+        if band >= t.wall_bands.len() {
+            return Err(format!("Tank {tank} has no wall band {band}"));
+        }
+        if let Some(err) = band_pick_error(&self.config, t, band, slot, value) {
+            return Err(err);
+        }
+        self.update_tank(tank, |t| {
+            let b = &mut t.wall_bands[band];
+            match slot {
+                BandSlot::Solid => b.solid = value.into(),
+                BandSlot::LiquidConductor => b.liquid_conductor = value.into(),
+                BandSlot::UllageConductor => b.ullage_conductor = value.into(),
+            }
+        });
+        Ok(())
+    }
+
+    /// A click on `id` (a solid node or conductor) while a wall band waits
+    /// for one: fill the field, stop waiting and keep the tank selected.
+    /// An unsuitable element returns the reason and keeps waiting.
+    pub fn tank_pick_click(&mut self, id: &str) -> Result<(), String> {
+        let Some(BandPick { tank, band, slot }) = self.view.tank_pick.clone() else {
+            return Err("No wall band is waiting for a pick".into());
+        };
+        self.set_tank_band_field(tank.as_str(), band, slot, id)?;
+        self.view.tank_pick = None;
+        self.notice = format!("{id} is the {} of wall band {}", slot.as_str(), band + 1);
+        self.set_selection(Selection::Tank(tank));
+        Ok(())
+    }
+
     /// Place an empty note.  The pointer marks the card's top-left (a note is
     /// read as a block of text, not centred on a point like a node glyph).  A
     /// placed note is always selected so the editor opens.
@@ -206,6 +318,7 @@ impl Store {
                 from: from.into(),
                 to: to.into(),
                 initial_mdot: None,
+                draw: None,
                 component,
             },
             None,
@@ -523,6 +636,7 @@ impl Store {
                 from: from.into(),
                 to: to.into(),
                 initial_mdot: None,
+                draw: None,
                 component,
             },
             entry,

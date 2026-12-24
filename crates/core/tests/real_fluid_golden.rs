@@ -124,6 +124,22 @@ fn near_critical(p: f64, pc: f64) -> bool {
 }
 
 const TOL: f64 = 1e-9;
+
+/// Exemption: the TypeScript cases ran CoolProp, which has no nitrous oxide
+/// viscosity or conductivity (μ = 0, k absent). `openflume-heos` adds the
+/// NISTIR 8209 models, checked against NISTIR 8209 and REFPROP 10 by its
+/// `tests/n2o_transport.rs`; here N₂O's μ and k only have to be finite and
+/// positive, and every other N₂O value keeps its tolerance.
+fn transport_added(fluid: &str) -> bool {
+    fluid == "NitrousOxide"
+}
+
+fn assert_added(ctx: &str, key: &str, got: Option<f64>) {
+    assert!(
+        got.is_some_and(|g| g.is_finite() && g > 0.0),
+        "{ctx}: {key} {got:?}, expected the added N2O model"
+    );
+}
 const TOL_DERIV: f64 = 1e-8;
 const TOL_NEAR_CRITICAL: f64 = 1e-7;
 
@@ -202,13 +218,22 @@ fn check_state(fluid_name: &str, ctx: &str, pc: f64, p: f64, got: &PHState, want
     );
     close(&tag("T"), ctx, got.t, num(&want["T"]), rtol, 0.0);
     close(&tag("rho"), ctx, got.rho, num(&want["rho"]), rtol, 0.0);
-    close(&tag("mu"), ctx, got.mu, num(&want["mu"]), rtol, 0.0);
     match (got.quality, opt_num(&want["quality"])) {
         (None, None) => {}
         (Some(g), Some(w)) => close(&tag("quality"), ctx, g, w, 0.0, qtol),
         (g, w) => panic!("{fluid_name} {ctx}: quality rust {g:?} vs ts {w:?}"),
     }
+    if transport_added(fluid_name) {
+        assert_added(ctx, "mu", Some(got.mu));
+        // The in-dome state carries no k.
+        if got.phase != FluidPhase::TwoPhase {
+            assert_added(ctx, "k", got.k);
+        }
+    } else {
+        close(&tag("mu"), ctx, got.mu, num(&want["mu"]), rtol, 0.0);
+    }
     match (got.k, opt_num(&want["k"])) {
+        _ if transport_added(fluid_name) => {}
         (None, None) => {}
         (Some(g), Some(w)) => close(&tag("k"), ctx, g, w, rtol, 0.0),
         (g, w) => panic!("{fluid_name} {ctx}: k rust {g:?} vs ts {w:?}"),
@@ -330,6 +355,12 @@ fn state_ph_derivatives_internal_energy_and_reporting_match_typescript() {
                 ("thermalConductivity", rep.thermal_conductivity, 0.0),
                 ("speedOfSound", rep.speed_of_sound, 0.0),
             ] {
+                if key == "thermalConductivity" && transport_added(name) {
+                    if got.is_some() {
+                        assert_added(&ctx, key, got);
+                    }
+                    continue;
+                }
                 match (got, opt_num(&w[key])) {
                     (None, None) => {}
                     (Some(g), Some(wv)) => close(
@@ -386,6 +417,10 @@ fn saturation_surface_tension_and_enthalpy_pq_match_typescript() {
             ] {
                 // h and u can sit near zero for a reference-state fluid
                 // (Water, h_f(0.01 °C) ≈ 0): 1e-3 J/kg absolute on those.
+                if matches!(key, "muf" | "mug" | "kf" | "kg") && transport_added(name) {
+                    assert_added(&ctx, key, Some(g));
+                    continue;
+                }
                 let atol = if matches!(key, "hf" | "hg" | "uf" | "ug") {
                     1e-3
                 } else {
@@ -446,6 +481,10 @@ fn single_phase_pt_path_matches_typescript() {
 
             let cmp = |key: &str, got: Result<f64, FluidError>, atol: f64| {
                 let w = &s[key];
+                if matches!(key, "viscosity" | "thermalConductivity") && transport_added(name) {
+                    assert_added(&ctx, key, got.ok());
+                    return;
+                }
                 match got {
                     Ok(g) if !is_error(w) => close(&tag(key), &ctx, g, num(w), rtol, atol),
                     Err(e) if !is_error(w) => panic!("{ctx}: {key} failed in Rust only: {e}"),
@@ -475,9 +514,14 @@ fn single_phase_pt_path_matches_typescript() {
                     rtol,
                     0.0,
                 );
-                close(&tag("transport.mu"), &ctx, g.mu, num(&w["mu"]), rtol, 0.0);
                 close(&tag("transport.cp"), &ctx, g.cp, num(&w["cp"]), rtol, 0.0);
-                close(&tag("transport.k"), &ctx, g.k, num(&w["k"]), rtol, 0.0);
+                if transport_added(name) {
+                    assert_added(&ctx, "transport.mu", Some(g.mu));
+                    assert_added(&ctx, "transport.k", Some(g.k));
+                } else {
+                    close(&tag("transport.mu"), &ctx, g.mu, num(&w["mu"]), rtol, 0.0);
+                    close(&tag("transport.k"), &ctx, g.k, num(&w["k"]), rtol, 0.0);
+                }
             }
             // The inverses recover T from h(P,T), u(P,T).  The TypeScript
             // value is itself an inverse (≈ T to ~1e-9 K); compare against it.

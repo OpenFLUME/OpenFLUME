@@ -69,6 +69,10 @@ pub(super) struct Newton<'k> {
     /// inner iteration on a bit-identical result.  Left None whenever X
     /// moves by any route that did not evaluate its residual.
     pub(super) pending_r: Option<Vec<f64>>,
+    /// The iterate this inner solve starts from is the attempt's warm start
+    /// (the previous step's state): it is a candidate for the best iterate
+    /// only if it already meets the stopping rule (see `Newton::solve`).
+    pub(super) starts_at_warm_start: bool,
 }
 
 impl<'k> Newton<'k> {
@@ -105,6 +109,7 @@ impl<'k> Newton<'k> {
             trust_region_delta,
             best,
             pending_r: None,
+            starts_at_warm_start: false,
         }
     }
 }
@@ -127,19 +132,31 @@ impl Newton<'_> {
         self.row_scale = vec![1.0; n_var];
         for k in 0..n_var {
             self.col_scale[k] = match dof.kind_of(k) {
-                DofKind::P => js_max(js_max(1.0, self.x[k].abs()), COLUMN_SCALE_FLOOR_P),
+                DofKind::P | DofKind::SurfaceGasPressure => {
+                    js_max(js_max(1.0, self.x[k].abs()), COLUMN_SCALE_FLOOR_P)
+                }
                 DofKind::H => js_max(js_max(1e3, self.x[k].abs()), COLUMN_SCALE_FLOOR_H),
                 // Absolute temperature is its own characteristic scale.
                 DofKind::T => js_max(1.0, self.x[k].abs()),
-                DofKind::Mdot => js_max(js_max(1e-6, self.x[k].abs()), COLUMN_SCALE_FLOOR_MDOT),
+                DofKind::Mdot | DofKind::ExchangeFlow => {
+                    js_max(js_max(1e-6, self.x[k].abs()), COLUMN_SCALE_FLOOR_MDOT)
+                }
                 // Interface displacement: its stroke length.
                 DofKind::Position => js_max(dof.stroke_of(k), self.x[k].abs()),
+                // A mass fraction ranges over [0, 1]: its range is its scale.
+                DofKind::MassFraction => 1.0,
             };
         }
         for i in 0..n_var {
             self.row_scale[i] = match dof.kind_of(i) {
-                // Mass rows [kg/s].
-                DofKind::P => js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS),
+                // Mass and species mass rows and the tank complementarity
+                // rows [kg/s], and the tank diffusion rows [kg/(m²·s)].
+                DofKind::P
+                | DofKind::MassFraction
+                | DofKind::ExchangeFlow
+                | DofKind::SurfaceGasPressure => {
+                    js_max(js_max(1e-6, self.r[i].abs()), CERTIFY_FLOOR_MASS)
+                }
                 // Coupled-compressible energy rows are already divided by the
                 // node's stagnation-enthalpy throughput in the kernel, so they
                 // arrive dimensionless and O(1).  The 1e4 floor the momentum
@@ -217,11 +234,15 @@ impl Newton<'_> {
             shifted = true;
             for i in 0..n_var {
                 if self.j_scaled[(i, i)].abs() < 1.0 {
-                    self.j_shifted[(i, i)] += (if self.kernel.dof.kind_of(i) == DofKind::P {
-                        -1.0
-                    } else {
-                        1.0
-                    }) / tau;
+                    // A species row is a mass row of one species: the same
+                    // storage sign.
+                    let kind = self.kernel.dof.kind_of(i);
+                    self.j_shifted[(i, i)] +=
+                        (if kind == DofKind::P || kind == DofKind::MassFraction {
+                            -1.0
+                        } else {
+                            1.0
+                        }) / tau;
                 }
             }
         }

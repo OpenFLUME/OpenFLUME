@@ -8,6 +8,7 @@
 | `render-app-icon.py` | renders the "O" mark of `docs/public/favicon.svg` on a tile to the window icon `crates/app/assets/icon-256.png` and the package icons in `crates/app/packaging/icons` (`.icns`, `.ico`, PNGs) (`uv run tools/render-app-icon.py`; needs the Cairo library) |
 | `heos-incomp-pack.py` | packs CoolProp's incompressible liquids into `crates/heos/data/incomp.bin` (provenance in `crates/heos/data/README.md`) |
 | `heos-incomp-reference.py` | native-CoolProp 7.2.0 reference table for the incompressible backend (`crates/heos/tests/reference_incomp/`) |
+| `gerg-mixture-reference.py` | GERG-2008 reference table (CoolProp 7.2.0 HEOS mixture backend) for the Dalton mixture's cross-term envelope: He–N₂, He–O₂, He–H₂ over the mixing ullage boxes (`crates/core/tests/reference/gerg_mixtures.json`, read by `crates/core/tests/gerg_envelope.rs`) |
 | `reference/` | independent Python comparators/table builders for the MRS validation (`validation/data/digitized/mrs/README.md`) |
 | `typescript-reference/` | provenance: the TypeScript scripts that generated the checked-in goldens (README inside) |
 | `render-demo.py` | the demo animation `docs/public/demo.{mp4,webm}`, `demo-poster.png` and `docs/figures/demo.gif`, from `crates/app/tests/demo_animation.rs` (`uv run tools/render-demo.py`) |

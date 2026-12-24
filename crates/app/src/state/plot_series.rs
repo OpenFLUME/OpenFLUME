@@ -15,8 +15,7 @@ use openflume_core::graph::StationAxisKind;
 use openflume_core::schema::NetworkConfig;
 
 use super::channels::{
-    ChannelData, ChannelDescriptor, ChannelEntity, channel_field_info, resolve_channel,
-    resolve_channel_at,
+    ChannelData, ChannelDescriptor, ChannelEntity, resolve_channel, resolve_channel_at,
 };
 use super::flow_path::FlowPath;
 use super::result_plots::{PlotXAxis, is_spatial_axis};
@@ -134,6 +133,11 @@ fn coordinate_of(
         }
         // A shaft has no place of its own.
         ChannelEntity::Shaft => None,
+        // A tank is where its liquid sits.
+        ChannelEntity::Tank => {
+            let t = config.tanks.iter().flatten().find(|t| t.id == id)?;
+            node_pos(t.liquid.as_str())
+        }
     }
 }
 
@@ -161,7 +165,7 @@ fn element_order(config: &NetworkConfig) -> HashMap<(ChannelEntity, String), usi
 }
 
 /// A field's points on a spatial axis: (field, first channel, (x, y) points,
-/// channel keys).
+/// channel keys).  A composition field has one per component.
 type FieldPoints<'a> = (
     super::channels::ChannelField,
     &'a ChannelDescriptor,
@@ -272,7 +276,10 @@ fn spatial_data(args: &BuildPlotDataArgs<'_>, result: &SolveOutput) -> PlotData 
             skipped.push((*d).clone());
             continue;
         };
-        match by_field.iter_mut().find(|g| g.0 == d.channel.field) {
+        match by_field
+            .iter_mut()
+            .find(|g| g.0 == d.channel.field && g.1.channel.component == d.channel.component)
+        {
             Some(g) => {
                 g.2.push((x, y));
                 g.3.push(d.key.clone());
@@ -288,20 +295,16 @@ fn spatial_data(args: &BuildPlotDataArgs<'_>, result: &SolveOutput) -> PlotData 
     xs.dedup();
 
     let mut axes: Vec<PlotAxisGroup> = Vec::new();
-    for (field, d, points, keys) in &by_field {
-        let info = channel_field_info(field.as_str());
-        let quantity = info.as_ref().map_or(d.quantity, |i| i.quantity);
+    for (_, d, points, keys) in &by_field {
+        let quantity = d.quantity;
         let by_x: BTreeMap<u64, f64> = points.iter().map(|(x, y)| (x.to_bits(), *y)).collect();
         let values: Vec<f64> = xs
             .iter()
             .map(|x| by_x.get(&x.to_bits()).copied().unwrap_or(f64::NAN))
             .collect();
         let series = PlotSeries {
-            id: field.as_str().to_string(),
-            label: info
-                .as_ref()
-                .map_or_else(|| field.as_str(), |i| i.label)
-                .to_string(),
+            id: d.channel.field_name().into_owned(),
+            label: d.channel.label().into_owned(),
             values,
             // Branch and conductor values belong to the span between stations, so
             // they hold their value to the next point rather than sloping to it.

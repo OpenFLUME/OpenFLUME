@@ -38,6 +38,38 @@ pub fn expansibility_y(r: f64, kappa: Option<f64>) -> f64 {
 /// the same value as `solver::pressure_drop::ZERO_FLOW_THRESHOLD`.
 pub const ORIFICE_ZERO_FLOW: f64 = 1e-7;
 
+/// Momentum-row residual, in pressure units, of a restriction of effective
+/// area `cd_a` \[m²\] whose mass-flow law gives `m_exp` ≥ 0 \[kg/s\] from the
+/// pressure-upstream (high) node of density `rho_hi`:
+///
+/// ```text
+///   R = [ sgn(P_from − P_to) · ṁ_exp² − q(ṁ) ] / (2 ρ_hi (C_d A)²)
+/// ```
+///
+/// the form of [`Orifice::residual_pa`] for any law, generic over the
+/// scalar so a law with exact partials keeps an exact Jacobian.
+pub fn flow_law_residual_pa<S: Scalar>(
+    cd_a: f64,
+    mdot: S,
+    m_exp: S,
+    from_is_high: bool,
+    rho_hi: S,
+) -> S {
+    let abs_m = if mdot.value() >= 0.0 { mdot } else { -mdot };
+    let q = if abs_m.value() > ORIFICE_ZERO_FLOW {
+        mdot * abs_m
+    } else {
+        mdot * ORIFICE_ZERO_FLOW
+    };
+    let rho = if rho_hi.value() > 0.0 {
+        rho_hi
+    } else {
+        S::constant(1.0)
+    };
+    let sign = if from_is_high { 1.0 } else { -1.0 };
+    (m_exp * m_exp * sign - q) / (rho * (2.0 * cd_a * cd_a))
+}
+
 /// Critical (choking) pressure ratio `r* = (2/(κ+1))^{κ/(κ−1)}`.
 pub fn critical_pressure_ratio(kappa: f64) -> f64 {
     js_pow(2.0 / (kappa + 1.0), kappa / (kappa - 1.0))
@@ -82,7 +114,29 @@ pub fn orifice_kappa(fluid: &dyn FluidModel, p: f64, t: f64, rho: f64) -> Option
 /// When κ is available the solver uses this as an ṁ − ṁ_expected residual
 /// (choking: r is clamped at r*). When it is not, the equivalent inverted
 /// Bernoulli `pressure_drop` is used so the analytic dual Jacobian stays
-/// exact for liquids.
+/// exact for liquids. ρ is the density of the pressure-upstream node, the
+/// state that enters the vena contracta.
+///
+/// A two-phase upstream node (0 < x < 1, or a `realMixture` node with a
+/// component inside its own dome) has neither κ nor a single-phase
+/// density. Its flow is the homogeneous-equilibrium (HEM) law
+/// `ṁ = C_d A G(P_down)` on the real-fluid isentrope through the upstream
+/// state, choked at the maximum flux G*; a mixture expands at its frozen
+/// composition with each condensable in phase equilibrium
+/// ([`hem_mass_flux`](super::isentrope::hem_mass_flux); Dyer et al.,
+/// AIAA 2007-5702, eq. 29). G → √(2ρ ΔP) as ΔP → 0, so the law continues
+/// the Bernoulli row at small drops. HEM is the equilibrium limit: it lets
+/// the mixture flash as fast as the pressure falls. Henry & Fauske
+/// (J. Heat Transfer 93(2):179–187, 1971, doi:10.1115/1.3449782) model the
+/// departure from it in nozzles, orifices and short tubes as a throat quality
+/// that lags the equilibrium quality, a model formulated for low inlet
+/// quality that reduces to HEM when the lag vanishes. A lagging quality
+/// keeps the mixture denser and the flux above G*, so G* is a lower bound
+/// for a short restriction at low inlet quality. A liquid upstream node
+/// keeps the single-phase row at the real back pressure: a liquid jet
+/// through a sharp-edged orifice flashes downstream of the orifice and does
+/// not choke inside it (Simoneau, NASA TM X-71760, 1975; the choked-flow
+/// validation report).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Orifice {
     pub area: f64,
