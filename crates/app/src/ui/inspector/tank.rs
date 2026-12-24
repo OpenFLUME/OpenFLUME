@@ -37,6 +37,7 @@ use crate::ui::icons::{Icon, icon_button_small, icon_text_button};
 fn law_label(law: SurfaceLaw) -> &'static str {
     match law {
         SurfaceLaw::Constant => "Constant h",
+        SurfaceLaw::NaturalConvection => "Natural convection",
     }
 }
 
@@ -349,14 +350,29 @@ fn surface(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &Ta
         (true, "Liquid side", &tank.interface.liquid_side),
         (false, "Vapor side", &tank.interface.vapor_side),
     ] {
-        // One law today; the select names it and is where others will go.
-        let _ = select(
+        if let Some(law) = select(
             ui,
             Id::unique((salt, name, "law")),
             &format!("{name} law"),
             &side.law(),
             &laws,
-        );
+        ) && law != side.law()
+        {
+            store.update_tank(id, |t| {
+                let s = if liquid {
+                    &mut t.interface.liquid_side
+                } else {
+                    &mut t.interface.vapor_side
+                };
+                *s = match law {
+                    SurfaceLaw::Constant => SurfaceHeatTransfer::Constant { h: 0.0 },
+                    SurfaceLaw::NaturalConvection => SurfaceHeatTransfer::NaturalConvection {},
+                };
+            });
+        }
+        let Some(h) = side_h(side) else {
+            continue;
+        };
         if let Some(Some(h)) = set_number(unit_number(
             ui,
             Id::unique((salt, name, "h")),
@@ -364,7 +380,7 @@ fn surface(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &Ta
             &format!("{name} h"),
             Q::HeatTransferCoeff,
             None,
-            Some(side_h(side)),
+            Some(h),
             false,
         )) {
             store.update_tank(id, |t| {
@@ -381,7 +397,10 @@ fn surface(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tank: &Ta
         ui,
         "The surface is at the saturation temperature of the vapor pressure over it: the \
          ullage pressure, or the vapor's partial pressure with a gas in the ullage. \
-         Interfacial coefficients are empirical: enter the values for your case.",
+         Constant h starts at 0, no heat across the surface: enter the value for your case. \
+         Natural convection computes h from the zone's properties at the film temperature \
+         and the tank's acceleration, for a horizontal surface; it needs a sphere, spheroid \
+         or cylinder.",
     );
     mass_transfer(ui, store, ctx, salt, tank);
     let separations: Vec<(TankSeparation, &str)> = TankSeparation::ALL
@@ -416,17 +435,12 @@ fn mass_transfer(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tan
         return;
     }
     for (diffusion, label, quantity, unit) in [
-        (
-            true,
-            "Diffusion coefficient",
-            Q::Dimensionless,
-            Some("m²/s"),
-        ),
+        (true, "ρD₁₂", Q::Dimensionless, Some("kg/(m·s)")),
         (false, "Film thickness", Q::Length, None),
     ] {
         let value = mt.map(|m| {
             if diffusion {
-                m.diffusion_coefficient
+                m.rho_d12
             } else {
                 m.film_thickness
             }
@@ -447,11 +461,11 @@ fn mass_transfer(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tan
                         .interface
                         .mass_transfer
                         .get_or_insert(SurfaceMassTransfer {
-                            diffusion_coefficient: 0.0,
+                            rho_d12: 0.0,
                             film_thickness: 0.0,
                         });
                     if diffusion {
-                        m.diffusion_coefficient = v;
+                        m.rho_d12 = v;
                     } else {
                         m.film_thickness = v;
                     }
@@ -465,9 +479,9 @@ fn mass_transfer(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, salt: &str, tan
     }
     hint(
         ui,
-        "The vapor diffuses through a stagnant film of the ullage gas: the binary \
-         diffusion coefficient of the pair at the tank's pressure and temperature, and the \
-         film thickness. The evaporation rate scales with their ratio. Neither has a \
+        "The vapor diffuses through a stagnant film of the ullage gas: the density times \
+         the binary diffusion coefficient of the pair, ρD₁₂, at the tank's temperature, and \
+         the film thickness. The evaporation rate scales with their ratio. Neither has a \
          default.",
     );
 }

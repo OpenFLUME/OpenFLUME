@@ -135,10 +135,12 @@ pub fn new_tank(id: &str, liquid: &str, ullage: &str, entry: TankEntry) -> Tank 
     }
 }
 
-/// The constant coefficient of one side of the liquid surface.
-pub fn side_h(side: &SurfaceHeatTransfer) -> f64 {
+/// The constant coefficient of one side of the liquid surface; `None`
+/// under the natural-convection law, which computes it.
+pub fn side_h(side: &SurfaceHeatTransfer) -> Option<f64> {
     match side {
-        SurfaceHeatTransfer::Constant { h } => *h,
+        SurfaceHeatTransfer::Constant { h } => Some(*h),
+        SurfaceHeatTransfer::NaturalConvection {} => None,
     }
 }
 

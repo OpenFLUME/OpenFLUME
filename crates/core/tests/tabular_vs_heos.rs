@@ -75,6 +75,9 @@ struct Expect {
     /// |tabular_i − heos_i| ≤ `tol` · max_j |heos_j|, instead of the relative
     /// rule (reason at the call site); taken out of the main comparison.
     peak_scaled: Option<PeakScaled>,
+    /// A surface heat held to the zone-temperature accuracy of the tables
+    /// (reason at the call site); taken out of the main comparison.
+    film_heat: Option<FilmHeat>,
     /// Elements held on a saturation line by a tank (JSON pointers, e.g.
     /// `/nodes/runLiquid`): their phase label and the properties that are
     /// undefined or switch branch at the line (quality, c_p, c_v, sound
@@ -93,6 +96,75 @@ struct PeakScaled {
     paths: &'static [&'static str],
     /// Bar on |tabular_i − heos_i| / max_j |heos_j| (dimensionless).
     tol: f64,
+}
+
+/// A tank's surface heat q_i = (hA)_i·(T_zone,i − T_s,i) held per sample to
+/// |tabular_i − heos_i| ≤ (hA)_i·δT_i + `tol`·|heos_i|, where
+/// δT_i = `t_rel`·T_zone,i is the documented temperature accuracy of the
+/// tables and (hA)_i = |q_i|/|T_zone,i − T_s,i| comes from the HEOS result.
+#[derive(Clone, Copy)]
+struct FilmHeat {
+    /// JSON pointer of the tank (e.g. `/tanks/runTank`).
+    tank: &'static str,
+    /// The heat series in the tank (`qLiquidSide` or `qVaporSide`).
+    heat: &'static str,
+    /// JSON pointer of the zone's node (e.g. `/nodes/runLiquid`).
+    zone: &'static str,
+    /// Relative temperature accuracy of the tables (dimensionless).
+    t_rel: f64,
+}
+
+/// Takes the series of `fh` out of both results and returns the largest
+/// |tabular_i − heos_i| over its per-sample bar, with the sample index.
+fn take_film_heat(
+    id: &str,
+    fh: FilmHeat,
+    tol: f64,
+    heos: &mut Value,
+    tab: &mut Value,
+) -> (f64, usize) {
+    let series = |v: &Value, p: &str| -> Vec<f64> {
+        v.pointer(p)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("{id}: series {p} missing"))
+            .iter()
+            .map(|x| {
+                x.as_f64()
+                    .unwrap_or_else(|| panic!("{id}: {p} non-numeric"))
+            })
+            .collect()
+    };
+    let path = format!("{}/{}", fh.tank, fh.heat);
+    let t_zone = series(heos, &format!("{}/temperature", fh.zone));
+    let t_s = series(heos, &format!("{}/surfaceTemperature", fh.tank));
+    let h = series(heos, &path);
+    let t = series(tab, &path);
+    assert_eq!(h.len(), t.len(), "{id}: series {path} length");
+    for v in [&mut *heos, &mut *tab] {
+        v.pointer_mut(&path).map(Value::take);
+    }
+    let mut worst = (0.0_f64, 0);
+    for i in 0..h.len() {
+        let dt = t_zone[i] - t_s[i];
+        let ha = if dt == 0.0 {
+            0.0
+        } else {
+            h[i].abs() / dt.abs()
+        };
+        let bar = ha * fh.t_rel * t_zone[i] + tol * h[i].abs();
+        let d = (h[i] - t[i]).abs();
+        let r = if bar > 0.0 {
+            d / bar
+        } else if d == 0.0 {
+            0.0
+        } else {
+            f64::INFINITY
+        };
+        if r > worst.0 {
+            worst = (r, i);
+        }
+    }
+    worst
 }
 
 /// `path` with its `*` segment expanded over the keys of that object in `v`.
@@ -148,6 +220,7 @@ const fn tol(tol: f64) -> Expect {
         prefix: None,
         noise: 0.0,
         peak_scaled: None,
+        film_heat: None,
         dome_edge: &[],
     }
 }
@@ -158,6 +231,7 @@ const fn prefix(tol: f64, n: usize) -> Expect {
         prefix: Some(n),
         noise: 0.0,
         peak_scaled: None,
+        film_heat: None,
         dome_edge: &[],
     }
 }
@@ -168,6 +242,7 @@ const fn noise(tol: f64, noise: f64) -> Expect {
         prefix: None,
         noise,
         peak_scaled: None,
+        film_heat: None,
         dome_edge: &[],
     }
 }
@@ -274,6 +349,14 @@ fn check(kind: &str, id: &str, e: Expect) {
         println!("  peak-scaled series: max |Δ|/peak = {worst:.2e} at {at}");
         (ps, worst, at)
     });
+    let film_heat = e.film_heat.map(|fh| {
+        let (worst, i) = take_film_heat(id, fh, e.tol, &mut heos, &mut tab);
+        println!(
+            "  film-heat series: max |Δ|/bar = {worst:.2e} at {}/{}[{i}]",
+            fh.tank, fh.heat
+        );
+        (worst, i)
+    });
     let full = compare(&heos, &tab);
     let rep = match e.prefix {
         Some(n) => {
@@ -326,6 +409,12 @@ fn check(kind: &str, id: &str, e: Expect) {
         "{id}: structural differences {:?}",
         rep.structural
     );
+    if let Some((worst, i)) = film_heat {
+        assert!(
+            worst <= 1.0,
+            "{id}: film heat {worst:e} of its bar at [{i}]"
+        );
+    }
     if let Some((ps, worst, at)) = peak_scaled {
         assert!(
             worst <= ps.tol,
@@ -524,8 +613,21 @@ case!(
         ..tol(1.2e-6)
     }
 );
-// Measured 8.37e-8 (.tanks.runTank.qLiquidSide[1]); rain-out 9.8e-8 of its
-// peak (/tanks/runTank/rainOutRate[6]); Newton 1349 → 1349.  The ullage
+// Measured 2.4e-8 (.branches.feedLine.dynamicPressure[2]); the vapor-side
+// heat 1.5e-7 of its peak (/tanks/runTank/qVaporSide[3]); the liquid-side
+// heat 0.57 of its bar (qLiquidSide[1]); Newton 1409 → 1410.  Both surfaces
+// take the natural-convection law.  Its liquid side ties the surface to the
+// liquid at about 500 W/(m²·K), so the tabular liquid temperature's offset of
+// 3.4e-7 K (TL[1]) moves T_s by 4.9e-7 K, and the early surface heats carry
+// it at 5.8e-7 (qVaporSide[1]) and 4.3e-7 (qLiquidSide[1]) relative.  The
+// vapor-side heat changes sign at 0.07 s and is held to its peak, as
+// conductor heat that changes sign is.  The liquid-side heat is
+// q = hA·(T_L − T_s), so a temperature error δT of the tables moves it by
+// hA·δT to first order; it is held per sample to hA_i·δT_i + 2e-7·|q_i| with
+// δT_i = 5.0e-9·T_L,i, the largest relative temperature error of the
+// NitrousOxide tables against HEOS (docs/dev/tabular-backend.md, accuracy
+// table).  At 288 K that is 1.4e-6 K, above the 3.4e-7 K offset measured
+// here.  The ullage
 // mixture is helium over N₂O vapor that rain-out holds on its saturation
 // line, and the liquid sits on its saturated-liquid line once it flashes, so
 // both zones are dome edges as in the two-zone tank of one fluid; for the
@@ -544,8 +646,15 @@ case!(
                 "/tanks/*/rainOutRate",
                 "/tanks/*/gasIngestionRate",
                 "/tanks/*/evaporationRate",
+                "/tanks/*/qVaporSide",
             ],
             tol: 2e-7,
+        }),
+        film_heat: Some(FilmHeat {
+            tank: "/tanks/runTank",
+            heat: "qLiquidSide",
+            zone: "/nodes/runLiquid",
+            t_rel: 5.0e-9,
         }),
         ..tol(2e-7)
     }

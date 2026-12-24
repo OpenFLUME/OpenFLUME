@@ -296,9 +296,17 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
             }
         }
         errors.extend(band_issues(config, tank, &mut band_conductors));
-        for (field, side) in [
-            ("interface.liquidSide.h", &tank.interface.liquid_side),
-            ("interface.vaporSide.h", &tank.interface.vapor_side),
+        for (field, name, side) in [
+            (
+                "interface.liquidSide.h",
+                "liquidSide",
+                &tank.interface.liquid_side,
+            ),
+            (
+                "interface.vaporSide.h",
+                "vaporSide",
+                &tank.interface.vapor_side,
+            ),
         ] {
             match side {
                 SurfaceHeatTransfer::Constant { h } => {
@@ -306,14 +314,19 @@ pub fn validate_tanks(config: &NetworkConfig) -> Vec<ValidationIssue> {
                         errors.push(param(field, ParamRule::NonNegativeFinite));
                     }
                 }
+                SurfaceHeatTransfer::NaturalConvection {} => {
+                    if matches!(tank.geometry, TankGeometry::Table { .. }) {
+                        errors.push(ValidationIssue::TankNaturalConvectionTable {
+                            id: id.clone(),
+                            side: name,
+                        });
+                    }
+                }
             }
         }
         if let Some(mt) = &tank.interface.mass_transfer {
             for (field, v) in [
-                (
-                    "interface.massTransfer.diffusionCoefficient",
-                    mt.diffusion_coefficient,
-                ),
+                ("interface.massTransfer.rhoD12", mt.rho_d12),
                 ("interface.massTransfer.filmThickness", mt.film_thickness),
             ] {
                 if !positive(v) {

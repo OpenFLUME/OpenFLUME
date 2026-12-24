@@ -2,7 +2,7 @@
 //! ullage over liquid N₂O.
 //!
 //! The surface law is the stagnant-film evaporation of the vapor through
-//! the gas, ṁ″ = (ρ_U D₁₂/δ) ln[(1 − y_∞)/(1 − y_s)], with the surface at
+//! the gas, ṁ″ = (ρD₁₂/δ) ln[(1 − y_∞)/(1 − y_s)], with the surface at
 //! T_s = T_sat(P_s) and the gas at P_U − P_s there (module docs of
 //! `solver::tanks`).  The checks: a vanishing trace of gas gives the tank
 //! of one fluid; every species and the energy close per step; the law
@@ -58,7 +58,8 @@ fn pure_tank(dt: f64, end: f64) -> Value {
 }
 
 /// [`pure_tank`] with the ullage a helium–N₂O `realMixture` of helium mass
-/// fraction `y_he`, D₁₂ = 1e-6 m²/s and δ = 1 mm.
+/// fraction `y_he`, ρD₁₂ = 1.25e-4 kg/(m·s) (1e-6 m²/s at the ullage's
+/// 125 kg/m³) and δ = 1 mm.
 fn gas_tank(dt: f64, end: f64, y_he: f64) -> Value {
     let mut doc = pure_tank(dt, end);
     doc["fluids"] = json!({
@@ -71,7 +72,7 @@ fn gas_tank(dt: f64, end: f64, y_he: f64) -> Value {
     doc["nodes"][1]["massFractions"] = json!({ "he": y_he, "n2o": 1.0 - y_he });
     doc["nodes"][2]["fluid"] = json!("n2o");
     doc["tanks"][0]["interface"]["massTransfer"] =
-        json!({ "diffusionCoefficient": 1e-6, "filmThickness": 1e-3 });
+        json!({ "rhoD12": 1.25e-4, "filmThickness": 1e-3 });
     doc
 }
 
@@ -248,7 +249,7 @@ fn every_species_and_the_energy_close_per_step() {
 /// reported zone states with the N₂O and helium fluids directly (not the
 /// mixture model): T_s = T_sat(P_s); the evaporation is the surface heat
 /// over h_g − h_f at P_s; and it is the stagnant-film flux
-/// A·(ρ_U D₁₂/δ)·ln[(1 − y_∞)/(1 − y_s)], with 1 − y_s the helium share
+/// A·(ρD₁₂/δ)·ln[(1 − y_∞)/(1 − y_s)], with 1 − y_s the helium share
 /// ρ_He(P_U − P_s, T_s)/(ρ_g(P_s) + ρ_He).  The film law is checked to
 /// 1e-9 of the flux: the diffusion row is solved to the step's tolerance
 /// (1e-11) and the helium density here comes from the helium fluid, not
@@ -262,7 +263,7 @@ fn the_surface_obeys_the_stagnant_film_law() {
     let t = tank_of(&r, "run");
     let n2o = RealFluid::new("NitrousOxide").unwrap();
     let he = RealFluid::new("Helium").unwrap();
-    let (d12, delta, h) = (1e-6, 1e-3, 100.0);
+    let (rho_d12, delta, h) = (1.25e-4, 1e-3, 100.0);
     let p_s = t.surface_vapor_pressure.as_ref().expect("surface pressure");
     for k in 0..r.times.len() {
         let (u, l) = (&r.nodes["ull"], &r.nodes["liq"]);
@@ -279,7 +280,7 @@ fn the_surface_obeys_the_stagnant_film_law() {
         let rho_he = he.state_pt(u.pressure[k] - p_s[k], t_s).unwrap().rho;
         let gas_s = rho_he / (s.rhog + rho_he);
         let gas_bulk = u.mass_fractions.as_ref().unwrap()["he"][k];
-        let film = area * u.density[k] * d12 / delta * (gas_bulk / gas_s).dln();
+        let film = area * rho_d12 / delta * (gas_bulk / gas_s).dln();
         assert!(
             (evap - film).abs() < 1e-9 * film.abs(),
             "film law sample {k}: {evap:e} vs {film:e}"
@@ -383,7 +384,7 @@ fn gas_tank_validation_names_each_problem() {
 
     let mut doc = pure_tank(0.05, 1.0);
     doc["tanks"][0]["interface"]["massTransfer"] =
-        json!({ "diffusionCoefficient": 1e-6, "filmThickness": 1e-3 });
+        json!({ "rhoD12": 1.25e-4, "filmThickness": 1e-3 });
     assert!(has(&issues(doc), "applies to a realMixture ullage only"));
 
     let mut doc = gas_tank(0.05, 1.0, 1e-3);

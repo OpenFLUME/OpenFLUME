@@ -1759,7 +1759,13 @@ impl NewtonKernel {
             };
             let area = tank.interface_area(tank.fill(io.state));
             let films = tank.films(ctx, io.state);
-            out.push(tank.exchange(&*ctx.node_fluid[l], area, &films, &zones)?);
+            out.push(tank.exchange(
+                &*ctx.node_fluid[l],
+                area,
+                tank.acceleration_at(self.t),
+                &films,
+                &zones,
+            )?);
         }
         Ok(out)
     }
