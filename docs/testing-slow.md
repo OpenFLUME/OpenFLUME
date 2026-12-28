@@ -36,7 +36,9 @@ local server, and the validation crate's data and metric tests.
 `openflume-report check` regenerates every validation report into a scratch
 directory and compares it with `docs/validation`: numbers within 1e-6
 relative or one unit of the last printed digit, everything else identical.
-`--quick` skips the slow reports (combustion, MRS, chilldown).
+`--quick` skips the slow reports (combustion, MRS, chilldown). It generates
+the reports in parallel, the slow ones first, and prints them in list order;
+the full check takes about 3.5 min on an 18-core M-series Mac.
 
 ## Scientific targets
 
