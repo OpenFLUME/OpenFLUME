@@ -157,7 +157,9 @@ pub fn project_to_simplex(y: &mut [f64]) {
 ///
 /// A free fraction below the unit round-off of ΣY = 1 ([`f64::EPSILON`]) is
 /// set to 0: the species rows do not resolve it, and a linear solve leaves
-/// such residue (1e-24 to 1e-18) in a component no stream carries.  A
+/// such residue (1e-24 to 1e-18) at a node no stream of a present component
+/// reaches.  A component the network cannot hold has no column at all
+/// ([`present_components`]), since its residue can exceed the guard.  A
 /// present component is a phase of its own to the property layer, so the
 /// residue would read a pure liquid as a trace-gas two-phase state.
 pub fn project_free_fractions(free: &mut [f64]) {

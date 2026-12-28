@@ -1936,6 +1936,14 @@ composition. A step converges only when every species of every mixture node
 balances to the tolerance of the node's mass row. The adaptive step's error
 estimate uses $P$ and $h$; the fractions enter it through them.
 
+A component is present when a node of the mixture gives it in its initial
+composition, a node of the pure component shares a branch with a node of the
+mixture, or a two-zone tank's surface exchanges it. Any other component has no
+unknown and no species row: its mass fraction is 0 exactly at every node and
+every step, and the present components take the place of $Y_1 \dots Y_N$
+above. A model that lists such a component gives the results of the same model
+without it.
+
 #### 4.1.7 Phase-selective outflow (`draw`)
 
 A lumped two-phase node is a homogeneous mixture, and a branch leaving it
