@@ -180,8 +180,25 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   blocking resistance into forward flow through a tanh of fixed width
   1e-3 kg/s, so forward flows below a few g/s met most of R₀ = 1e11
   Pa/(kg/s). 0.5.3 switches on the sign of ṁ: forward is the orifice law,
-  reverse adds R₀ṁ (`components/check_valve.rs`). No golden, report or
-  shipped example uses a check valve.
+  reverse adds R₀ṁ (`components/check_valve.rs`). No golden or report uses
+  a check valve.
+- **MESSENGER example on the 0.5.3 closures** (issues #86–#88). The
+  example runs from LVA ignition at the pre-MOI pressures of AIAA
+  2012-4333 Table 10 instead of from 200 s at 298.15 K, with `checkValve`
+  pressurant lines, both regulators locked up at the start, and the twelve
+  closed MR-111C valves as `valve` branches at position 0 instead of
+  zero-flow sources. No golden or report holds it. Its moved results
+  against 0.5.2 (manual §7.28, `examples.rs`): bottle at cutoff 1008.7 →
+  948.7 psia and 269.9 → 263.6 K; regulator dropout 823 → 750 s and the
+  cutoff sag 0.3 → 2.1 psi, from the 92 psia more helium the bottle starts
+  with being spent over 200 s more of cooling; fuel tank swings after 220 s
+  272.6–279.0 → 273.1–278.4 psi; mixture ratio 0.834–0.852 → 0.802 at
+  ignition and 0.835–0.848 after 150 s; LVA oxidizer 83.716 → 83.80 kg
+  (83.727 kg flight); end loads FT1 25.1 → 24.9, FT2 23.4 → 23.2, OT 7.68 →
+  7.60 kg; adiabatic dropout 456 → 566 s. The tabular-vs-HEOS case falls
+  from 93 % HEOS fallback to 0.00 %: the 0.5.2 model run with check valves
+  in place of its four pressurant orifices falls back 0.00 %, so the
+  `invalidCell` lookups were the orifices' compressible helium closure.
 - **Fluid–solid convection ties** (issue #89). 0.4.1 to 0.5.2 read a tied
   solid wall at its last solved temperature in the fluid energy balances, so
   the outer iteration between fluid and walls was block Gauss–Seidel; its
