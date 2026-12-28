@@ -4,7 +4,9 @@ A release is a tag `vX.Y.Z` on `main`. Pushing it runs
 [`release.yml`](../../.github/workflows/release.yml), which attaches the CLI
 archives, the desktop packages and `SHA256SUMS` to the GitHub release, and
 [`python-publish.yml`](../../.github/workflows/python-publish.yml), which
-publishes the wheels to PyPI.
+publishes the wheels to PyPI, and
+[`site-release.yml`](../../.github/workflows/site-release.yml), which
+rebuilds and deploys the documentation site.
 
 ## Cut a release
 
@@ -30,7 +32,35 @@ publishes the wheels to PyPI.
    `releases/latest/download/<name>` a permanent link; the docs site's
    download button uses them once the GitHub API lists them.
 
+5. Check that the **Build and deploy site** run of
+   [OpenFLUME/openflume.github.io](https://github.com/OpenFLUME/openflume.github.io/actions/workflows/deploy.yml)
+   that the tag started has passed, and that https://openflume.github.io/
+   shows the release's documentation.
+
 `retry-dropped.yml` reruns a job GitHub dropped for want of a macOS runner.
+
+## Documentation site
+
+The deploy workflow of the repository OpenFLUME/openflume.github.io builds
+https://openflume.github.io/ from `site/` and `docs/` of `main` here with
+VitePress and publishes it with GitHub Pages. It runs hourly and on demand.
+A release tag starts it through `site-release.yml`, which needs one
+repository secret, `SITE_DEPLOY_TOKEN`:
+
+1. On GitHub, open **Settings → Developer settings → Personal access tokens
+   → Fine-grained tokens → Generate new token**.
+2. Set **Resource owner** to **OpenFLUME**, **Repository access** to **Only
+   select repositories** with `OpenFLUME/openflume.github.io`, and under
+   **Repository permissions** give **Actions** **Read and write**. An
+   organization that reviews fine-grained tokens must approve it.
+3. Add the token to this repository under **Settings → Secrets and variables
+   → Actions → New repository secret** as `SITE_DEPLOY_TOKEN`.
+
+Without the secret, `site-release.yml` fails with a message naming it, and
+the hourly build publishes the release's documentation within the hour.
+**Actions → Docs site on release → Run workflow** starts a deploy by hand.
+The editor demo at https://openflume.github.io/OpenFLUME/ is `deploy.yml`
+here, which deploys after CI passes on `main`.
 
 ## Desktop packages
 
