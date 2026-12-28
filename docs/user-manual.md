@@ -1936,6 +1936,14 @@ composition. A step converges only when every species of every mixture node
 balances to the tolerance of the node's mass row. The adaptive step's error
 estimate uses $P$ and $h$; the fractions enter it through them.
 
+A component is present when a node of the mixture gives it in its initial
+composition, a node of the pure component shares a branch with a node of the
+mixture, or a two-zone tank's surface exchanges it. Any other component has no
+unknown and no species row: its mass fraction is 0 exactly at every node and
+every step, and the present components take the place of $Y_1 \dots Y_N$
+above. A model that lists such a component gives the results of the same model
+without it.
+
 #### 4.1.7 Phase-selective outflow (`draw`)
 
 A lumped two-phase node is a homogeneous mixture, and a branch leaving it
@@ -3619,7 +3627,8 @@ $|\Delta T|^{1/5}$ when stable and as $1/\ln(1/|\Delta T|)$ in the
 thick-layer form. $q = h A_i \Delta T$ is continuous through
 $\Delta T = 0$ with a zero slope there, without a floor or a smoothing
 width. An unstable side at a Prandtl number outside 0.024–2000, the range
-of Eq. 8.35, stops the solve with an error; the stable side takes any $Pr$.
+of Eq. 8.35, stops the solve with an error. Lienhard states no Prandtl
+range for Eq. 8.39, and the stable side has no limit: it takes any $Pr$.
 
 The unstable side departs from Lienhard in two ways, so that $h$ is
 continuous in $Ra$. Lienhard recommends Eq. 8.35 "for horizontal plates

@@ -556,6 +556,162 @@ fn the_hybrid_jacobian_is_exact_on_either_nitrous_oxide_saturation_boundary() {
     }
 }
 
+/// [`he_into_n2`] drained through a second orifice to 1 bar, on a mixture
+/// of `components`.
+fn he_through_n2(components: &[&str]) -> Value {
+    let mut m = he_into_n2(0.01, 0.2);
+    m["fluids"]["ar"] = heos("Argon");
+    m["fluids"]["gas"]["params"]["components"] = json!(components);
+    m["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "dump", "type": "boundary", "pressure": 1e5, "temperature": 300, "fluid": "n2" }));
+    m["branches"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "vent", "from": "tank", "to": "dump",
+        "component": { "type": "orifice", "area": 1e-6, "cd": 0.6 } }));
+    m
+}
+
+/// The steady counterpart: 1 g/s of helium and 3 g/s of nitrogen mixed
+/// at a node that vents to 1 bar, on a mixture of `components`.
+fn he_n2_steady(components: &[&str]) -> Value {
+    json!({
+        "settings": { "mode": "steady", "tolerance": 1e-9, "maxIterations": 200 },
+        "fluid": heos("Nitrogen"),
+        "fluids": {
+            "he": heos("Helium"),
+            "ar": heos("Argon"),
+            "n2": heos("Nitrogen"),
+            "mix": { "model": "realMixture", "params": { "components": components } }
+        },
+        "nodes": [
+            { "id": "heIn", "type": "boundary", "pressure": 2e5, "temperature": 300, "fluid": "he" },
+            { "id": "n2In", "type": "boundary", "pressure": 2e5, "temperature": 350, "fluid": "n2" },
+            { "id": "mix", "type": "internal", "pressure": 1.5e5, "temperature": 320, "fluid": "mix",
+              "massFractions": { "he": 0.5, "n2": 0.5 } },
+            { "id": "out", "type": "boundary", "pressure": 1e5, "temperature": 300, "fluid": "n2" }
+        ],
+        "branches": [
+            { "id": "fHe", "from": "heIn", "to": "mix", "component": { "type": "flowSource", "massFlow": 1e-3 } },
+            { "id": "fN2", "from": "n2In", "to": "mix", "component": { "type": "flowSource", "massFlow": 3e-3 } },
+            { "id": "vent", "from": "mix", "to": "out", "component": { "type": "orifice", "area": 1e-4, "cd": 0.6 } }
+        ]
+    })
+}
+
+/// `v` with every `"ar"` entry removed, after checking that each one is
+/// exactly 0 (a series of them all 0).
+fn without_argon(mut v: Value) -> Value {
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                if let Some(ar) = o.remove("ar") {
+                    let zero = |x: &Value| x.as_f64() == Some(0.0);
+                    match &ar {
+                        Value::Array(a) => assert!(a.iter().all(zero), "argon {ar}"),
+                        x => assert!(zero(x), "argon {ar}"),
+                    }
+                }
+                o.values_mut().for_each(strip);
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut v);
+    v
+}
+
+#[test]
+fn a_component_no_stream_supplies_is_zero_and_changes_nothing() {
+    // Reference: the same model on the mixture without argon.  Argon is in
+    // no initial composition and no node of pure argon touches the mixture,
+    // so it carries no mass-fraction column: every published result is
+    // bit-identical to the two-component run's and argon's mass fraction,
+    // mole fraction, partial pressure and condensate fraction are 0
+    // exactly.  The argon listed between the others and listed last (where
+    // it would have been the implied fraction) give the same result.
+    let two = transient(&cfg(he_through_n2(&["he", "n2"])));
+    assert!(two.converged);
+    let two = serde_json::to_value(&two).unwrap();
+    for order in [["he", "ar", "n2"], ["he", "n2", "ar"]] {
+        let config = cfg(he_through_n2(&order));
+        let ctx = build_solver_context(&config).unwrap();
+        let ar = order.iter().position(|c| *c == "ar").unwrap();
+        assert!(!ctx.mixtures[0].present.contains(&ar), "{order:?}");
+        let three = transient(&config);
+        assert!(three.converged);
+        let he = series(&three, "tank", "he");
+        assert!(*he.last().unwrap() > 1e-3, "helium arrives");
+        assert_eq!(
+            without_argon(serde_json::to_value(&three).unwrap()),
+            two,
+            "{order:?}"
+        );
+    }
+    let two = steady(&cfg(he_n2_steady(&["he", "n2"])));
+    assert!(two.converged);
+    let two = serde_json::to_value(&two).unwrap();
+    for order in [["he", "ar", "n2"], ["he", "n2", "ar"]] {
+        let three = steady(&cfg(he_n2_steady(&order)));
+        assert!(three.converged);
+        assert_eq!(
+            without_argon(serde_json::to_value(&three).unwrap()),
+            two,
+            "{order:?}"
+        );
+    }
+}
+
+#[test]
+fn a_component_no_stream_supplies_keeps_each_species_conserved() {
+    // Reference and tolerance as for the closed tank: the discrete species
+    // balance of backward Euler, 1e-10 of the step's throughput per species
+    // (the model tolerance is 1e-10).  Argon's balance is 0 = 0.
+    let r = transient(&cfg(he_through_n2(&["he", "ar", "n2"])));
+    assert!(r.converged);
+    let worst = worst_species_imbalance(&r, "tank", 0.01, &[("orifice", "he")], &["vent"]);
+    assert!(worst < 1e-10, "worst per-step species imbalance {worst:e}");
+    let (he, n2) = (series(&r, "tank", "he"), series(&r, "tank", "n2"));
+    for k in 0..he.len() {
+        assert_eq!(series(&r, "tank", "ar")[k], 0.0);
+        assert_eq!(n2[k], 1.0 - he[k], "Y_N2 is the implied 1 − Y_He");
+    }
+}
+
+#[test]
+fn the_hybrid_jacobian_matches_finite_differences_with_an_absent_component() {
+    // Argon is listed between helium and nitrogen and supplied by nothing:
+    // the tank keeps one mass-fraction column (He), and the Jacobian over
+    // it is the two-component one, within the tolerances of
+    // `assert_jacobians_agree`.
+    let config = cfg(he_through_n2(&["he", "ar", "n2"]));
+    let (ctx, state) = advance(&config, 0.01, 3);
+    let two = cfg(he_through_n2(&["he", "n2"]));
+    let (ctx2, state2) = advance(&two, 0.01, 3);
+    let probe = |ctx: &SolverContext, state: &StepState| {
+        let prev = state.clone();
+        probe_jacobians(
+            ctx,
+            state,
+            ProbeOptions {
+                dt: Some(0.01),
+                t: Some(0.01),
+                prev_state: Some(&prev),
+            },
+            None,
+        )
+        .unwrap()
+    };
+    let (p3, p2) = (probe(&ctx, &state), probe(&ctx2, &state2));
+    assert_eq!(p3.x.len(), ctx.n_int + ctx.n_branch + ctx.n_int + 1);
+    assert_eq!(p3.x, p2.x);
+    assert_eq!(p3.hybrid, p2.hybrid);
+    assert_jacobians_agree(&ctx, &state, 0.01);
+}
+
 #[test]
 fn a_mixture_flowing_into_a_pure_internal_node_stops_the_solve() {
     let model = json!({

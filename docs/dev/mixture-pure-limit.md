@@ -11,9 +11,15 @@ two kinds validation refuses at a mixture node (compressor, capillary
 channel) run through the solver kernel without validation and compare node
 states, flows and the compressor's reported performance.
 
+At Y_He = 0 no node holds helium and no node of pure helium joins the
+network, so helium has no mass-fraction column and its Y is 0.0 exactly
+(`solver::mixture::present_components`). The mixture run at Y_He = 0 is the
+run of a `realMixture` of the substance alone, bit for bit: the Dalton flash
+and transport of one component, on the mixture's coupled energy path.
+
 192 cases (kind × fluid × inlet), each steady and transient. 176 pass or do
-not apply; 24 of them pass with the trace-gas report of a liquid (`J`). 16
-fail. The passing cases run in the fast tier (20 s), except 28 two-phase
+not apply; 25 of them pass with the trace-gas report of a liquid (`J`). 16
+fail. The passing cases run in the fast tier (20 s), except 27 two-phase
 cases of 5 s or more, ignored as slow. The orifice and valve at x = 0.05
 take about 5 minutes each, past the slow tier's 300 s timeout, and are
 compiled with the `pure-limit` feature only: their mixture transients take
@@ -69,7 +75,6 @@ incompressible fluid).
 | --- | --- |
 | ok | agrees |
 | J | continuity holds but for the report of a liquid that a trace gas makes two-phase: `twoPhase`, quality Y_He, no conductivity, sound speed or Mach number (designed, #92) |
-| M, O | a liquid read as two-phase at Y_He = 0, and the outputs it does not publish |
 | N | the mixture solve does not converge where the pure one does |
 | X*s* | numeric disagreement above the bar, worst relative size *s* |
 
@@ -91,14 +96,14 @@ incompressible fluid).
 | bend | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
 | areaChange | N2 | ok c:J | N / n/a | N / n/a | N / n/a | ok / n/a | ok / n/a | ok / n/a |
 | flowSource | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
-| regulator | N2 | ok c:J | N / ok | n/a / ok | n/a / ok | ok | ok | ok |
-| heatedPipe | N2 | ok c:J | N / ok | ok c:N / ok | ok c:N / ok | ok | ok | ok |
+| regulator | N2 | ok c:J | ok c:N / ok | n/a / ok | n/a / ok | ok | ok | ok |
+| heatedPipe | N2 | ok c:J | ok c:N / ok | ok c:N / ok | ok c:N / ok | ok | ok | ok |
 | heatedPipe | N2O | ok c:J | ok | ok | ok |  |  |  |
 | dpTable | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
 | customResistance | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
-| rectChannel | N2 | M,O c:J / ok c:J | ok c:J / N | n/a | ok / n/a | ok | ok | ok |
+| rectChannel | N2 | ok c:J | ok c:J / ok c:N | n/a | ok / n/a | ok | ok | ok |
 | capillaryChannel | N2 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
-| injector | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
+| injector | N2 | ok c:J | N / ok | ok | ok | ok | ok | ok |
 | injector | N2O | ok c:J | ok | ok | ok |  |  |  |
 | nozzle | N2 | X3e-7 c:J / ok c:J | N / ok | ok | ok | ok | ok | ok |
 | heatExchanger | N2 | ok c:J | ok | ok | ok | ok | ok | ok |
@@ -110,19 +115,21 @@ incompressible fluid).
 
 | Cause | Cases |
 | --- | --- |
-| Steady mixture solve does not converge in the dome (#92) | 6 |
+| Steady mixture solve does not converge in the dome (#92) | 7 |
 | A trace-gas liquid takes the HEM law, which jumps at Y_He = 0⁺ (#92) | 3 |
 | Steady run at Y_He = 1e-9 stops just above the 1e-9 tolerance (#97) | 3 |
 | Compressor at Y_He = 1e-9 above T_c, steady, does not converge | 1 |
-| Absent helium left at 5.9e-15, read as a trace-gas two-phase state (#92) | 1 |
 | Transient mixture step does not converge in the dome (#92) | 1 |
 | Choked at the bubble point, where G* is resolved to the search width | 1 |
 
-**Dome (7).** The steady mixture solve of areaChange (x = 0.05, 0.5, 0.95),
-the regulator, the heated pipe and the nozzle at x = 0.05 stops with a
-residual of 1e-2 to 4e5, and the rectChannel transient at x = 0.05 fails a
-step. The pure solve converges on its decoupled path; the mixture's energy is
-always coupled to its species rows (`SolverContext::coupled_energy`).
+**Dome (8).** At Y_He = 0 the steady mixture solve of areaChange
+(x = 0.05, 0.5, 0.95), the injector and the nozzle at x = 0.05 stops with a
+residual of 1e-2 to 2e5. The regulator and the heated pipe at x = 0.05
+converge at Y_He = 0 and stop at Y_He = 1e-9 with 3.8e5 and 2.7e5, and the
+rectChannel transient at x = 0.05 fails a step at Y_He = 1e-9. The pure
+solve converges on its decoupled path; the mixture's energy is always
+coupled to its species rows (`SolverContext::coupled_energy`), and at
+Y_He = 0 the mixture solve is that of the substance alone on that path.
 
 **Trace-gas HEM (3).** A liquid with Y_He = 1e-9 is two-phase, so an orifice
 or valve it feeds takes the homogeneous-equilibrium law instead of the
@@ -137,11 +144,6 @@ and 1.9e-9. Y_He = 0 converges.
 
 **Compressor above T_c (1).** At 1 MPa and 200 K the steady run at
 Y_He = 1e-9 stops at a residual of 3.5; Y_He = 0 and the transient agree.
-
-**Absent helium (1).** The steady rectChannel solve fed by liquid N₂ at
-Y_He = 0 leaves 5.9e-15 of helium at its outlet node, above the f64::EPSILON
-guard of `project_free_fractions`, and the property layer reads the liquid
-as a trace-gas two-phase state. At a tolerance of 1e-10 the case passed.
 
 **Bubble-point choke (1).** The nozzle fed by liquid N₂ chokes where its
 isentrope enters the dome. G has a kink there, and the golden search finds
@@ -160,6 +162,25 @@ compressor and pump read the inlet at the iterate's composition
 (`tests/mixture_turbomachines.rs`).
 
 ## Before
+
+At aa3d274 helium kept its mass-fraction column at Y_He = 0, and 16 cases
+failed. The steady rectChannel solve fed by liquid N₂ left 5.9e-15 of
+helium at its outlet node, above the f64::EPSILON guard of
+`project_free_fractions`, and the property layer read the liquid as a
+trace-gas two-phase state (`M, O`). Absent helium has no column, and the
+case passes (16 fail after, with the injector below). Three other cells
+moved:
+
+- The regulator and the heated pipe at x = 0.05 stopped at Y_He = 0 with
+  3.8e5 and 2.7e5, and the rectChannel transient at x = 0.05 failed a step
+  there; all three converge at Y_He = 0 and fail at Y_He = 1e-9.
+- The steady injector at x = 0.05 converged in 45 Newton iterations and
+  stops at 2.9. Its helium column held Y_He = 0 at every iterate and was
+  evaluated off 0 only at its finite-difference steps of 1e-6, so the
+  difference is the Newton path of the system with the column. A
+  `realMixture` of nitrogen alone stops at the same 2.9 at aa3d274 too.
+- The residuals of the areaChange cases at Y_He = 0 are 4.4, 8.1 and 1.9e5
+  (3.5e5, 3.4e5 and 11 with the column).
 
 At the merge base (7ccaf99), solving at 1e-10 and comparing at 1e-9, 39
 cases failed: 16 stalled at the 1e-10 tolerance (#97), 16 differed at the

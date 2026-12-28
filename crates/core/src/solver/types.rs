@@ -659,6 +659,32 @@ pub struct SolverMixture {
     /// The `fluids` keys of its components, in component order: the keys of
     /// every composition record of its nodes.
     pub components: Vec<String>,
+    /// The components the network can hold, in component order
+    /// ([`super::mixture::present_components`]).  Every other component
+    /// is identically zero for the whole run: it has no mass-fraction
+    /// column, and its Y is 0.0 exactly.  The first `len − 1` are the
+    /// free fractions of a node's columns, the last is implied.
+    pub present: Vec<usize>,
+}
+
+impl SolverMixture {
+    /// The full composition Y_1 … Y_N from the free fractions of a node's
+    /// mass-fraction columns: the free fractions at their components, the
+    /// implied last present component 1 − Σ free (subtracted in column
+    /// order, as [`super::mixture::implied_last`]), and 0 for every absent
+    /// component.
+    pub fn compose<S: crate::scalar::Scalar>(&self, free: &[S]) -> Vec<S> {
+        let mut y = vec![S::constant(0.0); self.components.len()];
+        let mut last = S::constant(1.0);
+        for (&c, &v) in self.present.iter().zip(free) {
+            y[c] = v;
+            last -= v;
+        }
+        if let Some(&c) = self.present.get(free.len()) {
+            y[c] = last;
+        }
+        y
+    }
 }
 
 pub struct SolverContext {

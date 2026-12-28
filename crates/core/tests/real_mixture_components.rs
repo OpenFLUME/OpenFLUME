@@ -383,12 +383,18 @@ fn mu_bounds(ctx: &SolverContext, x: &[f64]) -> Vec<Vec<f64>> {
     let h0 = n_int + n_branch;
     let mix = he_n2();
     let n2 = RealFluid::new("Nitrogen").unwrap();
+    // A mixture node's Y_He column, when helium is present; a mixture
+    // without helium is at Y_He = 0 exactly, with no column.
     let mut y_col = vec![None; n_int];
+    let mut is_mix = vec![false; n_int];
     let mut next = h0 + n_int;
     for (ui, &nd) in ctx.internal_nodes.iter().enumerate() {
-        if ctx.node_mixture[nd].is_some() {
-            y_col[ui] = Some(next);
-            next += 1;
+        if let Some(m) = ctx.node_mixture[nd] {
+            is_mix[ui] = true;
+            if ctx.mixtures[m].present.len() == 2 {
+                y_col[ui] = Some(next);
+                next += 1;
+            }
         }
     }
     let state = |ui: usize, p: f64, h: f64, y: Option<f64>| -> (f64, f64) {
@@ -412,7 +418,10 @@ fn mu_bounds(ctx: &SolverContext, x: &[f64]) -> Vec<Vec<f64>> {
             continue;
         };
         let (p, h) = (x[ui], x[h0 + ui]);
-        let y = y_col[ui].map(|c| x[c]);
+        let y = match y_col[ui] {
+            Some(c) => Some(x[c]),
+            None => is_mix[ui].then_some(0.0),
+        };
         let (rho, mu) = state(ui, p, h, y);
         let d_mu = mu * 1e-4;
         let dctx = DropContext::default();
@@ -491,12 +500,15 @@ fn assert_jacobians_agree_at(
         }
     }
     // Layout: P per internal node, ṁ per branch, h per internal node (in
-    // internal-node order), then one mass fraction per mixture node.
-    let n_mix = ctx
+    // internal-node order), then the mass fractions of each mixture node:
+    // one fewer than its mixture's present components (none for a stream
+    // of nitrogen alone, whose helium is absent).
+    let n_mix: usize = ctx
         .internal_nodes
         .iter()
-        .filter(|&&nd| ctx.node_mixture[nd].is_some())
-        .count();
+        .filter_map(|&nd| ctx.node_mixture[nd])
+        .map(|m| ctx.mixtures[m].present.len() - 1)
+        .sum();
     assert_eq!(n, 2 * ctx.n_int + ctx.n_branch + n_mix);
     let h0 = ctx.n_int + ctx.n_branch;
     let pure_h = |k: usize| {

@@ -3,7 +3,9 @@
 //!
 //! An internal mixture node of N components carries Y_1 … Y_{N−1} as Newton
 //! unknowns (`dof_map`); Y_N = 1 − Σ Y_k is implied, so Σ Y = 1 holds by
-//! construction.  The property layer (`fluids::real_mixture`) refuses a
+//! construction.  A component the network cannot hold
+//! ([`present_components`]) has no unknown and is 0 exactly; the others
+//! take its place in that order.  The property layer (`fluids::real_mixture`) refuses a
 //! negative fraction, so a Newton trial is projected back onto the simplex
 //! before it is evaluated.
 
@@ -120,13 +122,6 @@ pub fn implied_last(free: &[f64]) -> f64 {
     last
 }
 
-/// The full composition Y_1 … Y_N from the free fractions Y_1 … Y_{N−1}.
-pub fn full_composition(free: &[f64]) -> Vec<f64> {
-    let mut y = free.to_vec();
-    y.push(implied_last(free));
-    y
-}
-
 /// Euclidean projection of `y` onto the probability simplex
 /// {y : y_k ≥ 0, Σ y_k = 1}, in place: y_k ← max(y_k − θ, 0) with the θ
 /// that restores the sum, found from the sorted values (Held, Wolfe &
@@ -162,7 +157,9 @@ pub fn project_to_simplex(y: &mut [f64]) {
 ///
 /// A free fraction below the unit round-off of ΣY = 1 ([`f64::EPSILON`]) is
 /// set to 0: the species rows do not resolve it, and a linear solve leaves
-/// such residue (1e-24 to 1e-18) in a component no stream carries.  A
+/// such residue (1e-24 to 1e-18) at a node no stream of a present component
+/// reaches.  A component the network cannot hold has no column at all
+/// ([`present_components`]), since its residue can exceed the guard.  A
 /// present component is a phase of its own to the property layer, so the
 /// residue would read a pure liquid as a trace-gas two-phase state.
 pub fn project_free_fractions(free: &mut [f64]) {
@@ -188,6 +185,52 @@ pub fn project_free_fractions(free: &mut [f64]) {
         while implied_last(free) < 0.0 && free[k] > 0.0 {
             free[k] = free[k].next_down();
         }
+    }
+}
+
+/// The components of mixture `m` that the network can hold, in component
+/// order.  A component is present when a node of the mixture holds it in
+/// its initial composition (boundary or internal), a node of the pure
+/// component fluid shares a branch with a node of the mixture, or the
+/// mixture is the ullage of a tank whose surface exchanges it (the vapor
+/// and the gas).  The species rows have no other source: a branch carries
+/// its upstream node's fraction, and storage the node's previous one.  An
+/// absent component's row is therefore solved by Y = 0 at every node and
+/// every step, exactly, so it carries no column and no row (`DofMap`).
+/// The solved Y of such a component would hold the linear solve's rounding
+/// instead, and the property layer reads any positive fraction as a phase
+/// of its own.  A mixture whose nodes hold nothing keeps every component.
+pub fn present_components(ctx: &SolverContext, m: usize) -> Vec<usize> {
+    let n = ctx.mixtures[m].components.len();
+    let mut held = vec![false; n];
+    for (node, y0) in ctx.mixture_y0.iter().enumerate() {
+        if ctx.node_mixture[node] != Some(m) {
+            continue;
+        }
+        for (k, &v) in y0.iter().flatten().enumerate() {
+            held[k] |= v != 0.0;
+        }
+    }
+    for b in &ctx.branches {
+        for (end, other) in [(b.from_idx, b.to_idx), (b.to_idx, b.from_idx)] {
+            if ctx.node_mixture[end] == Some(m)
+                && let Some(c) = ctx.component_in(m, other)
+            {
+                held[c] = true;
+            }
+        }
+    }
+    for gas in ctx.tanks.iter().filter_map(|t| t.gas.as_ref()) {
+        if gas.mixture == m {
+            held[gas.vapor] = true;
+            held[gas.gas] = true;
+        }
+    }
+    let present: Vec<usize> = (0..n).filter(|&k| held[k]).collect();
+    if present.is_empty() {
+        (0..n).collect()
+    } else {
+        present
     }
 }
 
@@ -253,23 +296,30 @@ pub fn check_mixture_outflows(ctx: &SolverContext, state: &StepState) -> SolverR
 }
 
 /// Warm start: the mass-fraction entries of the unknown vector from the
-/// compositions of `state`.
+/// compositions of `state`, the free fractions of the present components
+/// ([`super::types::SolverMixture::present`]).
 pub fn fill_mass_fractions(ctx: &SolverContext, state: &StepState, dof: &DofMap, x: &mut [f64]) {
     for &node in &dof.mixture_nodes {
         let (c0, n) = dof.y_cols(node).expect("mixture node");
-        if let Some(y) = ctx.mixture_y(state, node) {
-            x[c0..c0 + n].copy_from_slice(&y[..n]);
+        let (Some(mix), Some(y)) = (ctx.mixture_of(node), ctx.mixture_y(state, node)) else {
+            continue;
+        };
+        for (k, &c) in mix.present[..n].iter().enumerate() {
+            x[c0 + k] = y[c];
         }
     }
 }
 
 /// Publish the mass fractions of the unknown vector `x` into `state`: the
-/// free fractions as solved and Y_N = 1 − Σ Y_k ([`implied_last`]).
+/// free fractions as solved, the implied last present component
+/// 1 − Σ Y_k ([`implied_last`]) and 0 for an absent one
+/// ([`super::types::SolverMixture::compose`]).
 pub fn publish_mass_fractions(ctx: &SolverContext, state: &mut StepState, dof: &DofMap, x: &[f64]) {
     for &node in &dof.mixture_nodes {
         let (c0, n) = dof.y_cols(node).expect("mixture node");
         let m = ctx.node_mixture[node].expect("mixture node");
-        state.node_y[node] = Some(ctx.mixture_record(m, &full_composition(&x[c0..c0 + n])));
+        let y = ctx.mixtures[m].compose(&x[c0..c0 + n]);
+        state.node_y[node] = Some(ctx.mixture_record(m, &y));
     }
 }
 

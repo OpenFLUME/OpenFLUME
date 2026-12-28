@@ -1415,13 +1415,13 @@ cases! {
     bend_n2_supercritical: Bend, N2, Supercritical;
     area_change_n2_liquid: AreaChange, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 3.5e5)"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 4.4e0)"]
     area_change_n2_x05: AreaChange, N2, X05;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 3.4e5)"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 8.1e0)"]
     area_change_n2_x50: AreaChange, N2, X50;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 1.1e1)"]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 1.9e5)"]
     area_change_n2_x95: AreaChange, N2, X95;
     area_change_n2_vapor: AreaChange, N2, Vapor;
     area_change_n2_hot_gas: AreaChange, N2, HotGas;
@@ -1435,7 +1435,7 @@ cases! {
     flow_source_n2_supercritical: FlowSource, N2, Supercritical;
     regulator_n2_liquid: Regulator, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 3.8e5)"]
+    #[ignore = "pure-limit: the steady run at Y_He = 1e-9 does not converge in the dome (residual 3.8e5)"]
     regulator_n2_x05: Regulator, N2, X05;
     regulator_n2_x50: Regulator, N2, X50;
     regulator_n2_x95: Regulator, N2, X95;
@@ -1444,7 +1444,7 @@ cases! {
     regulator_n2_supercritical: Regulator, N2, Supercritical;
     heated_pipe_n2_liquid: HeatedPipe, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 2.7e5)"]
+    #[ignore = "pure-limit: the steady run at Y_He = 1e-9 does not converge in the dome (residual 2.7e5)"]
     heated_pipe_n2_x05: HeatedPipe, N2, X05;
     #[cfg(feature = "pure-limit")]
     #[ignore = "pure-limit: the steady run at Y_He = 1e-9 stops at a residual of 1.3e-9 against the 1e-9 tolerance (#97)"]
@@ -1473,11 +1473,9 @@ cases! {
     custom_resistance_n2_vapor: CustomResistance, N2, Vapor;
     custom_resistance_n2_hot_gas: CustomResistance, N2, HotGas;
     custom_resistance_n2_supercritical: CustomResistance, N2, Supercritical;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: the steady solve at Y_He = 0 leaves 5.9e-15 of helium at the outlet node, above the round-off guard of the species rows, and reads the liquid as a trace-gas two-phase state (#92)"]
     rect_channel_n2_liquid: RectChannel, N2, Liquid;
     #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: transient mixture step does not converge in the dome"]
+    #[ignore = "pure-limit: a transient step at Y_He = 1e-9 does not converge in the dome"]
     rect_channel_n2_x05: RectChannel, N2, X05;
     #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     rect_channel_n2_x50: RectChannel, N2, X50;
@@ -1497,7 +1495,8 @@ cases! {
     capillary_channel_n2_hot_gas: CapillaryChannel, N2, HotGas;
     capillary_channel_n2_supercritical: CapillaryChannel, N2, Supercritical;
     injector_n2_liquid: Injector, N2, Liquid;
-    #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
+    #[cfg(feature = "pure-limit")]
+    #[ignore = "pure-limit: steady mixture solve does not converge in the dome (residual 2.9e0)"]
     injector_n2_x05: Injector, N2, X05;
     #[ignore = "slow: two-phase inlet, 5 s or more of mixture flashes"]
     injector_n2_x50: Injector, N2, X50;
