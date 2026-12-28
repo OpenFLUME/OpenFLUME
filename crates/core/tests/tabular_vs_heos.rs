@@ -33,9 +33,7 @@
 //!
 //! HEOS fallbacks are ≤ 0.4 % of the backend updates in every case but
 //! `n2o_self_pressurizing_feed`, whose (P, s) flashes the tables do
-//! not serve, and `messenger_dual_mode_propulsion_mercury_orbit_insertion`,
-//! whose helium states the tables report as invalid cells (reasons at the
-//! cases).  The
+//! not serve (reason at the case).  The
 //! `invalidCell` ones of the three subcooled-LN2 builders are all at their
 //! outlet boundary, P = 12519.78 Pa, just above Nitrogen's triple pressure:
 //! the vapour cells of the first column of the saturation strip
@@ -677,17 +675,21 @@ case!(
         ..noise(3e-5, 1e-20)
     }
 );
-// Measured 1.3e-7 (.branches.FT1LV.dP[3222]); Newton 22571 → 22571.  The
-// twelve 4.4 N thrusters do not fire, and their flow sources carry
-// 1e-27 kg/s of linear-solve noise in both runs, so numbers below 1e-20
-// count as zero.  HEOS answers 93 % of the backend updates: the tables
-// report `invalidCell` for the helium states of this run (1.9–12 MPa,
-// 265–300 K), so most of this solve is HEOS in both runs.
+// Measured 3.9e-7 (.branches.FT1LV.dP[4222]); Newton 22082 → 22053; HEOS
+// answers 0.00 % of the backend updates.  The twelve 4.4 N thruster valves
+// stay closed.  Their ṁ = 0 rows carry linear-solve rounding, below
+// 3e-28 kg/s in the tabular run and up to 1.1e-24 kg/s in the HEOS run
+// (B1 at 12.4 s, the step before the fuel regulator opens), which their
+// 3.4e-8 m² flow area turns into a mass flux of 3.3e-17 kg/(m²·s) and a
+// Reynolds number of 7.6e-18; the locked-up fuel regulator's row carries
+// up to 6.2e-17 kg/s.  Numbers below 1e-16 count as zero.  The
+// smallest physical flow of the run, the 5e-7 kg/s a blocking check valve
+// passes through its R₀ regularization, has a mass flux of 1.6 kg/(m²·s).
 case!(
     messenger_dual_mode_propulsion_mercury_orbit_insertion,
     "examples",
     "messenger-dual-mode-propulsion-mercury-orbit-insertion",
-    noise(1e-6, 1e-20)
+    noise(1e-6, 1e-16)
 );
 
 // ── builders ────────────────────────────────────────────────────────────
