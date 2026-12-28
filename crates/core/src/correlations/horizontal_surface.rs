@@ -84,7 +84,8 @@
 //!
 //! The unstable law refuses Pr outside 0.024–2000, the range of 8.35
 //! ([`HorizontalSurfaceError::PrandtlOutOfRange`]); Lienhard states no Pr
-//! range for 8.37 or 8.39, and the stable law takes any Pr.
+//! range for 8.37 or 8.39.  The stable law has no Pr limit: its source
+//! states none, and it takes any Pr.
 
 use crate::scalar::Scalar;
 

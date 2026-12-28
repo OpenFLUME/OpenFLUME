@@ -3619,7 +3619,8 @@ $|\Delta T|^{1/5}$ when stable and as $1/\ln(1/|\Delta T|)$ in the
 thick-layer form. $q = h A_i \Delta T$ is continuous through
 $\Delta T = 0$ with a zero slope there, without a floor or a smoothing
 width. An unstable side at a Prandtl number outside 0.024–2000, the range
-of Eq. 8.35, stops the solve with an error; the stable side takes any $Pr$.
+of Eq. 8.35, stops the solve with an error. Lienhard states no Prandtl
+range for Eq. 8.39, and the stable side has no limit: it takes any $Pr$.
 
 The unstable side departs from Lienhard in two ways, so that $h$ is
 continuous in $Ra$. Lienhard recommends Eq. 8.35 "for horizontal plates
