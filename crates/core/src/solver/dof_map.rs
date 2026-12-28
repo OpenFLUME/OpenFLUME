@@ -79,7 +79,8 @@ pub struct DofMap {
     energy_kind: Vec<EnergyKind>,
     col_kind: Vec<DofKind>,
     /// Per node index: first mass-fraction column and the number of them
-    /// (N − 1 for an internal mixture node of N components).
+    /// (one less than the mixture's present components,
+    /// `SolverMixture::present`, for an internal mixture node).
     y_cols: Vec<Option<(usize, usize)>>,
     /// Mixture nodes carrying mass-fraction columns, in column order.
     pub mixture_nodes: Vec<usize>,
@@ -106,7 +107,7 @@ impl DofMap {
             dof
         } else {
             dof.with_mass_fractions(&ctx.internal_nodes, |i| {
-                ctx.node_mixture[i].map(|m| ctx.mixtures[m].mixture.len() - 1)
+                ctx.node_mixture[i].map(|m| ctx.mixtures[m].present.len() - 1)
             })
         };
         let dof = if ctx.tanks.is_empty() {
@@ -201,8 +202,9 @@ impl DofMap {
         self.y_cols[node]
     }
 
-    /// The mixture node owning a mass-fraction column, with the component
-    /// index of the column.
+    /// The mixture node owning a mass-fraction column, with the index of the
+    /// column among the node's free fractions (`SolverMixture::present`
+    /// maps it to its component).
     pub fn y_node_of(&self, col: usize) -> Option<(usize, usize)> {
         if self.col_kind.get(col) != Some(&DofKind::MassFraction) {
             return None;

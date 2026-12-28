@@ -1473,8 +1473,6 @@ cases! {
     custom_resistance_n2_vapor: CustomResistance, N2, Vapor;
     custom_resistance_n2_hot_gas: CustomResistance, N2, HotGas;
     custom_resistance_n2_supercritical: CustomResistance, N2, Supercritical;
-    #[cfg(feature = "pure-limit")]
-    #[ignore = "pure-limit: the steady solve at Y_He = 0 leaves 5.9e-15 of helium at the outlet node, above the round-off guard of the species rows, and reads the liquid as a trace-gas two-phase state (#92)"]
     rect_channel_n2_liquid: RectChannel, N2, Liquid;
     #[cfg(feature = "pure-limit")]
     #[ignore = "pure-limit: transient mixture step does not converge in the dome"]

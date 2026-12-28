@@ -287,6 +287,9 @@ pub fn build_solver_context_resolved(
         mixture_y0,
         tanks,
     };
+    for m in 0..ctx.mixtures.len() {
+        ctx.mixtures[m].present = super::mixture::present_components(&ctx, m);
+    }
     if !ctx.shafts.is_empty() {
         super::turbomachinery::apply_shaft_speeds(&mut ctx);
     }
@@ -524,6 +527,7 @@ fn build_fluid_assignment(
                 mixture_specs.push(SolverMixture {
                     name: name.clone(),
                     mixture,
+                    present: (0..components.len()).collect(),
                     components,
                 });
                 continue;

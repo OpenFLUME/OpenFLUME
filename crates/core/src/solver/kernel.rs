@@ -1295,21 +1295,17 @@ impl NewtonKernel {
     }
 
     /// The full composition Y_1 … Y_N of every mixture node at the iterate:
-    /// the mass-fraction columns of an internal node with Y_N = 1 − Σ Y_k,
+    /// the mass-fraction columns of an internal node with the last present
+    /// component implied and the absent ones 0
+    /// ([`SolverMixture::compose`](super::types::SolverMixture::compose)),
     /// the state's record for a boundary.
     fn mixture_compositions<S: Scalar>(&self, io: &KernelIo<'_>, x: &[S]) -> Vec<Option<Vec<S>>> {
         let ctx = io.ctx;
         (0..ctx.nodes.len())
             .map(|node| {
-                ctx.node_mixture[node]?;
+                let mix = ctx.mixture_of(node)?;
                 if let Some((c0, n)) = self.dof.y_cols(node) {
-                    let mut y: Vec<S> = x[c0..c0 + n].to_vec();
-                    let mut last = S::constant(1.0);
-                    for v in &y {
-                        last -= *v;
-                    }
-                    y.push(last);
-                    Some(y)
+                    Some(mix.compose(&x[c0..c0 + n]))
                 } else {
                     ctx.mixture_y(io.state, node)
                         .map(|v| v.into_iter().map(S::constant).collect())
@@ -1339,9 +1335,10 @@ impl NewtonKernel {
         Ok(S::constant(if c == k { 1.0 } else { 0.0 }))
     }
 
-    /// Species mass rows (Y_1 … Y_{N−1} of each internal mixture node,
-    /// opposite its mass-fraction columns), in the sign convention of the
-    /// mass rows \[kg/s\]:
+    /// Species mass rows (the free fractions of each internal mixture node,
+    /// opposite its mass-fraction columns: every present component but the
+    /// last, `SolverMixture::present`), in the sign convention of the mass
+    /// rows \[kg/s\]:
     ///
     /// ```text
     ///   Σ_branches q·Y_k,up − (ρ Y_k V − ρⁿ Y_kⁿ Vⁿ)/Δt
@@ -1350,8 +1347,8 @@ impl NewtonKernel {
     /// with q the branch flow into the node (−ṁ at its from end, +ṁ at its
     /// to end) and Y_up the composition of the branch's upstream node (the
     /// from node at ṁ ≥ 0, as in `upstream_state`).  ρ and V are the mass
-    /// row's, so the N species rows with Y_N = 1 − Σ Y_k sum to the mass row
-    /// exactly.  A steady node reads the mass row's steady form; a steady
+    /// row's, so the present species' rows with the last one implied sum to
+    /// the mass row exactly; an absent species has Y = 0 in every term.  A steady node reads the mass row's steady form; a steady
     /// node with no outflow has no composition equation (every term is
     /// inflow) and holds the composition of its state instead.
     fn species_rows<S: DropScalar, M: Mode<S>>(
@@ -1373,6 +1370,7 @@ impl NewtonKernel {
             let m = ctx.node_mixture[node].ok_or(SolverError::Invariant(
                 "mass-fraction columns on a node without a mixture",
             ))?;
+            let present = &ctx.mixtures[m].present[..n];
             let y_own: Vec<S> = mode
                 .mixture_y(node)
                 .ok_or(SolverError::Invariant("mixture node without a composition"))?
@@ -1392,17 +1390,17 @@ impl NewtonKernel {
                 m_ref = js_max(m_ref, mj.value().abs());
                 if up == node {
                     has_outflow |= q.value() != 0.0;
-                    for k in 0..n {
-                        flux[k] += q * y_own[k];
+                    for (k, &c) in present.iter().enumerate() {
+                        flux[k] += q * y_own[c];
                     }
                 } else {
-                    for k in 0..n {
-                        flux[k] += q * Self::upwind_fraction(ctx, |n| mode.mixture_y(n), m, up, k)?;
+                    for (k, &c) in present.iter().enumerate() {
+                        flux[k] += q * Self::upwind_fraction(ctx, |n| mode.mixture_y(n), m, up, c)?;
                     }
                 }
             }
             if let Some((t, _)) = self.tank_zone[node] {
-                self.tank_species(io, x, t, &tanks[t], &y_own, &mut flux);
+                self.tank_species(io, x, t, &tanks[t], &y_own, present, &mut flux);
             }
             let law = ctx.volume_laws[node].as_ref();
             if let (true, Some(dt), Some(prev)) = (transient, self.dt, io.prev_state) {
@@ -1421,8 +1419,8 @@ impl NewtonKernel {
                         (rho_curr * v, prev.node_rho[node] * v)
                     }
                 };
-                for k in 0..n {
-                    r[c0 + k] = flux[k] - (m_curr * y_own[k] - m_prev * y_prev[k]) / dt;
+                for (k, &c) in present.iter().enumerate() {
+                    r[c0 + k] = flux[k] - (m_curr * y_own[c] - m_prev * y_prev[c]) / dt;
                 }
             } else if let Some(m0) = law.and_then(|l| l.sealed_mass) {
                 let law = law.expect("sealed mass comes from a volume law");
@@ -1434,9 +1432,9 @@ impl NewtonKernel {
                     .ok_or(SolverError::Invariant(
                         "mixture node without an initial composition",
                     ))?;
-                for k in 0..n {
+                for (k, &c) in present.iter().enumerate() {
                     r[c0 + k] =
-                        flux[k] - (m_curr * y_own[k] - S::constant(m0 * y0[k])) / SEALED_MASS_TIME;
+                        flux[k] - (m_curr * y_own[c] - S::constant(m0 * y0[c])) / SEALED_MASS_TIME;
                 }
             } else if has_outflow {
                 r[c0..c0 + n].copy_from_slice(&flux);
@@ -1447,8 +1445,8 @@ impl NewtonKernel {
                 let y_pin = ctx
                     .mixture_y(io.state, node)
                     .ok_or(SolverError::Invariant("state without a composition"))?;
-                for k in 0..n {
-                    r[c0 + k] = (S::constant(y_pin[k]) - y_own[k]) * m_ref;
+                for (k, &c) in present.iter().enumerate() {
+                    r[c0 + k] = (S::constant(y_pin[c]) - y_own[c]) * m_ref;
                 }
             }
         }
@@ -1456,9 +1454,11 @@ impl NewtonKernel {
     }
 
     /// Add the species flows of tank `t`'s exchange `ex` into its ullage of
-    /// composition `y` to `flux` (the first N − 1 species): the vapor that
-    /// crosses the surface on the vapor's balance, and the ingested gas at
-    /// the ullage composition out of every species.
+    /// composition `y` to `flux` (the free species, of components
+    /// `present`): the vapor that crosses the surface on the vapor's
+    /// balance, and the ingested gas at the ullage composition out of every
+    /// species.
+    #[allow(clippy::too_many_arguments)]
     fn tank_species<S: Scalar>(
         &self,
         io: &KernelIo<'_>,
@@ -1466,17 +1466,18 @@ impl NewtonKernel {
         t: usize,
         ex: &TankExchange<S>,
         y: &[S],
+        present: &[usize],
         flux: &mut [S],
     ) {
         let Some(gas) = &io.ctx.tanks[t].gas else {
             return;
         };
         let ingestion = x[self.dof.tank_flow_cols(t)[2]];
-        for (k, f) in flux.iter_mut().enumerate() {
-            if k == gas.vapor {
+        for (f, &c) in flux.iter_mut().zip(present) {
+            if c == gas.vapor {
                 *f += ex.vapor_mass;
             }
-            *f -= ingestion * y[k];
+            *f -= ingestion * y[c];
         }
     }
 
@@ -1558,9 +1559,10 @@ impl NewtonKernel {
         out
     }
 
-    /// The mass balance of every species of every internal mixture node,
-    /// appended to `out`: species k < N its own row, species N the mass row
-    /// minus the species rows (the rows sum to the mass row); throughput
+    /// The mass balance of every present species of every internal mixture
+    /// node, appended to `out`: a free species its own row, the implied last
+    /// one the mass row minus the species rows (the rows sum to the mass
+    /// row); an absent species is 0 in every term and has none.  Throughput
     /// Σ |ṁ|·Y_k,up and content ρⁿ Y_kⁿ Vⁿ/Δt of that species.  A
     /// composition that cannot be read leaves the node's species out (its
     /// rows then failed to evaluate, which the residual reports).  The
@@ -1592,7 +1594,7 @@ impl NewtonKernel {
             };
             let content = prev.node_rho[node] * volume_of(node) / dt;
             let mut rest = r[i];
-            for k in 0..=n {
+            for (k, &c) in ctx.mixtures[m].present[..=n].iter().enumerate() {
                 let imbalance = if k < n {
                     rest -= r[c0 + k];
                     r[c0 + k].abs()
@@ -1604,7 +1606,7 @@ impl NewtonKernel {
                     let mj = x[ctx.n_int + j];
                     let b = &ctx.branches[j];
                     let up = if mj >= 0.0 { b.from_idx } else { b.to_idx };
-                    let Ok(yk) = Self::upwind_fraction(ctx, |n| ys[n].as_deref(), m, up, k) else {
+                    let Ok(yk) = Self::upwind_fraction(ctx, |n| ys[n].as_deref(), m, up, c) else {
                         continue;
                     };
                     throughput += mj.abs() * yk;
@@ -1613,15 +1615,15 @@ impl NewtonKernel {
                     && let (Some((vapor, crossing, ingested)), Some(y)) =
                         (tank_flow[t], ys[node].as_deref())
                 {
-                    throughput += ingested * y[k];
-                    if k == vapor {
+                    throughput += ingested * y[c];
+                    if c == vapor {
                         throughput += crossing;
                     }
                 }
                 out.push(NodeMassBalance {
                     imbalance,
                     throughput,
-                    content_rate: content * y_prev[k],
+                    content_rate: content * y_prev[c],
                 });
             }
         }
@@ -3823,7 +3825,7 @@ impl NewtonKernel {
         let p = x[self.dof.pressure_col(node)?];
         let h = self.node_h_from_x(io, node, x).ok()?;
         let (c0, n) = self.dof.y_cols(node)?;
-        let y = super::mixture::full_composition(&x[c0..c0 + n]);
+        let y = ctx.mixtures[m].compose(&x[c0..c0 + n]);
         if y.iter().any(|&v| !(v >= 0.0)) {
             return None;
         }
