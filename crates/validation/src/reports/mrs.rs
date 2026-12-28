@@ -228,7 +228,8 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         m
     };
 
-    // Runs (eleven solve sets, three at a time)
+    // Runs (eleven independent solve sets, each on its own thread up to the
+    // machine's parallelism; the results are kept in spec order)
     let mut specs: Vec<RunSpec> = vec![
         RunSpec {
             name: "base_8".into(),
@@ -258,12 +259,16 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         });
     }
     ctx.log(format!("running {} solve sets", specs.len()));
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, specs.len());
     let results: Vec<Result<Vec<Row>>> = {
-        let queue = std::sync::Mutex::new((0..specs.len()).collect::<Vec<_>>());
+        // Reversed so that `pop` starts base_8, the longest set, first.
+        let queue = std::sync::Mutex::new((0..specs.len()).rev().collect::<Vec<_>>());
         let out = std::sync::Mutex::new(Vec::<Option<Result<Vec<Row>>>>::new());
         out.lock().unwrap().resize_with(specs.len(), || None);
         std::thread::scope(|s| {
-            for _ in 0..3 {
+            for _ in 0..workers {
                 s.spawn(|| {
                     loop {
                         let next = queue.lock().unwrap().pop();

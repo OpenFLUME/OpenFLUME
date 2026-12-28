@@ -73,6 +73,9 @@ ignored = ["winresource"]
 egui_kittest = { workspace = true }
 tempfile = { workspace = true }
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true }
+
 [lints]
 workspace = true
 

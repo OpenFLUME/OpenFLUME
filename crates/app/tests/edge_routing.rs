@@ -319,9 +319,33 @@ fn box_selection_works_with_curves() {
     }
 }
 
+/// CPU time of the calling thread.  The harness lays out, routes and
+/// tessellates on this thread, so this is the frame's own cost; wall time
+/// also counts the time the scheduler gives other processes, and a parallel
+/// test run stretched it past the budget.  Windows has no safe binding for
+/// the thread clock: there the test measures wall time.
+fn frame_clock() -> std::time::Duration {
+    #[cfg(unix)]
+    {
+        let t = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+        std::time::Duration::new(
+            u64::try_from(t.tv_sec).expect("thread CPU time is non-negative"),
+            u32::try_from(t.tv_nsec).expect("tv_nsec is below 10⁹"),
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        use std::sync::OnceLock;
+        static START: OnceLock<std::time::Instant> = OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed()
+    }
+}
+
 /// The whole frame on the LOX thruster (338 edges), with the view moving a
 /// little every frame so the router re-runs: it stays well inside a 60 Hz
-/// frame.  Measured 4.1 ms (3.9 ms before routing) on an M-series Mac.
+/// frame.  Measured on an M-series Mac: 1.6 ms of thread CPU time idle, and
+/// 1.8 to 2.1 ms with three busy processes per core, when the wall time per
+/// frame was 12 to 14 ms.
 #[test]
 fn the_lox_thruster_frame_stays_in_budget() {
     let mut store = Store::in_memory();
@@ -334,13 +358,13 @@ fn the_lox_thruster_frame_stays_in_budget() {
     let mut h = harness(store);
     h.run_steps(6);
     let n = 60;
-    let t = std::time::Instant::now();
+    let t = frame_clock();
     for i in 0..n {
         h.state_mut().canvas_for_tests().view_for(None).pan.x +=
             if i % 2 == 0 { 0.5 } else { -0.5 };
         h.step();
     }
-    let per_frame = t.elapsed().as_secs_f64() * 1e3 / f64::from(n);
+    let per_frame = (frame_clock() - t).as_secs_f64() * 1e3 / f64::from(n);
     assert!(
         h.state_mut().canvas_for_tests().bowed_bundles() > 100,
         "the jacket columns fan out"
