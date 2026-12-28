@@ -406,7 +406,7 @@ fn pressure_drop(args) {
 /// KeyboardInterrupt (Python) or Stop (app) interrupts a script that is
 /// grinding through uncached EOS flashes instead of waiting for it.
 mod solve_cancellation_reaches_scripts {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use openflume_core::config::decode_network_config;
     use openflume_core::solver::{CancelToken, SteadyOptions, solve_steady};
@@ -424,6 +424,28 @@ mod solve_cancellation_reaches_scripts {
             8.0 * args.mdot * abs(args.mdot) / (2.0 * args.rho * 1.0e-4) + 0.0 * s
         }
     "#;
+
+    /// CPU time of the calling thread, which runs the solve and its
+    /// scripts.  Wall time also counts the time the scheduler gives other
+    /// processes, and a parallel test run stretched it past the bound.
+    /// Windows has no safe binding for the thread clock: there the test
+    /// measures wall time.
+    fn solve_clock() -> Duration {
+        #[cfg(unix)]
+        {
+            let t = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+            Duration::new(
+                u64::try_from(t.tv_sec).expect("thread CPU time is non-negative"),
+                u32::try_from(t.tv_nsec).expect("tv_nsec is below 10⁹"),
+            )
+        }
+        #[cfg(not(unix))]
+        {
+            use std::sync::OnceLock;
+            static START: OnceLock<std::time::Instant> = OnceLock::new();
+            START.get_or_init(std::time::Instant::now).elapsed()
+        }
+    }
 
     #[test]
     fn a_cancel_interrupts_a_script_inside_a_solve() {
@@ -451,7 +473,7 @@ mod solve_cancellation_reaches_scripts {
                 token.cancel();
             })
         };
-        let started = Instant::now();
+        let started = solve_clock();
         let res = solve_steady(
             &c,
             SteadyOptions {
@@ -459,12 +481,17 @@ mod solve_cancellation_reaches_scripts {
                 ..Default::default()
             },
         );
-        let elapsed = started.elapsed();
+        let elapsed = solve_clock() - started;
         canceller.join().unwrap();
         // Every residual and FD Jacobian column costs ~10⁴ flashes per
-        // branch, so an uncancelled solve keeps grinding.  The bound is loose
-        // for CI; the mid-invocation interruption itself is pinned
-        // deterministically by `a_cancel_during_a_script_aborts_it_promptly`.
+        // branch, so an uncancelled solve keeps grinding.  The solve thread
+        // spends at most the 100 ms before the cancel, wall time being an
+        // upper bound on its CPU time, plus the time a script takes to see
+        // the cancel: 0.27 to 0.32 s on an M-series Mac, idle or with three
+        // busy processes per core (1.8 s of wall time then).  The bound is
+        // loose for CI; the mid-invocation
+        // interruption itself is pinned deterministically by
+        // `a_cancel_during_a_script_aborts_it_promptly`.
         assert!(elapsed < Duration::from_secs(2), "took {elapsed:?}");
         let res = res.expect("a cancelled solve returns its partial result");
         assert_eq!(res.aborted, Some(true));

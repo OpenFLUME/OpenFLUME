@@ -28,6 +28,9 @@ web-time = { workspace = true }
 indexmap = { workspace = true }
 serde_path_to_error = "0.1"
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true }
+
 [lints]
 workspace = true
 
