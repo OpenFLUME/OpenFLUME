@@ -5714,23 +5714,25 @@ tank, OT, through two parallel check valves. FT1 and FT2 feed a common fuel
 manifold, which feeds the fuel valve of the LVA (Leros-1b) bipropellant engine
 and sixteen monopropellant thrusters: four 22 N MR-106E (C1–C4) and twelve
 4.4 N MR-111C. OT feeds the LVA oxidizer valve. The run is the Mercury orbit
-insertion burn of 18 March 2011 [54], from 200 s after LVA ignition, when every
-tank is in regulation, through LVA cutoff at 834 s after ignition and the
-27 s trim on the C thrusters. FT1 fed the LVA for the first 2 s, and the main
-fuel tanks then swapped every 20 s [54, p. 18]. Find the tank pressures, the
-mixture ratio and the pressurant margin.
+insertion burn of 18 March 2011 [54], from LVA ignition through cutoff at
+834 s and the 27 s trim on the C thrusters. FT1 fed the LVA for the first
+2 s, and the main fuel tanks then swapped every 20 s [54, p. 18]. Find the
+tank pressures, the mixture ratio and the pressurant margin.
 
 **Model.** Thirty fluid nodes, twenty-eight branches, three `diaphragm`
 interfaces, two solid nodes and two convection conductors, run at a fixed
-0.2 s step for 661 s. Hydrazine is the default
+0.2 s step for 861 s. Hydrazine is the default
 `incompressible` fluid and N₂O₄ a second one; helium is the HEOS real fluid.
 Each tank is a helium ullage node and a liquid node joined by a massless
 diaphragm with the tank cross-section as its area. Each regulator is a
-`regulator` branch from the helium tank to a 0.1 L regulated line. The latch
+`regulator` branch from the helium tank to a 0.1 L regulated line, and the
+regulated lines feed the ullages through `checkValve` branches. The latch
 valves FT1LV and FT2LV are `valve` branches whose position schedules make the
-20 s swaps over one step. The LVA valves close at 634 s into the run, and the
-C thrusters open for the 27 s trim. Two solid nodes carry the heat capacity
-of the helium tank wall, and two convection conductors tie them to the gas.
+20 s swaps over one step. The LVA valves close at 834 s, and the C thrusters,
+`flowSource` branches, open for the 27 s trim. The twelve MR-111C thruster
+valves are `valve` branches at position 0. Two solid nodes carry the heat
+capacity of the helium tank wall, and two convection conductors tie them to
+the gas.
 
 | Quantity | Value | Source |
 | --- | --- | --- |
@@ -5740,9 +5742,11 @@ of the helium tank wall, and two convection conductors tie them to the gas.
 | Launch loads: helium; FT1, FT2; OT | 2.295 kg; 178.0 kg each; 231.61 kg | [53] p. 3, Table 5 |
 | Launch pre-pressurization: main fuel tanks; OT | 220 psia; 150 psia | [53] p. 3 |
 | Pre-MOI loads: FT1; FT2; OT | 74.7 kg; 74.1 kg; 91.4 kg | [55] Table 1 |
+| Pre-MOI pressures: FT1; FT2; OT; fuel regulator outlet; oxidizer regulator outlet; fuel manifold | 296.8; 288.7; 280.1; 291.8; 285.5; 280.1 psi | [54] Table 10 |
 | Post-MOI loads: FT1; FT2; OT | 23.6 kg; 23.4 kg; 7.7 kg | [55] Table 1 |
 | MOI propellant used: hydrazine; oxidizer | 101.891 kg; 83.727 kg | [54] p. 18 |
 | MOI LVA burn: duration; mean thrust; Isp; mixture ratio | 834 s; 680.8 N; 316.1 s; 0.843 | [56] p. 16 |
+| MOI planning model, LVA thrust over the first 2 min | 709 N to 683.5 N | [72] p. 67 |
 | LVA valve inlet pressure | 250 psia | [52] p. 10 |
 | LVA chamber pressure | 125 psia | [58] Table 6-5 |
 | MR-106E thrust; Isp | 22 N; 230 s | [52] p. 10 |
@@ -5779,23 +5783,28 @@ drop at the flow it carries:
 | FCKV + FT1CKV, FCKV + FT2CKV (fuel check valves) | 3.074e-7 | PFREG − PFT at half the fuel-side helium flow |
 | OCKV1, OCKV2 (oxidizer check valves, with OPIF and OPILV) | 1.881e-7 | POREG − POT at half the oxidizer-side helium flow |
 | FREG, OREG (`maxCdA`, with the high-pressure filter and latch valve) | 3.501e-8, 2.063e-8 | the burn helium flow at 1000 psia (a lower bound) |
+| MR-111C thruster valves (closed) | 3.371e-8 | the rated MR-111C flow from PFF to vacuum |
 
 The helium flows replace the propellant volume drawn, at the helium density
 of the tank (3.6e-4 kg/s fuel side, 2.1e-4 kg/s oxidizer side). One fuel tank
 draws at a time and both refill, so each fuel check valve carries half the
 fuel-side helium on average. The two oxidizer check valves are one part
 number in parallel, so each carries half the oxidizer-side helium. A C
-thruster flows $F/(g_0 I_{sp})$ = 9.754 g/s.
+thruster flows $F/(g_0 I_{sp})$ = 9.754 g/s, an MR-111C 2.039 g/s. The
+MR-111C valves stay closed, so their $C_dA$ moves no result; it lumps the
+thruster valve, injector and chamber into one restriction for a user who
+opens one.
 
 The flow capacity of the regulator is not published, so each `maxCdA` is the
 smallest that passes the burn helium flow at the 1000 psia minimum operating
 pressure and 298.15 K. That is a lower bound on the capacity. With it, a
-regulator loses authority where the bottle falls through 1000–1040 psia, and
-the wall heat sets when the bottle gets there: at 456 s in the adiabatic
-bound, and at 625 s, 9 s before cutoff, with the wall at the limit. With the
-wall at the limit, doubling `maxCdA` moves no result by more than 0.3 psi. In
-the adiabatic bound, doubling it removes the dropout, so that dropout comes
-from the sizing rule and not from a lack of helium.
+regulator loses authority where the bottle falls through 1027–1053 psia, and
+the wall heat sets when the bottle gets there: at 566 s in the adiabatic
+bound, and at 750 s, 84 s before cutoff, with the wall at the limit.
+Doubling `maxCdA` holds both lines on their set points to cutoff in both
+bounds, with the bottle at 945 psia (wall at the limit) and 702 psia
+(adiabatic), so the dropout comes from the sizing rule and not from a lack
+of helium.
 
 **Helium tank wall.** The MESSENGER tank is P/N 80445-1 [61]. [52] describes
 it as the A2100 helium tank with a second outlet added, and [61] lists the
@@ -5814,34 +5823,35 @@ No OpenFLUME correlation covers natural convection of a gas in a closed tank
 not pick one. It bounds the wall heat instead. Each tie has $hA$ = 3000 W/K,
 so the wall time constants are 0.6 s (titanium) and 1.1 s (fiber) and gas
 and wall stay within 0.1 K: this is the isothermal-wall limit. At 1000 W/K
-the bottle at cutoff moves by 0.3 psi. Delete the two wall nodes for the
-adiabatic bound. The flight trace lies between the two bounds.
+the bottle at cutoff moves by 0.2 psia. Delete the two wall nodes for the
+adiabatic bound.
 
-The initial state is derived. The tank loads at 200 s take the mean LVA flows
-from ignition: each fuel tank has fed the LVA for 100 s, the oxidizer tank for
-200 s. The ullages are the tank volume less the liquid volume. The helium
-bottle holds the launch helium less the helium that went into the ullages,
-2.295 kg + 0.174 kg − 1.295 kg = 1.174 kg, with every gas at 298.15 K, which
-puts it at 1659 psia. [54, p. 6] gives 250 psia for the main fuel tanks'
-pre-pressurization against the 220 psia of [53]; 250 psia raises the bottle
-by 22 psia. The diaphragm stops sit at the post-OCM-8 loads of [55]
-Table 1 (FT1 0.6 kg, FT2 5.2 kg, OT 1.9 kg); the run does not reach them.
+The initial state is the pre-MOI state: the loads of [55] Table 1 and the
+pressures of [54] Table 10. The ullages are the tank volume less the liquid
+volume. Both regulators start locked up, with their outlets above the set
+points. The helium bottle holds the launch helium less the helium that went
+into the ullages, 2.295 kg + 0.174 kg − 1.233 kg = 1.235 kg, with every gas
+at 298.15 K, which puts it at 1751 psia. [54, p. 6] gives 250 psia for the
+main fuel tanks' pre-pressurization against the 220 psia of [53]; 250 psia
+raises the bottle by 22 psia. The diaphragm stops sit at the post-OCM-8 loads
+of [55] Table 1 (FT1 0.6 kg, FT2 5.2 kg, OT 1.9 kg); the run does not reach
+them.
 
 **Model limits.**
 
 - The main tanks hold propellant with surface tension and baffles. A massless
   diaphragm stands in for the gas–liquid surface, which keeps helium and
   liquid in separate nodes.
-- The check valves are `orifice` branches. The flow through them is forward
-  throughout, and the `checkValve` closure's reverse-blocking switch (width
-  1e-3 kg/s, section 4.3.7) is wider than the helium flows. The `regulator`
-  closure has no lockup: its outlet cannot sit above the set point. That is
-  why the run starts at 200 s and not from the pre-burn pressures of [54]
-  Table 10, where FT1 is at 296.8 psi above its regulator.
-- The thrusters are `flowSource` branches at their rated flows, and the LVA
-  chambers are fixed 125 psia boundaries. The twelve MR-111C thrusters do not
-  fire. The C thrusters' pulsing for thrust vector control during the burn
-  is not published and is left out.
+- The `checkValve` has no cracking pressure. Before ignition the regulated
+  lines of the flight sat 3.1 psi above FT2 and 5.4 psi above OT [54]
+  Table 10. In the model both lines fall onto those tanks in the first step.
+  FT1 sits above the fuel line for the first 67 s, and FT1CKV blocks it with
+  the reverse flow of its regularization (section 4.3.7), at most 8.3e-7
+  kg/s and 2.9e-5 kg of helium in all.
+- The C thrusters are `flowSource` branches at their rated flow, and the LVA
+  chambers are fixed 125 psia boundaries. The twelve MR-111C thruster valves
+  stay closed. The C thrusters' pulsing for thrust vector control during the
+  burn is not published and is left out.
 - The auxiliary fuel tank, the settle, refill and tweak segments and the
   cross-strap pyro valves, which stayed closed, are left out.
 - The helium tank wall is lumped, one temperature per material, at the
@@ -5850,27 +5860,38 @@ Table 1 (FT1 0.6 kg, FT2 5.2 kg, OT 1.9 kg); the run does not reach them.
 - The ullages exchange no heat with their tanks or the propellant. Tying
   each ullage at the same limit to a titanium shell of 19.0 lb (the
   qualification tank weighed less than 19.00 lb [57]) with the titanium
-  $c_p$ of [63] raises the bottle at cutoff by 7 psia, removes the 0.3 psi
-  sag at cutoff and narrows the fuel tank swings to 273.5–278.1 psi.
-- The 0.1 L regulated-line volumes are not published. Between 0.01 L and 1 L
-  no reported pressure moves by more than 0.05 psi.
+  $c_p$ of [63] raises the bottle at cutoff by 30.5 psia, holds both
+  regulated lines on their set points to 821 s and within 0.3 psi at cutoff,
+  and narrows the fuel tank swings after 220 s to 274.6–278.8 psi.
+- The 0.1 L regulated-line volumes are not published. Between 0.01 L and 1 L,
+  after the first 30 s, no tank or line pressure moves by more than 0.06 psi
+  and the bottle by no more than 0.15 psia.
 
-**Check.** Both regulated lines sit on their set points within 1 Pa through
-600 s and within 0.3 psi at LVA cutoff, where the bottle reaches 1009 psia
-and 270 K. The regulated pressures of [54] Fig. 10 hold to the end of the
-burn. The bottle pressure and temperature of the flight are not published.
-The fuel tanks swing between 272.6 and 279.0 psi with each swap and OT holds
-274.8–275.4 psi; the flight trace swings between 274 and 278 psi. The LVA
-mixture ratio stays within 0.834–0.852, inside the 0.8–0.9 qualification
-box [55]. The oxidizer used over the whole burn, 200 s at the mean flow plus
-the run, matches the 83.727 kg of [54] within 0.01 %. The end loads are
-FT1 25.1 kg, FT2 23.4 kg and OT 7.7 kg, against 23.6, 23.4 and 7.7 kg after
-MOI [55]; the fuel is 3.1 % high by the settle, refill and tweak draws the
-model leaves out (`crates/core/tests/examples.rs`).
+**Check.** The fuel regulator stays locked up, passing no flow, until its
+line falls to the set point at 12.6 s; the oxidizer line falls onto OT in the
+first step. Both regulated lines then sit on their set points within 1 Pa to
+750 s, where the bottle reaches 1027 psia and both regulators lose authority.
+At LVA cutoff they sit 2.1 psi below the set points, and the bottle reaches
+949 psia and 264 K. The regulated pressures of [54] Fig. 10 hold to the end
+of the burn. The bottle pressure and temperature of the flight are not
+published.
 
-In the adiabatic bound the bottle cools to 248 K and reaches 1041 psia at
-456 s, where both regulators lose authority; the tank pressures sag to
-270 psi at cutoff, and the bottle ends the burn at 841 psia and 228 K.
+The LVA flows at the mean $I_{sp}$ give 710.3 N at ignition and 682.8 N at
+120 s, within 0.2 % of the 709 N to 683.5 N of the MOI planning model over the
+first 2 min [72]. That model also varied $I_{sp}$, which the flows here do not
+carry. After 220 s the fuel tanks swing between 273.1 and 278.4 psi with each
+swap and OT holds 274.1–275.6 psi; the flight trace swings between 274 and
+278 psi. The LVA mixture ratio rises from 0.802 at ignition, where FT1 sits
+16.7 psi above OT, and stays within 0.835–0.848 after 150 s, inside the
+0.8–0.9 qualification box [55] throughout. The oxidizer the LVA uses,
+83.80 kg, is 0.09 % above the 83.727 kg of [54]. The end loads are FT1
+24.9 kg, FT2 23.2 kg and OT 7.6 kg, against 23.6, 23.4 and 7.7 kg after MOI
+[55]; the fuel is 2.3 % high by the settle, refill and tweak draws the model
+leaves out (`crates/core/tests/examples.rs`).
+
+In the adiabatic bound the bottle reaches 1053 psia and 244 K at 566 s, where
+both regulators lose authority; the tank pressures sag to 266 psi at cutoff,
+and the bottle ends the burn at 745 psia and 212 K.
 
 ### 7.29 N₂O self-pressurizing feed (two-zone tank)
 
@@ -6573,6 +6594,10 @@ the active one first. Runs are filed under the variant that produced them.
 71. Lienhard, J. H., V, and Lienhard, J. H., IV, _A Heat Transfer
     Textbook_, 6th ed., Phlogiston Press, 2024, sections 8.4 and 11.7–11.9.
     [https://ahtt.mit.edu/](https://ahtt.mit.edu/)
+72. McAdams, J. V., Bryan, C. G., Bushman, S. S., Engelbrecht, C. S.,
+    Flanigan, S. H., and Hill, T. A., "Spacecraft Trajectory Planning and
+    Execution for the MESSENGER Mission," _Johns Hopkins APL Technical
+    Digest_, Vol. 34, No. 1, 2017, pp. 56–70.
 
 ## Companion documentation
 

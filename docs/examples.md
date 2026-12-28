@@ -219,17 +219,20 @@ Propulsion Elements_, 9th ed., Fig. 6-7). A 67 L helium tank feeds a fuel and
 an oxidizer regulator. Two hydrazine tanks and one N₂O₄ tank feed the 680 N
 LVA bipropellant engine, and the fuel manifold also feeds the sixteen
 monopropellant thrusters. The run is the Mercury orbit insertion burn from
-200 s after ignition to the end of the trim. FT1 and FT2 swap every 20 s, so
-their pressures swing between 272.6 and 279.0 psi, against 274 to 278 psi in
-flight. The helium tank wall, built from the published masses of its
+ignition to the end of the trim, starting from the published pre-burn
+pressures with both regulators locked up. FT1 and FT2 swap every 20 s, and
+after 220 s their pressures swing between 273.1 and 278.4 psi, against 274 to
+278 psi in flight. The helium tank wall, built from the published masses of its
 titanium liner and carbon fiber, is tied to the gas at the isothermal-wall
-limit. The regulators hold within 0.3 psi through cutoff, as in flight, and
-the bottle reaches 1009 psia at cutoff. Without the wall, the adiabatic bottle cools and the
-regulators lose authority 456 s into the run. Unpublished flow areas are
+limit. The regulators, sized at a lower bound of their capacity, hold their
+set points until the bottle falls to 1027 psia at 750 s; in flight they held
+to cutoff. Without the wall, the adiabatic bottle cools
+and the regulators lose authority at 566 s. Unpublished flow areas are
 sized to reproduce published operating points (user manual §7.28 lists each
 one). It is not a flight reproduction.
 
-Shows: `regulator` branches on a real-fluid pressurant, `diaphragm`
+Shows: `regulator` lockup and regulation on a real-fluid pressurant,
+`checkValve` branches, `diaphragm`
 interfaces between helium and two liquids, scheduled latch valves, a wall
 heat capacity bound on a pressurant tank, and pressurant budgeting.
 
