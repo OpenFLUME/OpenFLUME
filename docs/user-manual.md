@@ -5336,6 +5336,18 @@ front, temperature-dependent solid properties and film boiling at once. It also
 shows why axial discretization matters, because a coarse version cannot resolve
 the front.
 
+**Discretization.** The inlet mass flow carries a sawtooth with one tooth per
+wall quench. Between 15 s and 45 s it rides on a mean of 24 g/s. With twenty
+segments it measures 4.0 g/s peak to peak, with a period of 3.6 s: the time the
+front takes to cross one 3.05 m segment. With forty segments the period is
+1.8 s, below two 1 s steps, so the trace samples it irregularly, and the
+amplitude falls to 1.2 g/s. The outlet flow stays within 0.1 g/s of its trend
+at both resolutions. The front converges with refinement: it reaches 30.5 m at
+44.5 s with twenty segments and 44.1 s with forty, and the outlet at 60.7 s and
+60.4 s. The forty-segment model takes 7.6 s to run on an M-series Mac, the
+shipped one 1.9 s. Read the inlet-flow oscillation as an artifact of the
+segment length.
+
 ### 7.12 Extension: cryo tank vent control
 
 _Cryogenics · transient · real-fluid nitrogen_
