@@ -1060,7 +1060,8 @@ fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_
     // 0.1 % bound of the lower-bound regulator sizing (83.810 kg, 0.099 %):
     // with the rated capacity OREG holds OT at its set pressure to cutoff
     // instead of sagging 2.1 psi after 750 s, so the LVA draws 6 g more
-    // oxidizer (docs/dev/verification-record.md).
+    // oxidizer (docs/dev/verification-record.md). The bound checks agreement
+    // with flight, not solver accuracy.
     let ox = mass("lvaOx");
     assert!((ox / 83.727 - 1.0).abs() < 1.5e-3, "ox {ox} kg");
     // The four C thrusters fire the 27 s trim at 22 N / (g0 230 s).

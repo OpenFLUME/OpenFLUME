@@ -213,7 +213,8 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   263.4 K; fuel tank swings after 220 s 273.1–278.4 → 273.6–278.4 psi, OT
   274.1–275.6 → 274.8–275.6 psi; LVA oxidizer over the run 83.810 → 83.816 kg
   (83.727 kg flight, +0.099 → +0.106 %; the `examples.rs` bound moves from
-  0.1 to 0.15 % with an exemption at its assertion); end loads FT1 24.9, FT2 23.2, OT 7.60 → 7.59 kg; LVA
+  0.1 to 0.15 % with an exemption at its assertion; the bound is a
+  flight-agreement check, not a solver tolerance); end loads FT1 24.9, FT2 23.2, OT 7.60 → 7.59 kg; LVA
   thrust at ignition and at 120 s unchanged, 710.3 and 682.8 N (709 and
   683.5 N planning model). Adiabatic bound: the regulators hold to cutoff
   instead of losing authority at 566 s, and the bottle ends the burn at
