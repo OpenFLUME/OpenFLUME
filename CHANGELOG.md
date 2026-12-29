@@ -9,6 +9,8 @@ Dates follow [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html)
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-29
+
 ### Added
 
 - `valve` and `dynamicCheckValve` take an optional `leakage`: the seat leakage of the closed valve as a fraction of the open CdA, in (0, 1). A closed valve then passes at most that fraction of its open flow at the same pressure drop.
@@ -927,7 +929,8 @@ Initial public release of OpenFLUME (Open FLUid Model Environment).
   results honor the display-unit preferences).
 - Parameter sweeps and convergence diaries are session-only (not persisted).
 
-[Unreleased]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/OpenFLUME/OpenFLUME/compare/v0.4.1...v0.5.0

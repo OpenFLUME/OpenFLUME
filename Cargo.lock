@@ -2731,7 +2731,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "openflume-app"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "dirs",
  "eframe",
@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "openflume-cli"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -2778,7 +2778,7 @@ dependencies = [
 
 [[package]]
 name = "openflume-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "indexmap",
  "openflume-heos",
@@ -2793,7 +2793,7 @@ dependencies = [
 
 [[package]]
 name = "openflume-heos"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "flate2",
  "libm",
@@ -2803,7 +2803,7 @@ dependencies = [
 
 [[package]]
 name = "openflume-macos-open"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "openflume-python"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "openflume-cli",
  "openflume-core",
@@ -2824,7 +2824,7 @@ dependencies = [
 
 [[package]]
 name = "openflume-validation"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "indexmap",
  "openflume-core",

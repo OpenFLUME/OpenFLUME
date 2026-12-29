@@ -4,7 +4,7 @@
 
 # OpenFLUME user's manual
 
-_Open FLUid Model Environment_, version 0.5.2
+_Open FLUid Model Environment_, version 0.5.3
 
 John Rising
 
