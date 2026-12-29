@@ -199,6 +199,26 @@ bit-identical on macOS, Linux, Windows and wasm32. The `libm` crate is pinned
   from 93 % HEOS fallback to 0.00 %: the 0.5.2 model run with check valves
   in place of its four pressurant orifices falls back 0.00 %, so the
   `invalidCell` lookups were the orifices' compressible helium closure.
+- **MESSENGER regulator capacity.** Each regulator `maxCdA` passes
+  Stanford Mu's lowest published rating for its 300 psi-class helium
+  regulators, 0–1.36 g/s GHe over a 5000–400 psig inlet range (manual
+  §7.28 [73]), from 400 psig and 298.15 K to the set point: 3.501e-8 →
+  4.743e-7 m² (FREG) and 2.063e-8 → 4.727e-7 m² (OREG). The earlier values
+  passed the burn helium flow at the 1000 psia minimum operating pressure, a
+  lower bound. The rating is generic to the product class; the capacity of
+  the flight P/N 0111000-501 is not published. Moved results against the
+  lower-bound sizing at the same 0.5.3 closures: both regulated lines hold
+  their set points to cutoff instead of losing authority at 750 s (sag at
+  cutoff 2.1 psi → 0); bottle at cutoff 948.7 → 944.8 psia and 263.6 →
+  263.4 K; fuel tank swings after 220 s 273.1–278.4 → 273.6–278.4 psi, OT
+  274.1–275.6 → 274.8–275.6 psi; LVA oxidizer over the run 83.810 → 83.816 kg
+  (83.727 kg flight, +0.099 → +0.106 %; the `examples.rs` bound moves from
+  0.1 to 0.15 % with an exemption at its assertion); end loads FT1 24.9, FT2 23.2, OT 7.60 → 7.59 kg; LVA
+  thrust at ignition and at 120 s unchanged, 710.3 and 682.8 N (709 and
+  683.5 N planning model). Adiabatic bound: the regulators hold to cutoff
+  instead of losing authority at 566 s, and the bottle ends the burn at
+  702.2 psia and 207.3 K instead of 767.3 psia and 214.7 K. No golden or
+  report holds the example; it is the only example that moves.
 - **Fluid–solid convection ties** (issue #89). 0.4.1 to 0.5.2 read a tied
   solid wall at its last solved temperature in the fluid energy balances, so
   the outer iteration between fluid and walls was block Gauss–Seidel; its
