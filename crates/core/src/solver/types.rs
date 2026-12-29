@@ -873,7 +873,7 @@ impl SolverContext {
                 burnt += m * f / (1.0 + f);
             }
         }
-        (air > 1e-12).then(|| burnt / air)
+        (air > 1e-12).then_some(burnt / air)
     }
 
     /// The fuel a burner junction adds at fluid node `node`.

@@ -342,9 +342,9 @@ pub fn pool_run_metrics(stations: &[StationTraceMetrics]) -> RunTraceMetrics {
         n_stations,
         n_samples,
         weight_sum: wn,
-        mse_k2: (wn > 0.0).then(|| mse / wn),
+        mse_k2: (wn > 0.0).then_some(mse / wn),
         rmse_k: (wn > 0.0).then(|| (mse / wn).sqrt()),
-        mae_k: (wn > 0.0).then(|| mae / wn),
+        mae_k: (wn > 0.0).then_some(mae / wn),
     }
 }
 
@@ -377,9 +377,9 @@ pub fn aggregate_run_level_metrics(runs: &[RunTraceMetrics]) -> CampaignTraceMet
     let n = n_runs as f64;
     CampaignTraceMetrics {
         n_runs,
-        mse_k2: (n_runs > 0).then(|| mse / n),
+        mse_k2: (n_runs > 0).then_some(mse / n),
         rmse_k: (n_runs > 0).then(|| (mse / n).sqrt()),
-        mae_k: (n_runs > 0).then(|| mae / n),
+        mae_k: (n_runs > 0).then_some(mae / n),
     }
 }
 

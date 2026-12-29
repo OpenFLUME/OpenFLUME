@@ -1410,7 +1410,7 @@ impl DaltonMixture {
             let j22 = e_t / e_scale;
             let det = j11 * j22 - j12 * j21;
             (det.is_finite() && det != 0.0)
-                .then(|| (-(j22 * r1 - j12 * r2) / det, -(-j21 * r1 + j11 * r2) / det))
+                .then_some((-(j22 * r1 - j12 * r2) / det, -(-j21 * r1 + j11 * r2) / det))
         };
         // A converged state is taken one Newton step further when that
         // lowers the residual: the step squares the error of a state at the
@@ -1514,7 +1514,7 @@ impl DaltonMixture {
             let (e_rho, e_t) = st.flash_partials(input);
             // (∂e/∂T)_P = (∂e/∂T)_ρ − (∂e/∂ρ)_T (∂p/∂T)_ρ/(∂p/∂ρ)_T.
             let slope = (st.dp_drho > 0.0)
-                .then(|| (e_t - e_rho * st.dp_dt / st.dp_drho) / e_scale)
+                .then_some((e_t - e_rho * st.dp_dt / st.dp_drho) / e_scale)
                 .filter(|s| s.is_finite() && *s > 0.0);
             let done = g.abs() <= FLASH_TOLERANCE;
             if g < 0.0 {
