@@ -264,16 +264,16 @@ fn tier_2_props_si_recovers_a_failed_cached_path_from_direct_property_calls() {
 
 #[test]
 fn tier_2_gives_the_missing_transport_models_their_defaults_not_infinity() {
-    // N₂O has no confirmed viscosity/conductivity model: the direct calls
+    // Orthohydrogen has no viscosity/conductivity model: the direct calls
     // fail for them, and the TypeScript `catch` blocks intended mu = 0 and
     // k = undefined (coolprop-wasm's `PropsSI` returns Infinity instead of
     // throwing, which the TypeScript let through; see solver::safe_props).
     reset_solver_diagnostics();
-    let n2o = RealFluid::new("NitrousOxide").unwrap();
-    let h = n2o.enthalpy_pt(3e6, 300.0).unwrap();
+    let o_h2 = RealFluid::new("OrthoHydrogen").unwrap();
+    let h = o_h2.enthalpy_pt(3e6, 300.0).unwrap();
     // Reach the tier with a fluid that fails `state_ph`.
     let f = FaultyFluid {
-        inner: n2o,
+        inner: o_h2,
         state_ph_error: Some("boom"),
         internal_energy_error: None,
         direct_calls_work: true,

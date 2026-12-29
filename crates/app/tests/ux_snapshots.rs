@@ -151,7 +151,7 @@ fn ux_view_tweaks() {
     h.run_steps(6);
     h.state_mut()
         .store
-        .choose_color_by(Some(ChannelField::Temperature));
+        .choose_color_by(Some(ChannelField::Temperature.into()));
     h.run_steps(3);
     // the selection bar of a branch, led by its type
     let b = h.state().store.config().branches[0].id.clone();
@@ -167,7 +167,7 @@ fn ux_view_tweaks() {
     h.state_mut().store.set_time_index(Some(250));
     h.state_mut()
         .store
-        .set_color_domain_override(Some(ChannelField::Temperature), Some((255.0, 290.0)));
+        .set_color_domain_override(Some(ChannelField::Temperature.into()), Some((255.0, 290.0)));
     shot(&mut h, &dir, "tweaks-range-slider");
 }
 

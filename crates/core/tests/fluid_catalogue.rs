@@ -75,13 +75,14 @@ mod generated_fluid_catalogue_shape {
     }
 
     #[test]
-    fn flags_nitrous_oxide_and_ortho_hydrogen_as_having_no_transport_models() {
-        for name in ["NitrousOxide", "OrthoHydrogen"] {
-            let e = get_fluid_catalogue_entry(name).unwrap();
-            assert_eq!(e.viscosity, Transport::No, "{name}");
-            assert_eq!(e.conductivity, Transport::No, "{name}");
-        }
-        assert!(!fluid_has_viscosity_model("NitrousOxide"));
+    fn flags_ortho_hydrogen_as_having_no_transport_models() {
+        let e = get_fluid_catalogue_entry("OrthoHydrogen").unwrap();
+        assert_eq!(e.viscosity, Transport::No);
+        assert_eq!(e.conductivity, Transport::No);
+        assert!(!fluid_has_viscosity_model("OrthoHydrogen"));
+        // CoolProp has none for nitrous oxide; openflume-heos adds them.
+        assert!(fluid_has_viscosity_model("NitrousOxide"));
+        assert!(fluid_has_conductivity_model("NitrousOxide"));
         assert!(fluid_has_viscosity_model("Water"));
         assert!(fluid_has_conductivity_model("Water"));
     }
@@ -206,8 +207,9 @@ mod validate_network_with_the_full_catalogue {
 
     #[test]
     fn grandfathers_the_curated_favorites() {
-        // NitrousOxide validates despite having no transport model.
-        assert_eq!(validate_real_fluid("NitrousOxide"), Vec::<String>::new());
+        for name in openflume_core::fluids::catalogue::CURATED_REAL_FLUIDS {
+            assert_eq!(validate_real_fluid(name), Vec::<String>::new(), "{name}");
+        }
     }
 
     #[test]

@@ -135,7 +135,7 @@ dissociation buffers the mixture.
 T_chamber = η·T0(Pc, O/F) exactly (constant-cp ideal gas). The solved
 chamber temperature is 3192.19 K
 against η·T0 = 3192.19 K, a deviation of
-1.3e-14 %.
+0.0e+0 %.
 
 **Injector orifices.** Both injectors must obey
 ṁ = C_d·A·√(2ρ·ΔP_eff) with ΔP_eff the solved pressure drop corrected for
@@ -145,7 +145,7 @@ standard gravity):
 | Injector | ṁ analytic [kg/s] | ṁ solver [kg/s] | deviation |
 | -------- | ----------------- | --------------- | --------- |
 | LOX | 0.552071 | 0.553082 | 0.18 % |
-| RP-1 | 0.213437 | 0.213437 | 2.6e-14 % |
+| RP-1 | 0.213437 | 0.213437 | 1.3e-14 % |
 
 These verify the coupling as well as the component formula. The chamber
 pressure both orifices discharge against is a solved unknown of the same
@@ -287,7 +287,7 @@ endpoint-mean temperatures exactly as the solver's thermal subsystem does.
 
 Across all 42 stations the solver matches the network to
 3.4e-13 K worst-case on the three layer temperatures and
-2.7e-14 % on the gas-side heat rate. This is machine-level agreement: the solid
+2.5e-14 % on the gas-side heat rate. This is machine-level agreement: the solid
 Newton subsystem solves the conduction and convection network exactly
 (Figures 7–8, table below).
 
@@ -414,7 +414,7 @@ analytical references:
   across their entire domain, and their equilibrium c\* sits within
   3.02 % of the frozen closed form (the physical
   equilibrium-vs-frozen gap);
-- the chamber closure holds to 1.3e-14 %, and both injectors
+- the chamber closure holds to 0.0e+0 %, and both injectors
   match the orifice closed form (with hydrostatic head) to
   0.18 % while discharging against a
   solved chamber pressure;

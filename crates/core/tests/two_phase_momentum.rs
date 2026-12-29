@@ -85,12 +85,27 @@ fn quality_sensitivity_pipe_dp_increases_monotonically_with_quality_and_tracks_d
 }
 
 #[test]
-fn orifice_with_two_phase_upstream_mdot_matches_incompressible_orifice_formula_using_hem_density() {
+fn orifice_with_two_phase_upstream_mdot_matches_the_hem_law_on_the_isentrope() {
+    // A two-phase upstream node takes the homogeneous-equilibrium law
+    // ṁ = C_d A·ρ(P_b, s₀)√(2 (h₀ − h(P_b, s₀))) (issue #63), evaluated here
+    // by hand on the EOS isentrope at the back pressure (unchoked at
+    // P_b/P₀ = 2/3, checked against the critical flux), to 1e-6 relative.
+    // 0.4.1 to 0.5.2 used the Bernoulli law on the inlet mixture density,
+    // 0.1492 kg/s here; the HEM flow, 0.1099 kg/s, is 26 % below it because
+    // the mixture expands as it flashes.
     let fluid = RealFluid::new("Nitrogen").unwrap();
     let (p_up, p_down, x, a, cd) = (300e3, 200e3, 0.4, 1e-4, 0.6_f64);
     let hf = fluid.h_sat_liquid(p_up).unwrap();
     let hg = fluid.h_sat_vapor(p_up).unwrap();
-    let rho = fluid.state_ph(p_up, hf + x * (hg - hf)).unwrap().rho;
+    let h0 = hf + x * (hg - hf);
+    let rho = fluid.state_ph(p_up, h0).unwrap().rho;
+    let s0 = fluid.reporting_ph(p_up, h0).entropy.unwrap();
+    let st = fluid.state_ps(p_down, s0).unwrap();
+    let g_hand = st.rho * (2.0 * (h0 - st.h)).sqrt();
+    let g_star =
+        openflume_core::components::isentrope::hem_mass_flux(&fluid, p_up, h0, 0.05 * p_up)
+            .unwrap();
+    assert!(g_hand < g_star, "unchoked at the back pressure");
     let res = steady(&cfg(json!({
         "meta": { "name": "orifice-twophase", "version": 2 }, "settings": settings(), "fluid": NITROGEN(),
         "nodes": [
@@ -100,8 +115,11 @@ fn orifice_with_two_phase_upstream_mdot_matches_incompressible_orifice_formula_u
         "branches": [{ "id": "o1", "from": "A", "to": "B", "component": { "type": "orifice", "area": a, "cd": cd } }]
     })));
     assert!(res.converged);
-    let expected = cd * a * (2.0 * rho * (p_up - p_down)).sqrt();
-    assert!((res.branches["o1"].mdot - expected).abs() / expected < 0.01);
+    let expected = cd * a * g_hand;
+    let m = res.branches["o1"].mdot;
+    assert!((m - expected).abs() / expected < 1e-6, "{m} vs {expected}");
+    let bernoulli = cd * a * (2.0 * rho * (p_up - p_down)).sqrt();
+    assert!(m < bernoulli);
 }
 
 #[test]

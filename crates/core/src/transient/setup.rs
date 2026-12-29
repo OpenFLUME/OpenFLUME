@@ -179,6 +179,12 @@ pub fn collect_schedule_breakpoints(config: &ResolvedNetworkConfig, end_time: f6
             }
         }
     }
+    // Flight-acceleration knots of tanks are events.
+    for tank in config.tanks.iter().flatten() {
+        for p in tank.acceleration_schedule.iter().flatten() {
+            add(p[0]);
+        }
+    }
     // `add` only admits times in (0, end_time), so the order is the same as
     // with `partial_cmp`; `total_cmp` just cannot panic on a NaN end time.
     bps.sort_by(f64::total_cmp);

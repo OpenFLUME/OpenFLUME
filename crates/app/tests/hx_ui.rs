@@ -593,7 +593,9 @@ fn a_run_puts_the_duty_on_the_link_its_channels_and_the_card() {
         "{readout:?}"
     );
     // Colored by duty, the link takes the ramp color.
-    h.state_mut().store.set_color_by(Some(ChannelField::HxDuty));
+    h.state_mut()
+        .store
+        .set_color_by(Some(ChannelField::HxDuty.into()));
     h.run_steps(3);
     assert!(
         h.state_mut().canvas_for_tests().hx_link_tinted("plateHx"),

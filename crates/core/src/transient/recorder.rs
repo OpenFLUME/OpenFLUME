@@ -23,13 +23,15 @@ use crate::schema::{
     BranchId, ConductorId, HeatPipeSteadyResult, HeatPipeTransientResult, NodeId, ShaftHistory,
     ThermoelectricSteadyResult, ThermoelectricTransientResult,
 };
-use crate::schema::{InterfaceId, InterfaceTransientResult};
+use crate::schema::{InterfaceId, InterfaceTransientResult, TankId, TankTransientResult};
 use crate::solver::conductor_h::{compute_conductor_h_map, effective_h};
 use crate::solver::derived_properties::{
     BranchDerivedProperties, branch_derived_properties, conductor_heat_flux, node_derived_map,
 };
 use crate::solver::interfaces::interface_report;
 use crate::solver::junction_summary::compute_junction_summaries;
+use crate::solver::mixture::composition_report;
+use crate::solver::tanks::tank_reports;
 use crate::solver::thermal::{
     compute_conductor_heat_rate, heat_pipe_report, melt_fraction, thermoelectric_report,
 };
@@ -84,6 +86,8 @@ fn seed_branch(d: &BranchDerivedProperties) -> BranchFlowHistories {
         volumetric_flow: seed(d.volumetric_flow),
         mass_flux: seed(d.mass_flux),
         dynamic_pressure: seed(d.dynamic_pressure),
+        drawn_enthalpy: seed(d.drawn.map(|s| s.enthalpy)),
+        drawn_quality: seed(d.drawn.map(|s| s.quality)),
         nozzle: d.nozzle.as_ref().map(|p| {
             let mut h = crate::schema::NozzlePerformanceHistory::default();
             h.push(p);
@@ -105,6 +109,8 @@ fn append_branch(h: &mut BranchFlowHistories, d: &BranchDerivedProperties) {
     push(&mut h.volumetric_flow, d.volumetric_flow);
     push(&mut h.mass_flux, d.mass_flux);
     push(&mut h.dynamic_pressure, d.dynamic_pressure);
+    push(&mut h.drawn_enthalpy, d.drawn.map(|s| s.enthalpy));
+    push(&mut h.drawn_quality, d.drawn.map(|s| s.quality));
     if let (Some(hist), Some(p)) = (&mut h.nozzle, &d.nozzle) {
         hist.push(p);
     }
@@ -174,6 +180,7 @@ pub struct Accumulators {
     pub junctions: Option<IndexMap<String, JunctionSummaryHistory>>,
     pub shafts: Option<IndexMap<String, ShaftHistory>>,
     pub interfaces: IndexMap<InterfaceId, InterfaceTransientResult>,
+    pub tanks: IndexMap<TankId, TankTransientResult>,
 }
 
 /// Seed every accumulator array with the t = 0 state.
@@ -200,6 +207,9 @@ pub fn init_transient_results(
             }),
             phase: None,
             mass_fractions: None,
+            mole_fractions: None,
+            partial_pressures: None,
+            condensate_fractions: None,
         };
         if ctx.is_real_fluid {
             r.phase = Some(vec![state.phase(i).map(|p| p.as_str().to_string())]);
@@ -208,6 +218,15 @@ pub fn init_transient_results(
             && let Some(y) = &state.node_y[i]
         {
             r.mass_fractions = Some(y.iter().map(|(k, v)| (k.clone(), vec![*v])).collect());
+        }
+        if let Some(c) = composition_report(ctx, state, i) {
+            let series = |m: IndexMap<String, f64>| -> IndexMap<String, Vec<f64>> {
+                m.into_iter().map(|(k, v)| (k, vec![v])).collect()
+            };
+            r.mass_fractions = Some(series(c.mass_fractions));
+            r.mole_fractions = Some(series(c.mole_fractions));
+            r.partial_pressures = Some(series(c.partial_pressures));
+            r.condensate_fractions = Some(series(c.condensate_fractions));
         }
         nodes.insert(n.id.clone(), r);
     }
@@ -272,14 +291,18 @@ pub fn init_transient_results(
         Some(h)
     };
     let mut interfaces = IndexMap::new();
-    for (itf, r) in ctx
-        .interfaces
-        .iter()
-        .zip(interface_report(ctx, state, None))
-    {
+    for (id, r) in interface_report(ctx, state, None) {
         let mut h = InterfaceTransientResult::default();
         h.push(&r);
-        interfaces.insert(itf.id.clone(), h);
+        interfaces.insert(id, h);
+    }
+    let mut tanks = IndexMap::new();
+    if !ctx.tanks.is_empty() {
+        for (id, r) in tank_reports(ctx, state, Some(0.0))? {
+            let mut h = TankTransientResult::default();
+            h.push(&r);
+            tanks.insert(id, h);
+        }
     }
     Ok(Accumulators {
         times: vec![0.0],
@@ -290,6 +313,7 @@ pub fn init_transient_results(
         junctions,
         shafts,
         interfaces,
+        tanks,
     })
 }
 
@@ -345,6 +369,22 @@ pub fn record_transient_step(
                 }
             }
         }
+        if let Some(c) = composition_report(ctx, state, i) {
+            let push = |series: Option<&mut IndexMap<String, Vec<f64>>>,
+                        m: IndexMap<String, f64>| {
+                if let Some(series) = series {
+                    for (k, v) in m {
+                        if let Some(arr) = series.get_mut(&k) {
+                            arr.push(v);
+                        }
+                    }
+                }
+            };
+            push(r.mass_fractions.as_mut(), c.mass_fractions);
+            push(r.mole_fractions.as_mut(), c.mole_fractions);
+            push(r.partial_pressures.as_mut(), c.partial_pressures);
+            push(r.condensate_fractions.as_mut(), c.condensate_fractions);
+        }
     }
     for j in 0..ctx.n_branch {
         let d = branch_derived_properties(ctx, state, j, Some(&props), Some(t), prev)?;
@@ -393,13 +433,16 @@ pub fn record_transient_step(
             push_thermoelectric(h, r);
         }
     }
-    for (itf, r) in ctx
-        .interfaces
-        .iter()
-        .zip(interface_report(ctx, state, prev))
-    {
-        if let Some(h) = acc.interfaces.get_mut(&itf.id) {
+    for (id, r) in interface_report(ctx, state, prev) {
+        if let Some(h) = acc.interfaces.get_mut(&id) {
             h.push(&r);
+        }
+    }
+    if !ctx.tanks.is_empty() {
+        for (id, r) in tank_reports(ctx, state, Some(t))? {
+            if let Some(h) = acc.tanks.get_mut(&id) {
+                h.push(&r);
+            }
         }
     }
     if let Some(jr) = acc.junctions.as_mut() {
@@ -502,6 +545,26 @@ impl HistoryRecorders {
             h.f_wet.push(s.f_wet);
             h.rewet_latched.push(s.rewet_latched);
             h.regime.push(regime(s.regime));
+        }
+    }
+
+    /// A fixed step that did not converge is still a recorded time, and its
+    /// TT-WF and fluid-front states stay at the last committed ones; repeating
+    /// that entry keeps both histories aligned 1:1 with `times`.
+    pub fn hold_committed_states(&mut self) {
+        for h in self.tt_wf.values_mut() {
+            if let (Some(&f), Some(&l), Some(&r)) =
+                (h.f_wet.last(), h.rewet_latched.last(), h.regime.last())
+            {
+                h.f_wet.push(f);
+                h.rewet_latched.push(l);
+                h.regime.push(r);
+            }
+        }
+        for h in self.fluid_front.values_mut() {
+            if let Some(&a) = h.fraction.last() {
+                h.fraction.push(a);
+            }
         }
     }
 
@@ -678,6 +741,18 @@ pub fn build_partial(
                         .mass_fractions
                         .as_ref()
                         .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
+                    mole_fractions: r
+                        .mole_fractions
+                        .as_ref()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
+                    partial_pressures: r
+                        .partial_pressures
+                        .as_ref()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
+                    condensate_fractions: r
+                        .condensate_fractions
+                        .as_ref()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), sl(v, n))).collect()),
                 },
             )
         })
@@ -698,6 +773,8 @@ pub fn build_partial(
                         volumetric_flow: sl_opt(&f.volumetric_flow, n),
                         mass_flux: sl_opt(&f.mass_flux, n),
                         dynamic_pressure: sl_opt(&f.dynamic_pressure, n),
+                        drawn_enthalpy: sl_opt(&f.drawn_enthalpy, n),
+                        drawn_quality: sl_opt(&f.drawn_quality, n),
                         nozzle: f.nozzle.as_ref().map(|h| h.truncated(n)),
                         turbomachine: f.turbomachine.as_ref().map(|h| h.truncated(n)),
                     },
@@ -818,6 +895,7 @@ pub fn build_partial(
         step_residuals_scaled: None,
         step_newton_iterations: None,
         step_outer_iterations: None,
+        step_converged: None,
         outer_cap_steps: None,
         tt_wf,
         fluid_front,
@@ -844,6 +922,12 @@ pub fn build_partial(
         }),
         interfaces: (!acc.interfaces.is_empty()).then(|| {
             acc.interfaces
+                .iter()
+                .map(|(id, h)| (id.clone(), h.truncated(n)))
+                .collect()
+        }),
+        tanks: (!acc.tanks.is_empty()).then(|| {
+            acc.tanks
                 .iter()
                 .map(|(id, h)| (id.clone(), h.truncated(n)))
                 .collect()

@@ -251,13 +251,13 @@ use openflume_app::state::color_data::{
 fn canvas_colors(h: &H) -> ColorData {
     let store = &h.state().store;
     let r = store.results();
-    let f = r.color_by.expect("coloring on");
+    let f = r.color_by.clone().expect("coloring on");
     resolve_color_data(&ColorInputs {
         config: store.config(),
         result: r.result.as_deref(),
         live_result: r.live_result.as_deref(),
         running: r.is_running(),
-        color_by: Some(f),
+        color_by: Some(f.clone()),
         time_index: r.time_index,
         result_stale: store.result_stale(),
         domain_override: r.color_domain_overrides.get(&f).copied(),
@@ -272,7 +272,7 @@ fn range_editor() -> H {
     assert!(h.state().store.results().result.is_some());
     h.state_mut()
         .store
-        .choose_color_by(Some(ChannelField::Temperature));
+        .choose_color_by(Some(ChannelField::Temperature.into()));
     h.run_steps(3);
     h.get_by_label("Color range").click();
     h.run_steps(3);
@@ -284,7 +284,7 @@ fn pinned(h: &H) -> Option<(f64, f64)> {
         .store
         .results()
         .color_domain_overrides
-        .get(&ChannelField::Temperature)
+        .get(&ChannelField::Temperature.into())
         .copied()
 }
 
@@ -415,7 +415,7 @@ fn auto_resets_to_the_data_range() {
     let mut h = range_editor();
     h.state_mut()
         .store
-        .set_color_domain_override(Some(ChannelField::Temperature), Some((250.0, 260.0)));
+        .set_color_domain_override(Some(ChannelField::Temperature.into()), Some((250.0, 260.0)));
     h.run_steps(3);
     h.get_by_label("auto").click();
     h.run_steps(3);
@@ -439,7 +439,7 @@ fn a_pinned_range_survives_time_scrubbing_and_auto_follows_the_step() {
     // pinned: the same range at every step
     h.state_mut()
         .store
-        .set_color_domain_override(Some(ChannelField::Temperature), Some((250.0, 280.0)));
+        .set_color_domain_override(Some(ChannelField::Temperature.into()), Some((250.0, 280.0)));
     for i in [0, 100, 250, 400] {
         h.state_mut().store.set_time_index(Some(i));
         h.run_steps(2);
@@ -450,13 +450,13 @@ fn a_pinned_range_survives_time_scrubbing_and_auto_follows_the_step() {
     // per quantity: pressure keeps its own (auto) range
     h.state_mut()
         .store
-        .choose_color_by(Some(ChannelField::Pressure));
+        .choose_color_by(Some(ChannelField::Pressure.into()));
     h.run_steps(2);
     let p = canvas_colors(&h);
     assert_eq!(p.domain, p.natural_domain);
     h.state_mut()
         .store
-        .choose_color_by(Some(ChannelField::Temperature));
+        .choose_color_by(Some(ChannelField::Temperature.into()));
     h.run_steps(2);
     assert_eq!(canvas_colors(&h).domain, (250.0, 280.0));
 }
@@ -473,7 +473,7 @@ fn an_element_outside_the_pinned_range_takes_the_end_colour() {
     let (lo, hi) = (tank.min(ambient) + 1.0, tank.max(ambient) - 1.0);
     h.state_mut()
         .store
-        .set_color_domain_override(Some(ChannelField::Temperature), Some((lo, hi)));
+        .set_color_domain_override(Some(ChannelField::Temperature.into()), Some((lo, hi)));
     h.run_steps(2);
     let cd = canvas_colors(&h);
     let (cold, hot) = ramp_end_colors(cd.ramp());

@@ -19,6 +19,7 @@ use crate::solver::dof_map::DofMap;
 use crate::solver::energy_closure::steady_energy_closure;
 use crate::solver::kernel::{KernelIo, NewtonKernel};
 use crate::solver::matrix::Matrix;
+use crate::solver::thermal::WallMismatch;
 use crate::solver::types::{SolverContext, SolverResult, StepState};
 
 use super::attempt_setup::{
@@ -26,7 +27,8 @@ use super::attempt_setup::{
     seed_coupled_enthalpies, seed_extended_enthalpies, seed_node_enthalpies, steady_orifice_nodes,
     step_start_temperatures,
 };
-use super::certification::{UNWEIGHTED, certifying_scaled_norm};
+use super::certification::{UNWEIGHTED, certifying_scaled_norm, mass_balance_mismatch};
+use super::convergence::{masses_settled, walls_settled};
 use super::globalization::PseudoTransient;
 use super::inner_newton::{InnerCarry, InnerOutcome, InnerSettings};
 use super::legacy_energy::TPicardDamp;
@@ -88,6 +90,10 @@ pub(super) struct StepTotals {
     /// (residual-certification fix for the chilldown parked-state bug, where
     /// steps with ~1e4 W energy residuals were certified as converged).
     pub(super) last_inner_best_res_scaled: f64,
+    /// Largest node mass imbalance of a transient step at the same iterate,
+    /// as a fraction of the mass moved through the node
+    /// (`certification::mass_balance_mismatch`); 0 in a steady solve.
+    pub(super) mass_mismatch: f64,
 }
 
 /// The best outer iterate seen, and the progress clock of the hopeless-step
@@ -108,6 +114,10 @@ pub(super) struct OuterProgress {
     /// Raw residual of that outer iterate.
     pub(super) best_raw: f64,
     pub(super) best_state: Option<StepState>,
+    /// `wall_mismatch` of that outer iterate, measured with its wall solve.
+    pub(super) best_wall_mismatch: WallMismatch,
+    /// `mass_mismatch` of that outer iterate.
+    pub(super) best_mass_mismatch: f64,
     /// The best iterate was updated this outer: snapshot the state AFTER the
     /// sync + wall solve.
     pub(super) best_pending: bool,
@@ -127,6 +137,9 @@ pub(super) struct OuterLoop<'a> {
     /// The unknowns x = [P of internal nodes, ṁ of branches (, h or T)]: the
     /// Newton iterate carried from one outer iteration to the next.
     pub(super) x: Vec<f64>,
+    /// The attempt's warm start x, for the best-iterate rule of
+    /// `Newton::solve`; empty in a steady solve, which has no previous step.
+    x_warm: Vec<f64>,
     pub(super) weights: MassRowWeights,
     pub(super) orifice_nodes: Vec<usize>,
     /// Node temperatures at the start of the step.
@@ -156,6 +169,9 @@ pub(super) struct OuterLoop<'a> {
     pub(super) stalled_outers: usize,
     /// Outer iterations started (counts the iteration in progress).
     pub(super) outers_run: usize,
+    /// Largest wall-tie mismatch of a fluid node in this outer iteration
+    /// (`thermal::convection_mismatch`).
+    pub(super) wall_mismatch: WallMismatch,
 }
 
 /// One complete solve attempt (`attempt_inner`): the outer loop to its exit,
@@ -208,7 +224,7 @@ impl<'a> OuterLoop<'a> {
         // The residual evaluator and Jacobian builders for this attempt.
         let h_map0 = compute_conductor_h_map(ctx, state, None, cfg.t, cfg.lagged_fluid_state)?;
         let orifice_nodes = steady_orifice_nodes(ctx, &dof, cfg.dt);
-        let kernel = {
+        let mut kernel = {
             let io = KernelIo {
                 ctx,
                 state,
@@ -224,6 +240,7 @@ impl<'a> OuterLoop<'a> {
                 h_map0,
             )?
         };
+        kernel.set_mdot_fd_floor(weights.mdot_fd_floor());
         let start_t = step_start_temperatures(ctx, state, cfg.prev_state);
 
         let inner_settings = InnerSettings {
@@ -249,10 +266,16 @@ impl<'a> OuterLoop<'a> {
         } else {
             None
         };
+        let x_warm = if cfg.dt.is_some() {
+            x.clone()
+        } else {
+            Vec::new()
+        };
         Ok(OuterLoop {
             cfg,
             kernel,
             x,
+            x_warm,
             weights,
             orifice_nodes,
             start_t,
@@ -267,6 +290,7 @@ impl<'a> OuterLoop<'a> {
                 total_iter: 0,
                 return_residual: NO_RESIDUAL,
                 last_inner_best_res_scaled: NO_RESIDUAL,
+                mass_mismatch: NO_RESIDUAL,
             },
             progress: OuterProgress {
                 scaled_best_ever: NO_RESIDUAL,
@@ -274,10 +298,16 @@ impl<'a> OuterLoop<'a> {
                 best_scaled: NO_RESIDUAL,
                 best_raw: NO_RESIDUAL,
                 best_state: None,
+                best_wall_mismatch: WallMismatch {
+                    heat_w: NO_RESIDUAL,
+                    fraction: NO_RESIDUAL,
+                },
+                best_mass_mismatch: NO_RESIDUAL,
                 best_pending: false,
             },
             stalled_outers: 0,
             outers_run: 0,
+            wall_mismatch: WallMismatch::default(),
         })
     }
 
@@ -318,6 +348,7 @@ impl<'a> OuterLoop<'a> {
         if self.progress.best_pending {
             self.progress.best_pending = false;
             self.progress.best_state = Some(state.clone());
+            self.progress.best_wall_mismatch = self.wall_mismatch;
         }
 
         // The two per-node energy deltas live in different units (Δh in J/kg,
@@ -331,8 +362,12 @@ impl<'a> OuterLoop<'a> {
 
         if std::env::var_os("FN_DEBUG_OUTER").is_some() {
             eprintln!(
-                "[outer {outer}] res={:e} maxDeltaT={max_delta_t:e} jnParamDelta={:e} newton={}",
-                self.totals.return_residual, lag.max_param_delta, self.inner.newton_iters
+                "[outer {outer}] res={:e} maxDeltaT={max_delta_t:e} jnParamDelta={:e} newton={} wallW={:e} wallFrac={:e}",
+                self.totals.return_residual,
+                lag.max_param_delta,
+                self.inner.newton_iters,
+                self.wall_mismatch.heat_w,
+                self.wall_mismatch.fraction
             );
         }
         if let Some(cb) = options.on_progress.as_mut() {
@@ -375,6 +410,7 @@ impl<'a> OuterLoop<'a> {
         ctx: &SolverContext,
         state: &StepState,
     ) -> SolverResult<InnerOutcome> {
+        let starts_at_warm_start = self.x == self.x_warm;
         let mut newton = Newton::new(
             &mut self.kernel,
             self.cfg.relax,
@@ -386,6 +422,7 @@ impl<'a> OuterLoop<'a> {
             std::mem::take(&mut self.x),
             self.inner.trust_region_delta,
         );
+        newton.starts_at_warm_start = starts_at_warm_start;
         let io = KernelIo {
             ctx,
             state,
@@ -402,15 +439,22 @@ impl<'a> OuterLoop<'a> {
         // Coupling settling between Picard outer iterations is governed
         // separately by the maxDeltaT < fluid_tol check.
         let return_residual = outcome.return_residual();
-        let scaled = if self.cfg.dt.is_some() && outcome.best_res_norm < NO_RESIDUAL {
-            let mut rb = Vec::new();
-            match newton.kernel.compute_residual(&io, &newton.x, &mut rb) {
-                Ok(()) => certifying_scaled_norm(&newton.kernel.dof, &rb, UNWEIGHTED),
-                Err(_) => NO_RESIDUAL,
-            }
-        } else {
-            return_residual
-        };
+        let (scaled, mass_mismatch) =
+            if self.cfg.dt.is_some() && outcome.best_res_norm < NO_RESIDUAL {
+                let mut rb = Vec::new();
+                match newton.kernel.compute_residual(&io, &newton.x, &mut rb) {
+                    Ok(()) => (
+                        certifying_scaled_norm(&newton.kernel.dof, &rb, UNWEIGHTED),
+                        mass_balance_mismatch(
+                            &newton.kernel.node_mass_balances(&io, &newton.x, &rb),
+                            self.weights.guard_flow(),
+                        ),
+                    ),
+                    Err(_) => (NO_RESIDUAL, NO_RESIDUAL),
+                }
+            } else {
+                (return_residual, 0.0)
+            };
         self.inner.trust_region_delta = newton.trust_region_delta;
         self.x = std::mem::take(&mut newton.x);
 
@@ -420,6 +464,7 @@ impl<'a> OuterLoop<'a> {
         }
         self.totals.return_residual = return_residual;
         self.totals.last_inner_best_res_scaled = scaled;
+        self.totals.mass_mismatch = mass_mismatch;
         Ok(outcome)
     }
 
@@ -434,6 +479,7 @@ impl<'a> OuterLoop<'a> {
         if scaled < self.progress.best_scaled {
             self.progress.best_scaled = scaled;
             self.progress.best_raw = self.totals.return_residual;
+            self.progress.best_mass_mismatch = self.totals.mass_mismatch;
             // Snapshot AFTER the sync + wall solve.
             self.progress.best_pending = true;
         }
@@ -465,17 +511,27 @@ impl<'a> OuterLoop<'a> {
 
         // Non-converged exit (stalled / hopeless / max_outer): restore the
         // most-converged outer iterate found (its residual is measured against
-        // its own final coupling), and judge the converged flag by the same bar.
-        // For the limit-cycling dome-edge steps this rescues a fully-converged
-        // Picard iterate that the oscillating later outers would have buried;
-        // for unsolvable steps (no root within reach) the best iterate
-        // is still far above the bar and the flag stays false.
+        // its own final coupling), and judge the converged flag by the same
+        // bars as a certified exit: the scaled residual, the wall ties and the
+        // node mass balances.  An iterate whose fluid balances never received
+        // the heat its walls carry has not closed its energy balance, whatever
+        // its residual: in a dome-edge limit cycle of the outer iteration the
+        // best iterate meets the residual bar with kilowatts of wall heat
+        // unaccounted.  An iterate whose node lost none of the mass its
+        // branches carried has not closed its mass balance either: the scaled
+        // residual judges a mass row against 0.1 kg/s, so a small volume
+        // drained at 5e-6 kg/s meets it at its warm start (issue #91).  For
+        // unsolvable steps (no root within reach) the best iterate is still
+        // far above the bar and the flag stays false.
         if !outer_converged && let Some(best) = &self.progress.best_state {
             state.copy_from(best);
             self.totals.return_residual = self.progress.best_raw;
             self.totals.last_inner_best_res_scaled = self.progress.best_scaled;
+            self.totals.mass_mismatch = self.progress.best_mass_mismatch;
             if dt.is_some() {
-                outer_converged = self.progress.best_scaled < tol * CERTIFY_SCALED_BAR_FACTOR;
+                outer_converged = self.progress.best_scaled < tol * CERTIFY_SCALED_BAR_FACTOR
+                    && walls_settled(self.progress.best_wall_mismatch, tol, true)
+                    && masses_settled(self.progress.best_mass_mismatch, tol);
             }
         }
 

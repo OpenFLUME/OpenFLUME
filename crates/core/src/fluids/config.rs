@@ -26,12 +26,12 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 
+use super::real_mixture::{DaltonMixture, MixingRule};
 use super::{
     ExpandableLiquid, FluidError, FluidModel, FluidResult, IdealGas, IncompCoolant,
     IncompressibleLiquid, PropertyBackend, RealFluid, TabularRealFluid, ThermallyPerfectGas,
     TpgFuel, unknown_backend,
 };
-use crate::js_compat::js_number_to_string;
 use crate::schema::{FluidModelKind, FluidParamValue, FluidPreset, FluidSpec};
 
 /// `FluidSpec.params`.
@@ -85,17 +85,14 @@ impl<'a> RealFluidParams<'a> {
     pub fn name_for_model(&self) -> String {
         match self.fluid_name {
             Some(FluidParamValue::Text(s)) => s.clone(),
-            Some(FluidParamValue::Number(n)) => js_number_to_string(*n),
+            Some(v) => v.label(),
             None => String::new(),
         }
     }
 
     /// The name as a label: a string or a printed number, `None` when absent.
     pub fn label(&self) -> Option<String> {
-        self.fluid_name.map(|v| match v {
-            FluidParamValue::Text(s) => s.clone(),
-            FluidParamValue::Number(n) => js_number_to_string(*n),
-        })
+        self.fluid_name.map(FluidParamValue::label)
     }
 
     /// True when the spec declares `transport: "external"`.
@@ -111,6 +108,8 @@ pub enum IncompConcentration<'a> {
     Fraction(f64),
     /// A string where a number is required.
     Text(&'a str),
+    /// A list where a number is required.
+    NotANumber,
 }
 
 /// The `params` of an `incompCoolant` spec, read without judging them.
@@ -133,6 +132,7 @@ impl<'a> IncompParams<'a> {
                 None => IncompConcentration::Absent,
                 Some(FluidParamValue::Number(x)) => IncompConcentration::Fraction(*x),
                 Some(FluidParamValue::Text(s)) => IncompConcentration::Text(s),
+                Some(FluidParamValue::Names(_)) => IncompConcentration::NotANumber,
             },
         }
     }
@@ -150,7 +150,7 @@ impl<'a> IncompParams<'a> {
         let x = match self.concentration {
             IncompConcentration::Absent => None,
             IncompConcentration::Fraction(x) => Some(x),
-            IncompConcentration::Text(_) => {
+            IncompConcentration::Text(_) | IncompConcentration::NotANumber => {
                 return Err(FluidError::Incomp(IncompError::InvalidName {
                     name: name.to_owned(),
                     reason: "params.concentration must be a number (a fraction, 0.4 for 40 %)"
@@ -220,9 +220,11 @@ impl<'a> TpgParams<'a> {
         match self.fuel_air_ratio {
             None => Ok(0.0),
             Some(FluidParamValue::Number(x)) => Ok(*x),
-            Some(FluidParamValue::Text(_)) => Err(FluidError::unsupported(
-                "thermallyPerfectGas: params.fuelAirRatio must be a number",
-            )),
+            Some(FluidParamValue::Text(_) | FluidParamValue::Names(_)) => {
+                Err(FluidError::unsupported(
+                    "thermallyPerfectGas: params.fuelAirRatio must be a number",
+                ))
+            }
         }
     }
 
@@ -233,7 +235,7 @@ impl<'a> TpgParams<'a> {
             Some(FluidParamValue::Text(name)) => {
                 TpgFuel::from_name(name).ok_or_else(|| unknown_fuel(name))
             }
-            Some(FluidParamValue::Number(n)) => Err(unknown_fuel(&js_number_to_string(*n))),
+            Some(v) => Err(unknown_fuel(&v.label())),
         }
     }
 }
@@ -247,6 +249,85 @@ fn unknown_fuel(name: &str) -> FluidError {
             .collect::<Vec<_>>()
             .join(", ")
     ))
+}
+
+/// `params` key of a `realMixture`'s component list.
+pub const COMPONENTS_PARAM: &str = "components";
+/// `params` key of a `realMixture`'s mixing rule.
+pub const MIXING_RULE_PARAM: &str = "mixingRule";
+
+/// The `params` of a `realMixture` spec, read without judging them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RealMixtureParams<'a> {
+    pub components: Option<&'a FluidParamValue>,
+    pub mixing_rule: Option<&'a FluidParamValue>,
+}
+
+impl<'a> RealMixtureParams<'a> {
+    /// Every parameter key a `realMixture` takes.
+    pub const KEYS: [&'static str; 2] = [COMPONENTS_PARAM, MIXING_RULE_PARAM];
+
+    pub fn read(params: FluidParams<'a>) -> Self {
+        RealMixtureParams {
+            components: params.and_then(|p| p.get(COMPONENTS_PARAM)),
+            mixing_rule: params.and_then(|p| p.get(MIXING_RULE_PARAM)),
+        }
+    }
+
+    /// The component names, in order; an error when absent or not a list.
+    pub fn components(&self) -> FluidResult<&'a [String]> {
+        self.components
+            .and_then(FluidParamValue::as_names)
+            .ok_or_else(|| {
+                FluidError::unsupported(
+                    "realMixture: params.components must be a list of named realFluid fluids",
+                )
+            })
+    }
+
+    /// The mixing rule: Dalton when absent, the only rule there is.
+    pub fn mixing_rule(&self) -> FluidResult<MixingRule> {
+        match self.mixing_rule {
+            None => Ok(MixingRule::Dalton),
+            Some(v) => v.as_text().and_then(MixingRule::parse).ok_or_else(|| {
+                FluidError::unsupported(format!(
+                    "realMixture: unknown params.mixingRule {}; expected one of {}",
+                    serde_json::to_string(&v.label()).unwrap_or_default(),
+                    MixingRule::ALL
+                        .iter()
+                        .map(|r| format!("\"{}\"", r.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            }),
+        }
+    }
+}
+
+/// Build the [`DaltonMixture`] of a `realMixture` spec from the named fluids
+/// of its network: each component is a `realFluid` entry of `fluids`, whose
+/// `fluidName` names the HEOS fluid.  The components are evaluated on HEOS
+/// whatever their `params.backend` (`fluids::real_mixture`).
+pub fn build_real_mixture(
+    spec: &FluidSpec,
+    fluids: &IndexMap<String, FluidSpec>,
+) -> FluidResult<Arc<DaltonMixture>> {
+    let read = RealMixtureParams::read(spec.params.as_ref());
+    read.mixing_rule()?;
+    let mut names = Vec::new();
+    for c in read.components()? {
+        let component = fluids
+            .get(c)
+            .filter(|s| s.model == FluidModelKind::RealFluid)
+            .ok_or_else(|| {
+                FluidError::unsupported(format!(
+                    "realMixture: component \"{c}\" is not a named realFluid fluid"
+                ))
+            })?;
+        names.push(RealFluidParams::read(component.params.as_ref()).name_for_model());
+    }
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    Ok(Arc::new(DaltonMixture::new(&refs)?))
 }
 
 /// A fluid spec with its parameters parsed and defaulted: everything
@@ -270,6 +351,13 @@ pub enum FluidConfig {
     ThermallyPerfectGas {
         fuel: TpgFuel,
         far: f64,
+    },
+    /// A mixture of the named `realFluid` entries `components`.  It has no
+    /// model of its own: [`build_real_mixture`] builds it from the network's
+    /// named fluids, and a node of it carries its composition.
+    RealMixture {
+        components: Vec<String>,
+        mixing_rule: MixingRule,
     },
 }
 
@@ -338,6 +426,13 @@ impl FluidConfig {
                     far: tpg.far()?,
                 }
             }
+            FluidModelKind::RealMixture => {
+                let mix = RealMixtureParams::read(params);
+                FluidConfig::RealMixture {
+                    components: mix.components()?.to_vec(),
+                    mixing_rule: mix.mixing_rule()?,
+                }
+            }
         })
     }
 
@@ -375,6 +470,9 @@ impl FluidConfig {
             } => Ok(Arc::new(IncompCoolant::new(name, *concentration)?)),
             FluidConfig::ThermallyPerfectGas { fuel, far } => Ok(Arc::new(
                 ThermallyPerfectGas::combustion_products(*fuel, *far),
+            )),
+            FluidConfig::RealMixture { .. } => Err(FluidError::unsupported(
+                "a realMixture is built from the named fluids of its network, not on its own",
             )),
         }
     }

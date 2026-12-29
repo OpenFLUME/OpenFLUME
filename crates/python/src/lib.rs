@@ -19,6 +19,7 @@
 //!   has stopped.
 
 use std::collections::HashMap;
+use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -29,7 +30,9 @@ use openflume_cli::error::SolveError;
 use openflume_cli::examples;
 use openflume_cli::model::{Format, load_str, to_fn};
 use openflume_cli::props::{self, PropError, PropValue};
-use openflume_cli::run::{Progress, Solution, SolveOptions, mode_name, parse_mode, solve};
+use openflume_cli::run::{
+    Progress, Solution, SolveOptions, mode_name, mode_override_warning, parse_mode, solve,
+};
 use openflume_cli::sweep::{SweepOptions, SweepSpec, run_sweep};
 use openflume_core::combustion::{
     combustion_gas_bounds, list_combustion_propellants, lookup_combustion_gas,
@@ -48,7 +51,7 @@ use openflume_core::schema::{
 use openflume_core::solver::{CancelToken, SolverError};
 use openflume_core::text::{ParseErrorSeverity, ParseErrorStage, parse_text};
 use openflume_core::validate::validate_network;
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyTypeError, PyUserWarning};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pythonize::{depythonize, pythonize};
@@ -531,6 +534,7 @@ fn solve_py<'py>(
     if !errors.is_empty() {
         return Err(validation_error(py, &errors));
     }
+    warn_mode_override(py, &config, mode)?;
     let cancel = CancelToken::new();
     let throttle = Throttle::new();
     let want_progress = progress.is_some();
@@ -567,6 +571,22 @@ fn solve_py<'py>(
         Solution::Transient(r) => to_py(py, r)?,
     };
     Ok((mode_name, result))
+}
+
+/// A `UserWarning` naming what solving `config` in `mode` leaves out
+/// ([`mode_override_warning`]), attributed to the caller of `Network.solve`
+/// or `Network.sweep`.
+fn warn_mode_override(
+    py: Python<'_>,
+    config: &NetworkConfig,
+    mode: Option<SolveMode>,
+) -> PyResult<()> {
+    let Some(text) = mode.and_then(|m| mode_override_warning(config, m)) else {
+        return Ok(());
+    };
+    let message = CString::new(text).expect("the warning has no NUL byte");
+    let category = py.get_type::<PyUserWarning>();
+    PyErr::warn(py, category.as_any(), &message, 2)
 }
 
 /// Post-solve findings for a model and one of its result dicts.
@@ -775,6 +795,7 @@ fn sweep_py<'py>(
     let config = decode(py, config)?;
     let spec = SweepSpec::from_value(to_value(spec, "spec")?)
         .map_err(|e| value_error(py, e.to_string()))?;
+    warn_mode_override(py, &config, spec.mode)?;
     let cancel = CancelToken::new();
     let throttle = Throttle::new();
     let want_progress = progress.is_some();

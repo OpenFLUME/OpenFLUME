@@ -213,5 +213,8 @@ conductor by context build)",
             t,
         )?);
     }
+    if !ctx.tanks.is_empty() {
+        super::tanks::scale_band_conductors(ctx, state, &mut map);
+    }
     Ok(map)
 }

@@ -201,14 +201,22 @@ fn ragged_species_arrays_are_typed_issues_and_never_panic() {
     for t in &text {
         assert!(any_contains(&validate(&config), t), "{t}");
     }
-    // only cp ragged (names and molecular weights agree): the mixture
-    // constructor rejects it, so the solver errors instead of indexing
+    // only cp ragged (names and molecular weights agree): the steady solve
+    // refuses the invalid model, and below it the mixture constructor
+    // rejects it, so building the solver context errors instead of indexing
     let config = make_config(&[(
         "species",
         json!({ "names": ["N2", "O2"], "molecularWeights": [0.028, 0.032], "cp": [1040] }),
     )]);
     let decoded = decode_network_config(&config).unwrap();
     let err = openflume_core::solver::solve_steady(&decoded, Default::default())
+        .expect_err("a ragged cp column is an error");
+    assert!(
+        err.to_string()
+            .contains("species.cp must have the same length as species.names"),
+        "{err}"
+    );
+    let err = openflume_core::solver::build_solver_context(&decoded)
         .expect_err("a ragged cp column is an error");
     assert!(
         err.to_string()

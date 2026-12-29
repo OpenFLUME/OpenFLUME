@@ -9,13 +9,14 @@
 //! The calibration behind each threshold is in docs/solver-convergence.md.
 
 use crate::solver::energy_closure::{ENERGY_CLOSURE_REL_BOUND, steady_energy_closure};
+use crate::solver::thermal::WallMismatch;
 use crate::solver::types::{SolverContext, StepState};
 
 use super::outer_coupling::JunctionLag;
 use super::outer_loop::{OuterExit, OuterLoop};
 use super::thresholds::{
-    CERTIFY_SCALED_BAR_FACTOR, JUNCTION_PARAM_SETTLE_REL, OUTER_PROGRESS_PATIENCE,
-    SETTLE_FACTOR_ANALYTIC, SETTLE_FACTOR_REAL, SETTLE_FACTOR_TWO_PHASE,
+    CERTIFY_FLOOR_POWER, CERTIFY_SCALED_BAR_FACTOR, JUNCTION_PARAM_SETTLE_REL,
+    OUTER_PROGRESS_PATIENCE, SETTLE_FACTOR_ANALYTIC, SETTLE_FACTOR_REAL, SETTLE_FACTOR_TWO_PHASE,
 };
 
 /// Outer iterations that must have run before the soft-convergence rule may
@@ -29,6 +30,38 @@ const SOFT_EXIT_SETTLE_FACTOR: f64 = 10000.0;
 /// Consecutive settled-but-unconverged outer iterations that declare a legacy
 /// step stalled.
 const STALLED_OUTERS_LIMIT: usize = 3;
+
+/// The wall-tie mismatch (`thermal::convection_mismatch`) judged in watts
+/// on the CERTIFY_FLOOR_POWER scale of a certifying energy row, at
+/// `tol`·CERTIFY_SCALED_BAR_FACTOR, so a step is never certified with more
+/// wall heat outside a fluid balance than that row's bar allows (the watts
+/// decide on large ties: a 90 kW TT-WF step).  A transient step (`transient`)
+/// must also pass the same bar as a fraction of each fluid node's tie heat,
+/// so the bar scales with the heat the ties carry: a Darr–Hartwig LH₂ wall
+/// carries ~1 kW per node, and on the watt bar alone its chilldown times at
+/// tol = 1e-5 sit 98 ms from the converged ones instead of 9 ms.  A steady
+/// solve keeps the watt bar alone: at the tolerances steady models use the
+/// inner residual of a large network sits at its round-off floor above
+/// `tol`, the step can only take the soft exit, and the fraction would ask
+/// for a settling the inner Newton does not hold (an MRS radiator panel,
+/// 16 segments, tol = 3e-10: the fraction falls by half per outer to 1e-6
+/// while the inner residual rises from 1.2e-9 to 1.4e-7, and no solve
+/// certifies).
+pub(super) fn walls_settled(mismatch: WallMismatch, tol: f64, transient: bool) -> bool {
+    let bar = tol * CERTIFY_SCALED_BAR_FACTOR;
+    mismatch.heat_w / CERTIFY_FLOOR_POWER < bar && (!transient || mismatch.fraction < bar)
+}
+
+/// The node mass imbalance of a transient step
+/// (`certification::mass_balance_mismatch`), a fraction of the mass moved
+/// through the node, judged at `tol`·CERTIFY_SCALED_BAR_FACTOR like the
+/// tie-heat fraction of [`walls_settled`].  The certifying scaled residual
+/// judges a mass row against CERTIFY_FLOOR_MASS = 0.1 kg/s, so it cannot see
+/// a node in a network whose flows are milligrams per second lose none of the
+/// mass its branches carry; this bar does.
+pub(super) fn masses_settled(mismatch: f64, tol: f64) -> bool {
+    mismatch < tol * CERTIFY_SCALED_BAR_FACTOR
+}
 
 impl OuterLoop<'_> {
     /// The state-settling bar of this outer iteration: Δh \[J/kg\] (or ΔT \[K\]
@@ -97,7 +130,12 @@ impl OuterLoop<'_> {
         // this outer iteration must not certify (see
         // JUNCTION_PARAM_SETTLE_REL).
         let junctions_settled = lag.max_param_delta < JUNCTION_PARAM_SETTLE_REL;
-        if max_delta_t < fluid_tol && self.inner_residual_meets_bar(ctx) && junctions_settled {
+        if max_delta_t < fluid_tol
+            && self.inner_residual_meets_bar(ctx)
+            && junctions_settled
+            && self.walls_settled()
+            && masses_settled(self.totals.mass_mismatch, self.cfg.tol)
+        {
             return Some(OuterExit::Certified);
         }
         if let Some(exit) =
@@ -109,6 +147,12 @@ impl OuterLoop<'_> {
             return Some(OuterExit::SoftConverged);
         }
         None
+    }
+
+    /// Do the fluid energy balances of this outer iteration agree with the
+    /// conductor heat at the walls just solved?  See [`walls_settled`].
+    fn walls_settled(&self) -> bool {
+        walls_settled(self.wall_mismatch, self.cfg.tol, self.cfg.dt.is_some())
     }
 
     /// Outer-loop non-convergence detection.
@@ -146,12 +190,11 @@ impl OuterLoop<'_> {
             {
                 return Some(OuterExit::ResidualStagnated);
             }
-        } else if max_delta_t < fluid_tol && junctions_settled {
+        } else if max_delta_t < fluid_tol && junctions_settled && self.walls_settled() {
             // Legacy stalled-step test (non-extended paths): the state
             // stopped moving but the inner Newton did not meet tolerance.  A
-            // still-moving junction property lag is NOT a stall — the
-            // properties keep the residual moving, so let the iteration
-            // continue.
+            // still-moving junction property lag or wall is NOT a stall —
+            // they keep the residual moving, so let the iteration continue.
             self.stalled_outers += 1;
             if self.stalled_outers >= STALLED_OUTERS_LIMIT {
                 return Some(OuterExit::StateStalled);
@@ -196,7 +239,9 @@ impl OuterLoop<'_> {
             && !self.any_node_two_phase
             && outer >= SOFT_EXIT_MIN_OUTER
             && self.totals.return_residual < self.cfg.tol * SOFT_EXIT_RESIDUAL_FACTOR
-            && max_delta_t < SOFT_EXIT_SETTLE_FACTOR * fluid_tol)
+            && max_delta_t < SOFT_EXIT_SETTLE_FACTOR * fluid_tol
+            && self.walls_settled()
+            && masses_settled(self.totals.mass_mismatch, self.cfg.tol))
         {
             return false;
         }

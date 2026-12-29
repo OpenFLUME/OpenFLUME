@@ -66,6 +66,7 @@ use crate::data::{
 use crate::error::{Error, Result};
 use crate::network::{decode_config, require_valid};
 use crate::real_fluid::{REFERENCE_BACKEND, real_fluid};
+use openflume_core::components::isentrope::hem_mass_flux;
 use openflume_core::fluids::real_fluid::js_to_fixed;
 use openflume_core::fluids::{FluidModel, FluidModelExt};
 use openflume_core::js_compat::{js_max, js_min, js_number_to_string};
@@ -478,6 +479,18 @@ pub fn hem_critical_flux(fluid_name: &str, p0: f64, t0: f64) -> Result<HemFlux> 
         g: js_max(best, g_at(pstar)),
         pstar,
     })
+}
+
+/// The critical mass flux \[kg/(m²·s)\] of OpenFLUME's homogeneous-equilibrium
+/// law, the closure of an `orifice` or `valve` fed by a two-phase node
+/// (`openflume_core::components::isentrope::hem_mass_flux`), from the
+/// stagnation state (P0, T0) into a back pressure of 0.01 P0 (raised to the
+/// triple point), far below every critical pressure.  On [`REFERENCE_BACKEND`]
+/// like [`hem_critical_flux`], so the two differ only in their search.
+pub fn hem_closure_flux(fluid_name: &str, p0: f64, t0: f64) -> Result<f64> {
+    let fluid = fluid_of(fluid_name)?;
+    let h0 = fluid.state_pt(p0, t0)?.h;
+    Ok(hem_mass_flux(fluid.as_ref(), p0, h0, 0.01 * p0)?)
 }
 
 /// One-branch network: boundary (P0, T0) → component → boundary Pdown.

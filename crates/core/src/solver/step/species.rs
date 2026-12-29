@@ -9,12 +9,20 @@ use crate::js_compat::{js_max, js_min};
 use crate::stiff_ode::{Bdf1Options, integrate_bdf1};
 
 use crate::schema::NodeId;
+use crate::solver::linalg::solve_dense_multi;
+use crate::solver::matrix::Matrix;
 use crate::solver::types::{SolverContext, StepState};
+
+/// Largest departure of ΣY from 1 the transient species update may leave
+/// before its rounding guard: the implicit solve conserves every species to
+/// rounding, so its compositions sum to 1 to a few ulp scaled by the
+/// condition of a diagonally dominant system.  Anything larger is a broken
+/// invariant of the update, never a property of the model.
+const SUM_Y_ROUNDING: f64 = 1e-12;
 
 /// Species transport update (operator-split, once per outer iteration):
 /// upwind advection of the mass fractions at the inner Newton's ṁ, implicit
-/// in the node mass for transient (frozen at the step-start composition),
-/// explicit mixing balance for steady.  Renormalises to ΣY = 1.
+/// in the composition for transient, explicit mixing balance for steady.
 pub(super) fn update_species_transport(
     ctx: &SolverContext,
     state: &mut StepState,
@@ -23,6 +31,10 @@ pub(super) fn update_species_transport(
     prev_state: Option<&StepState>,
 ) {
     if !ctx.has_species {
+        return;
+    }
+    if let (Some(dt), Some(prev)) = (dt, prev_state) {
+        update_species_transient(ctx, state, x, dt, prev);
         return;
     }
     let n_int = ctx.n_int;
@@ -53,25 +65,8 @@ pub(super) fn update_species_transport(
                 sum_out += -mdot;
             }
         }
-        let v = ctx.nodes[node].volume;
-        let m = state.node_rho[node] * v;
-        let frozen: &StepState = match (dt, prev_state) {
-            (Some(_), Some(p)) => p,
-            _ => state,
-        };
         let mut y_new = vec![0.0; sp_names.len()];
-        if let (Some(dt), Some(_)) = (dt, prev_state) {
-            let denom = m / dt + sum_out;
-            if denom > 1e-30 {
-                for (k, sp) in sp_names.iter().enumerate() {
-                    y_new[k] = ((m / dt) * y_of(frozen, node, sp) + sum_in_y[k]) / denom;
-                }
-            } else {
-                for (k, sp) in sp_names.iter().enumerate() {
-                    y_new[k] = y_of(frozen, node, sp);
-                }
-            }
-        } else if sum_out > 1e-30 {
+        if sum_out > 1e-30 {
             for k in 0..sp_names.len() {
                 y_new[k] = sum_in_y[k] / sum_out;
             }
@@ -94,6 +89,100 @@ pub(super) fn update_species_transport(
         for (k, sp) in sp_names.iter().enumerate() {
             // Guard against round-off clipping
             rec.insert(sp.clone(), js_max(0.0, js_min(1.0, y_new[k])));
+        }
+        state.node_y[node] = Some(Arc::new(rec));
+    }
+}
+
+/// Transient species update: the backward-Euler species balance of every
+/// internal node, upwind and implicit in the composition,
+///
+///   m_i^{n+1} Y_ik = m_i^n Y_ik^n + Δt (Σ_in ṁ Y_k,upwind − Σ_out ṁ Y_ik),
+///
+/// with m_i^{n+1} = m_i^n + Δt (Σ_in ṁ − Σ_out ṁ), the node's mass balance at
+/// the same ṁ.  Substituting it removes the outflow:
+///
+///   (m_i^n/Δt + Σ_in ṁ) Y_ik − Σ_{j internal upstream} ṁ_ji Y_jk
+///       = m_i^n/Δt · Y_ik^n + Σ_{b boundary upstream} ṁ_bi Y_bk,
+///
+/// one linear system for all internal nodes, one right-hand side per
+/// species.  Its matrix is a strictly row-diagonally dominant M-matrix
+/// (m^n > 0), so Y ≥ 0, and its row sums equal those of the right-hand side
+/// when every Y^n and Y_b sums to 1, so ΣY = 1 holds without
+/// renormalization.  Each species is conserved to rounding over the whole
+/// network: what leaves one node at Y^{n+1} enters its neighbor at the same
+/// Y^{n+1}.  m^{n+1} is the mass the step's flows imply; it equals the
+/// published ρV to within the node mass balance the step certifies, so a
+/// species balances to Y_k times that imbalance.
+///
+/// The old-time value Y^n carries the old-time mass m^n.  With m^{n+1} on
+/// it the update gains (m^{n+1} − m^n)·Y^n each step, a species error of
+/// first order in Δt that a renormalization to ΣY = 1 hides.
+fn update_species_transient(
+    ctx: &SolverContext,
+    state: &mut StepState,
+    x: &[f64],
+    dt: f64,
+    prev: &StepState,
+) {
+    let n_int = ctx.n_int;
+    let sp_names = &ctx.species_names;
+    let n_sp = sp_names.len();
+    let y_of = |st: &StepState, node: usize, sp: &str| -> f64 {
+        st.node_y[node]
+            .as_ref()
+            .and_then(|y| y.get(sp).copied())
+            .unwrap_or(0.0)
+    };
+    let mut row_of = vec![None; ctx.nodes.len()];
+    for (i, &node) in ctx.internal_nodes.iter().enumerate() {
+        row_of[node] = Some(i);
+    }
+    let mut a = Matrix::square(n_int);
+    let mut rhs = Matrix::zeros(n_int, n_sp);
+    for (i, &node) in ctx.internal_nodes.iter().enumerate() {
+        let storage = prev.node_rho[node] * ctx.nodes[node].volume / dt;
+        a[(i, i)] = storage;
+        for (k, sp) in sp_names.iter().enumerate() {
+            rhs[(i, k)] = storage * y_of(prev, node, sp);
+        }
+        for &j in &ctx.incident_branches[node] {
+            let b = &ctx.branches[j];
+            let mdot = x[n_int + j];
+            let (upstream, inflow) = if b.to_idx == node && mdot > 0.0 {
+                (b.from_idx, mdot)
+            } else if b.from_idx == node && mdot < 0.0 {
+                (b.to_idx, -mdot)
+            } else {
+                continue;
+            };
+            a[(i, i)] += inflow;
+            match row_of[upstream] {
+                Some(u) => a[(i, u)] -= inflow,
+                None => {
+                    for (k, sp) in sp_names.iter().enumerate() {
+                        rhs[(i, k)] += inflow * y_of(state, upstream, sp);
+                    }
+                }
+            }
+        }
+    }
+    let y = solve_dense_multi(&a, &rhs);
+    for (i, &node) in ctx.internal_nodes.iter().enumerate() {
+        let mut sum_y = 0.0;
+        for k in 0..n_sp {
+            sum_y += y[(i, k)];
+        }
+        debug_assert!(
+            (sum_y - 1.0).abs() < SUM_Y_ROUNDING,
+            "species update left ΣY = {sum_y} at node {}",
+            ctx.nodes[node].id
+        );
+        let mut rec = MassFractions::new();
+        for (k, sp) in sp_names.iter().enumerate() {
+            // Rounding guard only: Y ≥ 0 and ΣY = 1 hold exactly in exact
+            // arithmetic (SUM_Y_ROUNDING).
+            rec.insert(sp.clone(), js_max(0.0, js_min(1.0, y[(i, k)] / sum_y)));
         }
         state.node_y[node] = Some(Arc::new(rec));
     }

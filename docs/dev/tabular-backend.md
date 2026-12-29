@@ -168,7 +168,7 @@ sampled in-domain single-phase states answered by HEOS.
 | Water | 8.7e-08 / 7.9e-09 | 2.0e-07 / 5.8e-09 | 5.2e-07 / 1.0e-07 | 3.3e-07 / 3.6e-08 | 9.5e-07 / 1.1e-07 | 6.3e-12 | 3.5e-08 | 1.6e-05 | 1.4e-08 | 2.7 % |
 | ParaHydrogen | 8.4e-09 / 4.7e-09 | 8.2e-09 / 3.1e-09 | 2.0e-07 / 3.1e-08 | 2.8e-08 / 1.0e-08 | 8.9e-07 / 1.6e-08 | 1.1e-10 | 3.9e-08 | 1.3e-05 | 6.1e-09 | 0.0 % |
 | Hydrogen | 1.8e-08 / 4.8e-09 | 4.8e-09 / 2.3e-09 | 8.1e-08 / 3.2e-08 | 3.4e-08 / 9.9e-09 | 2.4e-07 / 2.1e-08 | 2.0e-10 | 4.7e-08 | 8.1e-06 | 8.8e-09 | 0.2 % |
-| NitrousOxide | 5.0e-09 / 3.5e-09 | 7.3e-09 / 5.7e-09 | 5.8e-07 / 5.8e-08 | no model | no model | 4.6e-11 | 3.0e-08 | 2.4e-05 | 5.0e-09 | 0.3 % |
+| NitrousOxide | 5.0e-09 / 3.5e-09 | 7.3e-09 / 5.7e-09 | 5.8e-07 / 5.8e-08 | 2.5e-08 / 1.3e-08 | 4.2e-07 / 4.1e-08 | 4.6e-11 | 3.0e-08 | 2.4e-05 | 5.0e-09 | 0.3 % |
 | CarbonDioxide | 2.1e-08 / 5.1e-09 | 2.2e-08 / 6.6e-09 | 3.3e-07 / 1.2e-07 | 2.6e-08 / 1.3e-08 | 9.9e-07 / 7.9e-08 | 1.2e-10 | 2.3e-08 | 2.7e-05 | 9.2e-09 | 1.8 % |
 | Oxygen | 1.0e-08 / 7.0e-09 | 1.1e-08 / 3.5e-09 | 2.3e-07 / 4.1e-08 | 3.3e-08 / 2.1e-08 | 8.2e-07 / 3.9e-08 | 1.0e-10 | 2.6e-08 | 7.0e-06 | 1.0e-08 | 2.0 % |
 | Helium | 5.9e-08 / 2.0e-08 | 5.2e-09 / 2.7e-09 | 5.6e-07 / 2.8e-07 | 2.8e-07 / 1.6e-08 | 5.4e-07 / 3.5e-08 | 9.2e-10 | 4.2e-08 | 3.8e-05 | 4.7e-08 | 0.9 % |
@@ -176,6 +176,11 @@ sampled in-domain single-phase states answered by HEOS.
 | R21 | 2.1e-08 / 1.3e-08 | 1.2e-08 / 4.5e-09 | 4.1e-07 / 1.9e-07 | no model | no model | 1.1e-11 | 2.9e-08 | 4.3e-05 | 1.4e-08 | 2.7 % |
 | Ammonia | 6.7e-09 / 5.0e-09 | 1.0e-08 / 3.0e-09 | 5.6e-07 / 4.3e-08 | 1.9e-08 / 1.1e-08 | 3.1e-07 / 4.8e-08 | 2.9e-11 | 5.1e-08 | 4.2e-06 | 6.7e-09 | 2.8 % |
 | Air | 8.2e-09 / 5.7e-09 | 6.7e-09 / 2.7e-09 | 3.9e-07 / 3.2e-08 | 2.3e-08 / 1.8e-08 | 5.7e-07 / 4.0e-08 | 1.8e-10 | 2.3e-08 | 1.0e-05 | 6.5e-09 | 2.2 % |
+
+NitrousOxide's μ and k are the NISTIR 8209 models `openflume-heos` adds.
+796 of its cells drop μ and k at the cell-center check: the cells that
+straddle the critical density or 8.41 MPa, where the model switches its
+conformal state.
 
 Phase verdicts agreed with HEOS on every near-dome sample (states
 1e-12…1e-1 latent heats from the bubble/dew lines; measured band 0, bound
@@ -192,7 +197,7 @@ per state: HmassP update + T, ρ, cp, u, μ, k + six (p, h) partials):
 | Water | 23.7 | 1.11 | 21× | 5530 | 24.5 / 41 |
 | ParaHydrogen | 7.1 | 0.36 | 20× | 1080 | 7.3 / 49 |
 | Hydrogen | 7.0 | 0.35 | 20× | 1000 | 6.8 / 50 |
-| NitrousOxide | 5.0 | 0.26 | 19× | 510 | 2.3 / 26 |
+| NitrousOxide | 8.8 | 0.81 | 11× | 2200 | 9.6 / 26 |
 | CarbonDioxide | 25.3 | 0.71 | 35× | 2900 | 15.6 / 29 |
 | Oxygen | 10.0 | 0.43 | 23× | 2180 | 10.5 / 48 |
 | Helium | 9.1 | 0.36 | 25× | 1220 | 10.0 / 68 |
@@ -202,6 +207,9 @@ per state: HmassP update + T, ρ, cp, u, μ, k + six (p, h) partials):
 | Air | 10.0 | 0.51 | 20× | 1430 | 8.3 / 46 |
 
 Fallbacks in the bench: 0–0.9 % of calls (InvalidCell; Air: PhaseBoundary).
+NitrousOxide's row includes its NISTIR 8209 transport: an ECS evaluation
+solves the conformal state of nitrogen, and the cells that drop μ and k
+evaluate it at every call.
 
 A tile (≈ 46 kB) costs 5–25 ms to build (≈ 360 node flashes with
 derivatives and transport differences, plus 256 cell-center checks).  A

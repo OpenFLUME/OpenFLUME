@@ -59,7 +59,7 @@ unverified here, not that the capability is missing.
 
 The full list is [§1.7 Scope Boundaries](../user-manual.md#_1-7-scope-boundaries).
 
-- **Pre-1.0.** Version 0.5.2. Interfaces and file formats may change.
+- **Pre-1.0.** Version 0.5.3. Interfaces and file formats may change.
 - **No shock capture.** Quasi-1-D compressible duct flow (Fanno and Rayleigh
   choking, converging–diverging nozzles) is supported. Normal shocks,
   separated nozzles, and supersonic-to-subsonic transitions are not. The

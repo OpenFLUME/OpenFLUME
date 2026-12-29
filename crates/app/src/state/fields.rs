@@ -97,10 +97,16 @@ static PIPE: [FieldDef; 4] = [
     f("roughness", "Roughness", LEN, 1e-6),
     opt(f("elevationChange", "Elevation change", LEN, 0.1)),
 ];
-static VALVE: [FieldDef; 3] = [
+static VALVE: [FieldDef; 4] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
     f("position", "Position", DIMLESS, 0.01),
+    opt(f(
+        "leakage",
+        "Leakage (fraction of open CdA)",
+        DIMLESS,
+        1e-6,
+    )),
 ];
 static ORIFICE: [FieldDef; 2] = [
     f("area", "Area", AREA, 1e-4),
@@ -123,7 +129,7 @@ static RESISTANCE: [FieldDef; 2] = [
     f("area", "Area", AREA, 1e-4),
 ];
 static CHECK_VALVE: [FieldDef; 2] = [f("area", "Area", AREA, 1e-4), f("cd", "Cd", DIMLESS, 0.01)];
-static DYNAMIC_CHECK: [FieldDef; 9] = [
+static DYNAMIC_CHECK: [FieldDef; 10] = [
     f("area", "Area", AREA, 1e-4),
     f("cd", "Cd", DIMLESS, 0.01),
     opt(f("discArea", "Disc area (defaults to area)", AREA, 1e-4)),
@@ -137,6 +143,12 @@ static DYNAMIC_CHECK: [FieldDef; 9] = [
         "Initial position (0-1)",
         DIMLESS,
         0.01,
+    )),
+    opt(f(
+        "leakage",
+        "Leakage (fraction of open CdA)",
+        DIMLESS,
+        1e-6,
     )),
 ];
 static RELIEF: [FieldDef; 4] = [

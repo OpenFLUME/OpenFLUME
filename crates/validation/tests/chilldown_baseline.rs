@@ -267,13 +267,25 @@ mod nbs_table_6_chilldown_baseline_full_4_case_suite {
 
     #[test]
     #[ignore = "slow: TS describeSlow (RUN_SLOW=1), 4 N=3 real-fluid solves"]
-    fn all_cases_converge_with_no_nan_and_were_not_timeout_aborted() {
+    fn all_cases_complete_with_no_nan_and_only_the_flagged_case_does_not_converge() {
         let cases = full_suite();
         assert_eq!(cases.len(), 4);
-        for (_, res) in cases {
+        for (c, res) in cases {
             assert!(!res.aborted.unwrap_or(false));
-            assert!(res.converged);
             assert_no_nan(res);
+            // subLN2-P74.97 has steps at the dome edge where the fluid
+            // balances and the walls do not settle together (#89); the
+            // chilldown report flags its row as not converged.  On the
+            // subcooled LN₂ runs those steps miss tens of W to tens of kW at
+            // every tolerance from 1e-5 to 1e-12 and relaxation from 0.3 to
+            // 0.9: no fixed point (docs/solver-convergence.md §3.5).  The
+            // saturated cases converge.
+            assert_eq!(
+                res.converged,
+                c.point.id != "subLN2-P74.97",
+                "{}",
+                c.point.id
+            );
         }
     }
 
@@ -481,7 +493,7 @@ mod nbs_9264_trusted_trace_runs_planned_solves {
 
     #[test]
     #[ignore = "slow: TS describeSlow (RUN_SLOW=1), seven trusted-run solves"]
-    fn all_seven_trusted_runs_converge_and_overlap_the_digitized_record_at_every_station() {
+    fn all_seven_trusted_runs_complete_and_overlap_the_digitized_record_at_every_station() {
         let runs = nbs_trusted_trace_runs();
         assert_eq!(runs.len(), 7);
         for run in runs {
@@ -511,7 +523,18 @@ mod nbs_9264_trusted_trace_runs_planned_solves {
             })
             .unwrap();
             let res = solve_transient(&cfg).unwrap();
-            assert!(res.converged, "{}", run.run_id);
+            // Figs. 13 and 14 (subLN2-P61.74 and -P86.73, rows the chilldown
+            // report flags) have dome-edge steps where the fluid balances and
+            // the walls do not settle together (#89).  Swept over tolerance
+            // 1e-5 to 1e-12 and relaxation 0.3 to 0.9 they never converge: the
+            // best outer iterates of the failing steps leave up to 45 kW
+            // (Fig. 13) and 55 kW (Fig. 14) outside the fluid balances, up
+            // to 4–5 times the tie heat, and most fail the watt bar
+            // (tol·1e7 W) as well as the fraction.  No fixed point; 0.5.2
+            // certified the same steps with up to 3.3 kW and 44 kW missed.
+            let flagged = matches!(run.run_id.as_str(), "nbs9264-fig13" | "nbs9264-fig14");
+            assert_eq!(res.converged, !flagged, "{}", run.run_id);
+            assert!(!res.aborted.unwrap_or(false), "{}", run.run_id);
             assert_no_nan(&res);
             let (wall_x, wall_traces, _, _) = wall_and_fluid(&cfg, &res);
             let model = ModelWallHistory {

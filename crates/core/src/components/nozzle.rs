@@ -49,6 +49,10 @@ pub const STANDARD_GRAVITY: f64 = 9.806_65;
 /// bracket: converged to the last bit well before the cap).
 const ROOT_MAX_ITER: usize = 200;
 
+/// Width in ln p at which the isentrope's lowest valid pressure is resolved
+/// ([`Nozzle::isentrope_floor`]): 1e-12 relative in p.
+const FLOOR_LN_P_TOL: f64 = 1e-12;
+
 /// Lowest exit pressure, as a fraction of p₀, the real-fluid exit search
 /// brackets (an area ratio of several thousand for a diatomic gas).
 const REAL_EXIT_P_FLOOR: f64 = 1e-6;
@@ -268,7 +272,7 @@ impl Nozzle {
             return Ok(0.0);
         }
         let ise = Isentrope::new(fluid, p0, h0)?;
-        let (p_star, g_star) = ise.sonic_critical(Self::real_search_floor(fluid, p0))?;
+        let (p_star, g_star) = ise.sonic_critical(Self::isentrope_floor(&ise, fluid)?)?;
         let choked = g_star * self.throat_area;
         let m = if pb > p_star {
             js_min(ise.mass_flux(pb)? * self.exit_area(), choked)
@@ -295,7 +299,7 @@ impl Nozzle {
             return Ok((0.0, [0.0; 3]));
         }
         let ise = Isentrope::new(fluid, p0, h0)?;
-        let floor = Self::real_search_floor(fluid, p0);
+        let floor = Self::isentrope_floor(&ise, fluid)?;
         let (p_star, g_star) = ise.sonic_critical(floor)?;
         let choked = g_star * self.throat_area;
         let (m, dm) = if pb > p_star {
@@ -341,7 +345,7 @@ impl Nozzle {
         pb: f64,
     ) -> FluidResult<NozzleOperatingPoint> {
         let ise = Isentrope::new(fluid, p0, h0)?;
-        let floor = Self::real_search_floor(fluid, p0);
+        let floor = Self::isentrope_floor(&ise, fluid)?;
         let (p_star, g_star) = ise.sonic_critical(floor)?;
         let mdot = self.real_mass_flow(fluid, p0, h0, pb)?;
         let target = g_star / self.area_ratio;
@@ -359,12 +363,15 @@ impl Nozzle {
         let exit_sup = ise.state(p_e_sup)?;
         // Normal-shock pressure ratio from the ideal-gas relation with the
         // local isentropic exponent κ = a²ρ/p at the exit; undefined for a
-        // two-phase exit.
-        let p_c2 = exit_sup.speed_of_sound.map(|a| {
-            let u = ise.velocity(&exit_sup);
-            let kappa = a * a * exit_sup.rho / p_e_sup;
-            p_e_sup * normal_shock_pressure_ratio(kappa, u / a)
-        });
+        // two-phase exit (a quality), which also publishes no sound speed.
+        let p_c2 = exit_sup
+            .speed_of_sound
+            .filter(|_| exit_sup.quality.is_none())
+            .map(|a| {
+                let u = ise.velocity(&exit_sup);
+                let kappa = a * a * exit_sup.rho / p_e_sup;
+                p_e_sup * normal_shock_pressure_ratio(kappa, u / a)
+            });
         let (regime, p_e) = if pb >= p_c1 {
             (NozzleRegime::Subsonic, pb)
         } else if p_c2.is_some_and(|p| pb > p) {
@@ -385,7 +392,10 @@ impl Nozzle {
             mdot,
             exit_pressure: p_e,
             exit_velocity: u_e,
-            exit_mach: exit.speed_of_sound.map(|a| u_e / a),
+            exit_mach: exit
+                .speed_of_sound
+                .filter(|_| exit.quality.is_none())
+                .map(|a| u_e / a),
             thrust: self.thrust(mdot, u_e, p_e, pb),
             p_c1,
             p_c2,
@@ -401,6 +411,36 @@ impl Nozzle {
             Some(l) if floor < l.pmin => l.pmin,
             _ => floor,
         }
+    }
+
+    /// The search floor of the isentrope `ise` ([`Self::real_search_floor`]),
+    /// raised to the lowest pressure at which the isentrope stays inside the
+    /// fluid's range when its state there cannot be evaluated: a
+    /// `realMixture` reaches its condensable's triple point above that
+    /// component's own lowest pressure, by the other components' partial
+    /// pressures.  Found by bisection on ln p to [`FLOOR_LN_P_TOL`] from the
+    /// valid side.  A fluid whose isentrope is valid at the floor keeps it.
+    fn isentrope_floor(ise: &Isentrope<'_>, fluid: &dyn FluidModel) -> FluidResult<f64> {
+        let floor = Self::real_search_floor(fluid, ise.p0);
+        let Err(e) = ise.state(floor) else {
+            return Ok(floor);
+        };
+        if ise.state(ise.p0).is_err() {
+            return Err(e);
+        }
+        let (mut a, mut b) = (floor.dln(), ise.p0.dln());
+        for _ in 0..ROOT_MAX_ITER {
+            let mid = 0.5 * (a + b);
+            if mid <= a || mid >= b || b - a < FLOOR_LN_P_TOL {
+                break;
+            }
+            if ise.state(mid.dexp()).is_ok() {
+                b = mid;
+            } else {
+                a = mid;
+            }
+        }
+        Ok(b.dexp())
     }
 
     /// The pressure in `[lo, hi]` where the mass flux equals `target`, by

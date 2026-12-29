@@ -104,7 +104,9 @@ impl AdaptiveLimits {
     /// mass flow of branches with fluid inertia (an ODE state, not an
     /// algebraic result), the interface displacements, and the components' own
     /// integrated state (`components1`, `components2`).  Each term is scaled by
-    /// `abs_tol + rel_tol·|y₂|`; an error of 1 is exactly at tolerance.
+    /// `abs_tol + rel_tol·|y₂|`; an error of 1 is exactly at tolerance.  The
+    /// mass fractions of a mixture node are not terms of their own: their
+    /// error enters through the node's P and h.
     fn error_norm(
         &self,
         ctx: &SolverContext,
@@ -562,6 +564,7 @@ impl AdaptiveRun {
         // its two-substep update follows the accepted trajectory
         // (update_fluid_front_states has the rationale).
         check_exchanger_outlets(&run.ctx, &run.state)?;
+        crate::solver::mixture::check_mixture_outflows(&run.ctx, &run.state)?;
         let s = update_conductor_latches(&mut run.ctx, &run.state, Some(dt))?;
         run.history.record_tt_wf(s);
         let f = update_fluid_front_states(&mut run.ctx, &run.state, Some(dt), Some(&accepted.mid));

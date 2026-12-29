@@ -1626,6 +1626,9 @@ impl StudioApp {
         {
             self.split = None;
         }
+        if self.store.view.new_tank.is_some() {
+            dialogs::new_tank(ctx, &mut self.store);
+        }
         if let Some(mut st) = self.component_editor.take() {
             match library::component_editor(ctx, &mut st, self.store.library()) {
                 EditorOutcome::Open => self.component_editor = Some(st),

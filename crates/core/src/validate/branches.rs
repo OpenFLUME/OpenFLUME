@@ -9,11 +9,13 @@ use super::issue::{ComponentProblem, EntityKind, ParamRule, ValidationIssue};
 use super::junctions::junction_inlet_branch_nodes;
 use super::times_non_decreasing;
 use crate::components::heat_exchanger::MAX_SEGMENTS;
-use crate::fluid_assignment::{resolve_fluid_spec, resolved_fluid_name};
+use crate::fluid_assignment::{
+    fluids_may_join, mixture_components, resolve_fluid_spec, resolved_fluid_name,
+};
 use crate::schema::BranchId;
 use crate::schema::{
-    BranchComponent, ComponentKind, FluidModelKind, FluidNode, NodeKind, Param, ResistanceK,
-    ResolvedNetworkConfig, TurbineFlowModel,
+    BranchComponent, ComponentKind, DrawEnd, FluidModelKind, FluidNode, NodeKind, Param,
+    ResistanceK, ResolvedNetworkConfig, TurbineFlowModel,
 };
 use crate::topology::{TopologyModel, is_fluid_node};
 
@@ -231,12 +233,22 @@ pub fn validate_branches(
             let from_key = resolved_fluid_name(from_node).unwrap_or("");
             let to_key = resolved_fluid_name(to_node).unwrap_or("");
             let is_junction_inlet = junction_inlets.get(id.as_str()) == Some(&branch.to.as_str());
-            if from_key != to_key && !is_junction_inlet {
-                errors.push(ValidationIssue::BranchFluidMismatch {
-                    id: id.clone(),
-                    from: shown(from_key).to_string(),
-                    to: shown(to_key).to_string(),
-                });
+            let mixture_end = mixture_components(config, from_key).is_some()
+                || mixture_components(config, to_key).is_some();
+            if !fluids_may_join(config, from_key, to_key) && !is_junction_inlet {
+                if mixture_end {
+                    errors.push(ValidationIssue::MixtureBranchFluids {
+                        id: id.clone(),
+                        from: shown(from_key).to_string(),
+                        to: shown(to_key).to_string(),
+                    });
+                } else {
+                    errors.push(ValidationIssue::BranchFluidMismatch {
+                        id: id.clone(),
+                        from: shown(from_key).to_string(),
+                        to: shown(to_key).to_string(),
+                    });
+                }
             }
         }
         let branch_fluid_model = match from_node {
@@ -308,7 +320,10 @@ pub fn validate_branches(
                 if pos(cd) <= 0.0 {
                     sink.problem(param("cd", ParamRule::Positive));
                 }
-                if branch_fluid_model != FluidModelKind::RealFluid {
+                if !matches!(
+                    branch_fluid_model,
+                    FluidModelKind::RealFluid | FluidModelKind::RealMixture
+                ) {
                     sink.problem(ComponentProblem::NeedsRealFluid);
                 }
             }
@@ -325,6 +340,7 @@ pub fn validate_branches(
                 cd,
                 position,
                 position_schedule,
+                leakage,
             } => {
                 if pos(area) <= 0.0 {
                     sink.problem(param("area", ParamRule::Positive));
@@ -348,6 +364,12 @@ pub fn validate_branches(
                         sink.problem(ComponentProblem::ValvePositionScheduleValues);
                     }
                 }
+                if leakage
+                    .as_ref()
+                    .is_some_and(|l| !(pos(l) > 0.0 && pos(l) < 1.0))
+                {
+                    sink.problem(param("leakage", ParamRule::UnitOpen));
+                }
             }
             BranchComponent::CheckValve { area, cd } => {
                 if pos(area) <= 0.0 {
@@ -367,6 +389,7 @@ pub fn validate_branches(
                 stroke,
                 disc_area,
                 initial_position,
+                leakage,
             } => {
                 if pos(area) <= 0.0 {
                     sink.problem(param("area", ParamRule::Positive));
@@ -376,6 +399,12 @@ pub fn validate_branches(
                 }
                 if disc_area.as_ref().is_some_and(|d| pos(d) <= 0.0) {
                     sink.problem(param("discArea", ParamRule::Positive));
+                }
+                if leakage
+                    .as_ref()
+                    .is_some_and(|l| !(pos(l) > 0.0 && pos(l) < 1.0))
+                {
+                    sink.problem(param("leakage", ParamRule::UnitOpen));
                 }
                 if !(pos(mass) > 0.0) {
                     sink.problem(param("mass", ParamRule::Positive));
@@ -636,7 +665,10 @@ pub fn validate_branches(
                 if !(pos(cd).is_finite() && pos(cd) > 0.0) {
                     sink.problem(param("cd", ParamRule::PositiveFinite));
                 }
-                if branch_fluid_model != FluidModelKind::RealFluid {
+                if !matches!(
+                    branch_fluid_model,
+                    FluidModelKind::RealFluid | FluidModelKind::RealMixture
+                ) {
                     sink.problem(ComponentProblem::NeedsRealFluid);
                 }
             }
@@ -846,5 +878,104 @@ pub fn validate_branches(
         }
     }
 
+    for branch in &config.branches {
+        draw_issues(config, branch, &first_node, &hx_claims, &mut errors);
+    }
+
     BranchValidation { errors, branch_ids }
+}
+
+/// Whether a component's flow law reads the drawn state of its upstream end.
+/// The others take the node state through their own closures (pump and
+/// machine work, branch heat, the venturi's cavitation pressure, the
+/// regulator, user code, capillary fill).
+pub fn draw_supported(kind: ComponentKind) -> bool {
+    match kind {
+        ComponentKind::Pipe
+        | ComponentKind::Orifice
+        | ComponentKind::Resistance
+        | ComponentKind::Valve
+        | ComponentKind::CheckValve
+        | ComponentKind::DynamicCheckValve
+        | ComponentKind::ReliefValve
+        | ComponentKind::Bend
+        | ComponentKind::AreaChange
+        | ComponentKind::FlowSource
+        | ComponentKind::DpTable
+        | ComponentKind::CustomResistance
+        | ComponentKind::RectChannel
+        | ComponentKind::Injector
+        | ComponentKind::Nozzle => true,
+        ComponentKind::CavitatingVenturi
+        | ComponentKind::Pump
+        | ComponentKind::Regulator
+        | ComponentKind::HeatedPipe
+        | ComponentKind::CapillaryChannel
+        | ComponentKind::HeatExchanger
+        | ComponentKind::Turbine
+        | ComponentKind::Compressor
+        | ComponentKind::UserComponent => false,
+    }
+}
+
+/// Problems of a branch's `draw`: each drawing end must sit at an internal
+/// real-fluid node, and the branch must be one whose flow law reads the drawn
+/// state.
+fn draw_issues(
+    config: &ResolvedNetworkConfig,
+    branch: &crate::schema::Branch,
+    first_node: &HashMap<&str, &FluidNode>,
+    hx_claims: &HashMap<&str, &BranchId>,
+    errors: &mut Vec<ValidationIssue>,
+) {
+    let Some(draw) = branch.draw else {
+        return;
+    };
+    let mut any = false;
+    for end in DrawEnd::ALL {
+        if draw.at(end).is_none() {
+            continue;
+        }
+        any = true;
+        let node_id = match end {
+            DrawEnd::From => &branch.from,
+            DrawEnd::To => &branch.to,
+        };
+        let Some(node) = first_node.get(node_id.as_str()) else {
+            continue;
+        };
+        if node.node_type == NodeKind::Boundary {
+            errors.push(ValidationIssue::DrawFromBoundary {
+                id: branch.id.clone(),
+                end,
+                node: node_id.clone(),
+            });
+            continue;
+        }
+        let model = resolve_fluid_spec(config, node).model;
+        if model != FluidModelKind::RealFluid {
+            errors.push(ValidationIssue::DrawNeedsRealFluid {
+                id: branch.id.clone(),
+                end,
+                node: node_id.clone(),
+                model,
+            });
+        }
+    }
+    if !any {
+        return;
+    }
+    let kind = branch.component.kind();
+    if !draw_supported(kind) {
+        errors.push(ValidationIssue::DrawComponentUnsupported {
+            id: branch.id.clone(),
+            kind,
+        });
+    }
+    if let Some(by) = hx_claims.get(branch.id.as_str()) {
+        errors.push(ValidationIssue::DrawOnExchangerStream {
+            id: branch.id.clone(),
+            by: (*by).clone(),
+        });
+    }
 }

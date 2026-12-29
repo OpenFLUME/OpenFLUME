@@ -275,6 +275,52 @@ impl<'a> Isentrope<'a> {
     }
 }
 
+/// The lower end of a critical-flow search into back pressure `p2`: `p2`,
+/// raised to the fluid's lowest valid pressure (the triple point for an EOS
+/// fluid).
+#[must_use]
+pub fn search_floor(fluid: &dyn FluidModel, p2: f64) -> f64 {
+    match fluid.limits() {
+        Some(l) if p2 < l.pmin => l.pmin,
+        _ => p2,
+    }
+}
+
+/// Homogeneous-equilibrium mass flux \[kg/(m²·s)\] from the upstream state
+/// `(p0, h0)` into back pressure `p2`: `G(p2)` on the isentrope while
+/// `p2 ≥ p*`, the critical flux `G*` below it.  The maximum of G over
+/// `[p2, p0]` is both: G falls monotonically from p* to p0, so for an
+/// unchoked restriction the maximum is the end point `p2` itself, returned
+/// exactly by [`golden_max`].  0 for `p2 ≥ p0`.
+pub fn hem_mass_flux(fluid: &dyn FluidModel, p0: f64, h0: f64, p2: f64) -> FluidResult<f64> {
+    if !(p0 > p2) {
+        return Ok(0.0);
+    }
+    let ise = Isentrope::new(fluid, p0, h0)?;
+    Ok(ise.critical(search_floor(fluid, p2))?.1)
+}
+
+/// [`hem_mass_flux`] and its partials `(∂G/∂p0, ∂G/∂h0, ∂G/∂p2)`.  Unchoked,
+/// they are those of `G(p2)` on the isentrope.  Choked, G* does not depend
+/// on `p2`, and by the envelope theorem its partials in `(p0, h0)` are those
+/// of `G(p*)` at fixed p*, since `∂G/∂p = 0` at the maximum.  The same holds
+/// when `p2` lies below the fluid's lowest pressure.
+pub fn hem_mass_flux_with_partials(
+    fluid: &dyn FluidModel,
+    p0: f64,
+    h0: f64,
+    p2: f64,
+) -> FluidResult<(f64, [f64; 3])> {
+    if !(p0 > p2) {
+        return Ok((0.0, [0.0; 3]));
+    }
+    let ise = Isentrope::new(fluid, p0, h0)?;
+    let (p_at, g) = ise.critical(search_floor(fluid, p2))?;
+    let st = ise.state(p_at)?;
+    let [dp0, dh0, dp] = ise.mass_flux_partials(p_at, &st)?;
+    Ok((g, [dp0, dh0, if p_at == p2 { dp } else { 0.0 }]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

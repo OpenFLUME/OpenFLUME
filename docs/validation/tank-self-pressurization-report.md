@@ -17,9 +17,9 @@ rise rate follows from energy conservation at fixed density. OpenFLUME
 represents a tank as one internal node with volume, which is exactly that
 limit. Against the three heat fluxes of Hasan et al. (0.35, 2.0 and
 3.5 W/m²) the lumped tank reproduces an independent analytic homogeneous
-calculation to 0.15 % and the paper's own homogeneous model to
-−3.9 % to +5.6 %. The measured rise is faster than OpenFLUME's by a
-factor of 1.07, 2.47, 3.05, increasing with heat flux, as expected of a
+calculation to 4.1e-10 % and the paper's own homogeneous model to
+−3.9 % to +5.8 %. The measured rise is faster than OpenFLUME's by a
+factor of 1.06, 2.47, 3.04, increasing with heat flux, as expected of a
 thermally stratified tank in which heat is absorbed near the liquid surface
 while the bulk stays cold. A single-node tank cannot represent
 stratification; in these data it is the lower envelope of the measured
@@ -46,9 +46,9 @@ lumped equilibrium model would not test the physics that governs them:
   of most receivers;
 - pressurized expulsion with gas injectors (DeWitt et al. 1966) and with
   submerged helium injection (Johnson 1967): the first depends on ullage
-  stratification and gas-to-wall heat transfer, the second on a
-  helium–hydrogen mixture with interphase mass transfer, which OpenFLUME's
-  single-component two-phase model does not represent;
+  stratification and gas-to-wall heat transfer, the second on the hydrogen
+  vapor that helium bubbles take up as they rise through the liquid, an
+  interphase mass transfer that OpenFLUME's tank models do not represent;
 - the multilayer-insulation heat-leak tests (Martin & Hastings 2001) and the
   spray-bar thermodynamic vent system tests (Hastings et al. 2003): the
   first measures a heat leak, which a network model takes as an input, and
@@ -62,7 +62,7 @@ at the lower end of the stated pressure range with liquid filling
 area of the stated spheroid (a = 1.1 m, c = a/1.2) scaled uniformly by
 1.0172 to the stated volume (the stated dimensions give 4.65 m³).
 A closed valve joins the node to a boundary node because a network needs one
-boundary; the largest flow through it after t = 0 is 1.6e-6 kg/s.
+boundary; the largest flow through it after t = 0 is 1.4e-26 kg/s.
 Transients use backward Euler with 60 fixed steps across the stated pressure
 range, and the model rate is that range divided by the time to traverse it.
 All three solves converged.
@@ -77,20 +77,20 @@ Rates in kPa/h; "ratio" is measured (steady boil-off start) over OpenFLUME.
 
 | q [W/m²] | P range [kPa] | Measured, boil-off start | Measured, isothermal start | Homogeneous (Hasan et al.) | Homogeneous (analytic) | OpenFLUME | Ratio |
 | -------- | ------------- | ------------------------ | -------------------------- | -------------------------- | ---------------------- | --------- | ----- |
-| 0.35 | 121–128 | 0.223 | — | 0.198 | 0.209 | 0.209 | 1.07 |
+| 0.35 | 121–128 | 0.223 | — | 0.198 | 0.209 | 0.209 | 1.06 |
 | 2 | 159–172 | 3.470 | 3.630 | 1.460 | 1.403 | 1.403 | 2.47 |
-| 3.5 | 186–200 | 8.140 | 8.270 | 2.630 | 2.673 | 2.672 | 3.05 |
+| 3.5 | 186–200 | 8.140 | 8.270 | 2.630 | 2.673 | 2.673 | 3.04 |
 
 OpenFLUME agrees with the analytic homogeneous rate within
-0.15 %, which verifies the lumped real-fluid tank (two-phase
+4.1e-10 %, which verifies the lumped real-fluid tank (two-phase
 storage, heat input, the closed-valve boundary) on this problem. It agrees
-with the paper's homogeneous model within −3.9 % to +5.6 %; the
+with the paper's homogeneous model within −3.9 % to +5.8 %; the
 difference is consistent with the uncertainty in the wall area and fill
 level used here and with differences between modern para-hydrogen
 properties and those of 1991.
 
 Against measurement, the lumped tank under-predicts the rise rate by a
-factor of 1.07, 2.47, 3.05 at 0.35, 2.0 and 3.5 W/m² (Figure 1). At the lowest
+factor of 1.06, 2.47, 3.04 at 0.35, 2.0 and 3.5 W/m² (Figure 1). At the lowest
 heat flux the tank stays close to homogeneous; at the higher fluxes heat
 deposited near the liquid surface warms a thin layer, the ullage pressure
 follows the surface temperature, and the bulk liquid lags behind. This is a
@@ -107,15 +107,15 @@ with interfacial heat and mass transfer), which OpenFLUME does not provide.
 
 | Comparison | Evidence class | Trust level |
 | ---------- | -------------- | ----------- |
-| OpenFLUME vs analytic homogeneous rate | Analytic verification | Verified to 0.15 % |
+| OpenFLUME vs analytic homogeneous rate | Analytic verification | Verified to 4.1e-10 % |
 | OpenFLUME vs homogeneous model of Hasan et al. | Code-to-code (published model) | Agreement within the input uncertainty |
-| OpenFLUME vs measured rise rate | Validation against experiment | Documented disagreement: under-predicts by 1.07, 2.47, 3.05× |
+| OpenFLUME vs measured rise rate | Validation against experiment | Documented disagreement: under-predicts by 1.06, 2.47, 3.04× |
 
 ## Conclusions
 
 A lumped OpenFLUME tank is a correct homogeneous-equilibrium tank and
 should be read as one. For the closed, heated K-Site tank in normal
-gravity the measured rise was 1.07 to 3.05 times the homogeneous
+gravity the measured rise was 1.06 to 3.04 times the homogeneous
 prediction over 0.35 to 3.5 W/m². Analyses that depend on the pressurization rate of a stratified
 tank (lock-up time, vent cycling) need a stratification model that
 OpenFLUME does not have.

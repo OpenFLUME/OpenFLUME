@@ -10,6 +10,10 @@
 //! That build reports itself as `7.2.1dev 45cb09d9`, its npm `gitHead`, a
 //! commit outside CoolProp's public history; `a3c74302` was CoolProp's
 //! `master` head when it was published (see `data/README.md`).
+//! One model is not CoolProp's: nitrous oxide, which has no transport
+//! models in CoolProp's data, gets the REFPROP 10 viscosity and
+//! conductivity of NISTIR 8209 (doi:10.6028/NIST.IR.8209), defined in code
+//! on CoolProp's ECS routines and checked by `tests/n2o_transport.rs`.
 //! Mixtures and the cubic/PC-SAFT backends are out of scope.  [`tabular`]
 //! adds lazily built bicubic tables over HEOS (CoolProp `BICUBIC&HEOS` in
 //! intent; design in `docs/dev/tabular-backend.md`); its [`TabularState`]

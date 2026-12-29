@@ -1,0 +1,13 @@
+// Fluid Network config v2
+network "N2O self-pressurizing feed (two-zone tank)" {
+settings: {"mode":"transient","dt":0.1,"endTime":14,"tolerance":0.000001,"maxIterations":200,"relaxation":0.9}
+fluid: {"model":"realFluid","params":{"fluidName":"NitrousOxide"}}
+node "runLiquid" internal @ (4, 84) data: {"label":"Run tank liquid","pressure":4800000,"quality":0,"volume":0.0045,"position":{"x":0,"y":0,"z":0}}
+node "runUllage" internal @ (4, -76) data: {"label":"Run tank ullage","pressure":4800000,"quality":1,"volume":0.0005,"position":{"x":0,"y":0,"z":0.2}}
+node "manifold" internal @ (284, 4) data: {"label":"Injector manifold","pressure":4500000,"quality":0.02,"volume":0.00002,"position":{"x":1,"y":0,"z":0}}
+node "chamber" boundary @ (564, 4) data: {"label":"Chamber (20 bar)","pressure":2000000,"temperature":290,"position":{"x":1.1,"y":0,"z":0}}
+branch "feedLine": "runLiquid" -> "manifold" pipe data: {"label":"Feed line (1 m, 10.9 mm)","initialMdot":0.4,"length":1,"diameter":0.0109,"roughness":0.0000015,"frictionFactor":0.02}
+branch "injector": "manifold" -> "chamber" injector data: {"label":"Injector (Dyer)","initialMdot":0.4,"area":0.000012,"cd":0.66,"model":"dyer"}
+tank "runTank" twoZone data: {"label":"Run tank (5 L, saturated N2O)","liquid":"runLiquid","ullage":"runUllage","geometry":{"shape":"sphere"},"fillLimits":[0.02,0.98],"interface":{"liquidSide":{"law":"constant","h":0},"vaporSide":{"law":"constant","h":0}},"separation":"instant","acceleration":9.80665}
+note "overview" @ (-15, 75) data: {"text":"A 5 L run tank of saturated nitrous oxide at 48 bar, 90 % full, drains through a 1 m feed line and a Dyer two-phase injector into a chamber held at 20 bar.\nThe run tank is a two-zone tank: a liquid zone and an ullage zone at one pressure. The feed line leaves the liquid zone at the tank bottom and sees the liquid head above it.\nAs the tank drains, the bulk liquid flashes and the tank moves that vapor to the ullage, so the feed line carries liquid. The ullage condenses as it expands, so both zones stay saturated and no heat crosses the liquid surface at any coefficient: h = 0 here, and h = 1e5 W/(m²·K) gives the same pressures. Surface coefficients are empirical; they matter once a zone leaves saturation, in a heated or pressurized tank.\nAt 10.4 s the liquid reaches the 2 % fill limit. From then on the feed line ingests ullage gas, the injector flow drops, and the tank blows down to the chamber pressure.\nClick Run and plot the injector mass flow against the ullage pressure and the tank's fill fraction.","width":330}
+}

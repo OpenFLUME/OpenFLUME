@@ -74,8 +74,17 @@ fn heos_choked_flow() {
     cross_check_heos("choked-flow");
 }
 #[test]
+fn heos_mixture_tank() {
+    cross_check_heos("mixture-tank");
+}
+
+#[test]
 fn heos_tank_pressurization() {
     cross_check_heos("tank-pressurization");
+}
+#[test]
+fn heos_two_zone_tank() {
+    cross_check_heos("two-zone-tank");
 }
 #[test]
 #[ignore = "slow: ~5 min (the chilldown solves on HEOS)"]
@@ -111,9 +120,11 @@ report_test!(engine_balance, "engine-balance");
 report_test!(fluid_transient, "fluid-transient");
 report_test!(hydraulics, "hydraulics");
 report_test!(microfluidics, "microfluidics");
+report_test!(mixture_tank, "mixture-tank");
 report_test!(tank_pressurization, "tank-pressurization");
 report_test!(tank_transient, "tank-transient");
 report_test!(thermal, "thermal");
+report_test!(two_zone_tank, "two-zone-tank");
 report_test!(combustion, "combustion", slow: "slow: ~50 s (reacting-junction twin Newton iteration, wall-stack and startup solves)");
 report_test!(chilldown, "chilldown", slow: "slow: ~6 min (about 170 NBS 9264 chilldown solves on a thread pool)");
 report_test!(mrs, "mrs", slow: "slow: minutes (eleven panel-chain solve sets)");
@@ -131,9 +142,11 @@ fn every_registered_report_has_a_test_or_is_listed() {
                     | "fluid-transient"
                     | "hydraulics"
                     | "microfluidics"
+                    | "mixture-tank"
                     | "tank-pressurization"
                     | "tank-transient"
                     | "thermal"
+                    | "two-zone-tank"
                     | "combustion"
                     | "mrs"
                     | "chilldown"

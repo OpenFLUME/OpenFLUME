@@ -65,9 +65,9 @@ Fluid-node `pressure`/`temperature`/`volume`/`heatInput`; solid-node
 `position.{x,y,z}`; `pipe`/`heatedPipe` `length`/`diameter`/`roughness`/
 `elevationChange` (+ `ua`/`wallTemperature` on heated pipes); `bend`
 `diameter`/`rOverD`/`roughness`; `orifice` `area`/`cd`;
-`valve` `area`/`cd`/`position`; `checkValve` `area`/`cd`;
+`valve` `area`/`cd`/`position`/`leakage`; `checkValve` `area`/`cd`;
 `dynamicCheckValve` `area`/`cd`/`discArea`/`mass`/`springRate`/`preload`/
-`damping`/`stroke`/`initialPosition`; `reliefValve` `crackPressure`/
+`damping`/`stroke`/`initialPosition`/`leakage`; `reliefValve` `crackPressure`/
 `fullOpenPressure`/`area`/`cd`; `cavitatingVenturi` `throatArea`/`cd`/
 `recoveryFactor`; `areaChange` `areaIn`/`areaOut`; `flowSource` `massFlow`;
 `regulator` `setPressure`/`maxCdA`; `customResistance` `area`/`diameter`;

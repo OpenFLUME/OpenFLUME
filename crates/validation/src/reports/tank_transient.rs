@@ -1242,7 +1242,11 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         ), // 31
         exponential(tt_cd * tt_a, 1), // 32
         num(tt_t0),          // 33
-        exponential(tt_leak_ratio, 1), // 34
+        if tt_max_valve == 0.0 {
+            "0".into()
+        } else {
+            exponential(tt_max_valve, 1)
+        }, // 34
         fig(2, "Two-tank equalization layout (case 3)."), // 35
         fixed(bd_href * 1000.0, 0), // 36
         fixed(tt_href * 1000.0, 1), // 37

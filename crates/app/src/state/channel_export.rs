@@ -248,7 +248,7 @@ pub fn build_channels_csv(opts: &ChannelCsvOptions<'_>) -> String {
                 csv_text_cell(&r.d.key),
                 csv_text_cell(r.d.channel.entity.as_str()),
                 csv_text_cell(&r.d.channel.id),
-                csv_text_cell(r.d.channel.field.as_str()),
+                csv_text_cell(&r.d.channel.field_name()),
                 csv_text_cell(&quantity_id(r.d.quantity)),
                 csv_text_cell(r.unit.symbol),
             ]

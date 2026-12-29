@@ -362,6 +362,11 @@ pub const COOLPROP_ONLY_SOLVER_FAILURES: &[(&str, &str, f64, f64)] = &[(
 /// Reference cells that pass without a numeric comparison, by reason.
 pub const UNCOMPARED_NO_MODEL: &str =
     "no transport model (TS catalogue flag, CoolProp not queried; port returns NoModel)";
+/// Fluids without CoolProp transport models whose models the port adds
+/// (`TransportData::nitrous_oxide`, checked by `tests/n2o_transport.rs`).
+pub const SUPPLEMENTED_TRANSPORT: &[&str] = &["NitrousOxide"];
+pub const UNCOMPARED_SUPPLEMENTED: &str =
+    "transport model the port adds where CoolProp has none (NISTIR 8209; tests/n2o_transport.rs)";
 pub const UNCOMPARED_UPDATE_BOTH_ERRORED: &str =
     "state update: CoolProp threw and the port returned Err (error kinds not compared)";
 pub const UNCOMPARED_GETTER_BOTH_ERRORED: &str =
@@ -695,6 +700,23 @@ fn compare_tables(
                 {
                     refcell = Cell::Num(native);
                     native_substitute = true;
+                }
+                // coolprop-wasm tables record the absent model as NoModel,
+                // native CoolProp ones as its exception.
+                let no_model = match &refcell {
+                    Cell::NoModel => true,
+                    Cell::Err(m) => m.contains("model is not available for this fluid"),
+                    _ => false,
+                };
+                if no_model && SUPPLEMENTED_TRANSPORT.contains(&fluid) {
+                    rep.cells += 1;
+                    match got {
+                        Ok(v) if v.is_finite() && v > 0.0 => {
+                            rep.uncompared(UNCOMPARED_SUPPLEMENTED);
+                        }
+                        other => rep.fail(format!("{ctx} {col}: expected a value, got {other:?}")),
+                    }
+                    continue;
                 }
                 compare_cell(
                     rep,

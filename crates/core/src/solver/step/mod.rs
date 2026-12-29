@@ -68,7 +68,7 @@
 //!       │
 //!       ├─ 1. inner Newton: solve R(x) = 0 for x = [P, ṁ (, h)] with the
 //!       │     segregated node energies, species, h-map and wall
-//!       │     temperatures FROZEN
+//!       │     response FROZEN
 //!       │       for iter in 0..max_iterations:
 //!       │         R(x) → merit norm ‖R‖₂ → stop tests
 //!       │         Jacobian J (hybrid dual / finite difference)
@@ -78,7 +78,8 @@
 //!       │         accept the trial point; stall / hopeless-grind tests
 //!       ├─ 2. publish x; update node energies (h or T), species transport,
 //!       │     reacting-junction product gas, node properties
-//!       ├─ 3. refresh the convection h-map; solve the solid-wall subsystem
+//!       ├─ 3. refresh the convection h-map; solve the solid-wall subsystem;
+//!       │     rebuild the wall response the next fluid balances read
 //!       └─ 4. judge: certified? hopeless / stalled? soft-converged?
 //!             limit cycle? aborted?  →  exit, else next outer iteration
 //!
@@ -104,7 +105,7 @@
 //!   - the correlation-based convection h-map and the solid-wall subsystem.
 //!
 //! **Convergence** (`convergence`).  An outer iterate is *certified* when all
-//! three hold:
+//! four hold:
 //!
 //!   1. the state settled: `max_delta_t < fluid_tol`, where `max_delta_t` is the
 //!      largest per-node change of the energy state this outer iteration —
@@ -119,7 +120,11 @@
 //!      the raw norm of the last inner solve that stopped on tolerance is below
 //!      `tol`; steady legacy — the raw norm of THIS outer iteration is below
 //!      `tol`;
-//!   3. the reacting-junction property lag moved by less than 1e-6 (relative).
+//!   3. the reacting-junction property lag moved by less than 1e-6 (relative);
+//!   4. the walls settled: the heat the fluid energy balances received
+//!      through the wall response differs from the conductor heat at the
+//!      just-solved walls by less than `tol`×1e3 on the 1e4 W energy-row
+//!      floor, per fluid node (`thermal::WallResponse`).
 //!
 //! `tol` is `settings.tolerance`.  The raw norm ‖R‖₂ mixes kg/s, Pa and W and is
 //! therefore only a *stopping* rule; the *certifying* norm divides every mass
@@ -133,7 +138,8 @@
 //! end the attempt with `converged = false`.  *Soft convergence*
 //! (`convergence::OuterLoop::soft_converged`): for real fluids with a dome, from
 //! outer iteration 5 on, no node in the dome, raw residual below 10·`tol` and
-//! state change below 1e4·`fluid_tol`; a steady solve must also close its
+//! state change below 1e4·`fluid_tol`, the walls settled (condition 4); a
+//! steady solve must also close its
 //! energy balance (`solver::energy_closure`).  *Limit cycle*
 //! (`limit_cycle`): when the end state of an outer iteration is bit-identical to
 //! that of an earlier one and replaying the orbit provably cannot change the

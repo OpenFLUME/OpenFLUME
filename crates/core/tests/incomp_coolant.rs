@@ -57,6 +57,15 @@ fn spec_builds_an_enthalpy_state_bounded_single_phase_model() {
 #[test]
 fn kind_level_enthalpy_state_matches_the_built_model() {
     for kind in FLUID_MODELS {
+        if kind == FluidModelKind::RealMixture {
+            // A mixture is built from its named component fluids, never
+            // alone; its adapter carries these capabilities.
+            assert_eq!(
+                kind.enthalpy_state(),
+                openflume_core::fluids::MIXTURE_FLUID_CAPABILITIES.enthalpy_state
+            );
+            continue;
+        }
         let p = match kind {
             FluidModelKind::RealFluid => Some({
                 let mut p = IndexMap::new();

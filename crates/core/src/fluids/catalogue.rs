@@ -57,10 +57,8 @@ pub const FLUID_CATALOGUE_COUNT: usize = FLUID_CATALOGUE.len();
 /// historical 9-fluid allowlist, kept as a backward-compatible export;
 /// validation accepts every canonical catalogue name.
 ///
-/// NitrousOxide is the one favourite WITHOUT a CoolProp transport model — it
-/// is retained for backward compatibility (existing N₂O networks solve in the
-/// inviscid limit) and is the only fluid for which the no-viscosity
-/// validation error is waived.
+/// Every favourite has viscosity and conductivity models; NitrousOxide's are
+/// the NISTIR 8209 models `openflume-heos` adds to CoolProp's data.
 pub const CURATED_REAL_FLUIDS: [&str; 9] = [
     "Nitrogen",
     "Oxygen",

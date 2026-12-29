@@ -548,6 +548,11 @@ pub fn assess_model_readiness(config: &NetworkConfig) -> Vec<ReadinessCheck> {
             touched.insert(&i.from);
             touched.insert(&i.to);
         }
+        // A tank joins its two zones through the liquid surface.
+        for t in config.tanks.iter().flatten() {
+            touched.insert(&t.liquid);
+            touched.insert(&t.ullage);
+        }
         let orphan_nodes: Vec<_> = nodes.iter().filter(|n| !touched.contains(&n.id)).collect();
         let orphan_solids: Vec<_> = solids.iter().filter(|n| !touched.contains(&n.id)).collect();
         let orphans = orphan_nodes.len() + orphan_solids.len();
@@ -791,8 +796,8 @@ pub struct TransportWarning {
 /// viscosity unless it is on the curated list or declares `params.transport =
 /// "external"`; this reports the cases it lets through:
 ///
-/// * a curated fluid without viscosity (NitrousOxide in the current build),
-///   when a branch or conductor that reads μ ([`branch_reads_viscosity`],
+/// * a curated fluid without viscosity (none in the shipped catalog), when
+///   a branch or conductor that reads μ ([`branch_reads_viscosity`],
 ///   [`conductor_reads_viscosity`]) touches one of its nodes;
 /// * a fluid without thermal conductivity, when a convection conductor that
 ///   evaluates a correlation touches one of its nodes (fixed-`h` convection

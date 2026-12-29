@@ -142,9 +142,9 @@ fn render_results() {
             .with_size(egui::vec2(1360.0, 900.0))
             .build_eframe(|_cc| app);
         h.run_steps(3);
-        h.state_mut()
-            .store
-            .set_color_by(Some(openflume_app::state::channels::ChannelField::Pressure));
+        h.state_mut().store.set_color_by(Some(
+            openflume_app::state::channels::ChannelField::Pressure.into(),
+        ));
         shot(&mut h, &dir, &format!("{name}-canvas"));
         h.state_mut().store.set_active_tab(AppTab::Results);
         h.state_mut().seed_plot_for_tests();

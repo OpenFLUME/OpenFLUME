@@ -349,3 +349,38 @@ fn export_filenames_are_safe_and_deterministic() {
         format!("{}-channels-1.csv", "a".repeat(48))
     );
 }
+
+/// A composition channel names its component in the field cell, and a
+/// partial pressure converts like every other pressure.
+#[test]
+fn composition_channels_export_with_their_component_in_display_units() {
+    let cfg = config();
+    let mut v = steady_json();
+    v["nodes"]["n2"]["partialPressures"] = json!({ "he": 7.0e5 });
+    v["nodes"]["n2"]["massFractions"] = json!({ "he": 0.25 });
+    let r = SolveOutput::Steady(Box::new(serde_json::from_value(v).unwrap()));
+    let list = list_channels(&cfg, Some(&r));
+    let pp = pick(
+        &list,
+        ChannelEntity::Node,
+        "n2",
+        ChannelField::PartialPressure,
+    );
+    let y = pick(&list, ChannelEntity::Node, "n2", ChannelField::MassFraction);
+    let units = metric_preset();
+    let csv = csv_for(&cfg, &r, &[pp, y], Some(&units));
+    assert!(
+        csv.contains(&format!(
+            "{},node,n2,partialPressure[he],pressure,bar,7\n",
+            pp.key
+        )),
+        "{csv}"
+    );
+    assert!(
+        csv.contains(&format!(
+            "{},node,n2,massFraction[he],dimensionless,'-,0.25\n",
+            y.key
+        )),
+        "{csv}"
+    );
+}

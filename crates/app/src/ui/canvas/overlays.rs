@@ -821,6 +821,9 @@ pub fn place(store: &mut Store, kind: PlaceKind, at: Placement, group_tab: Optio
             };
             store.place_note((x, y), group_tab);
         }
+        // The tank's fill limits and interfacial coefficients come from
+        // the user: the New two-zone tank dialog asks for them.
+        PlaceKind::Tank => store.request_new_tank(at, group_tab),
     }
 }
 
@@ -1457,6 +1460,29 @@ fn banners(ui: &mut Ui, store: &mut Store, st: &mut CanvasState, rect: Rect) {
                 crate::ui::surface::floating(ui.style()).show(ui, |ui| {
                     ui.label(format!(
                         "Heat exchanger {hx}: click the branch that carries the other stream — Esc skips"
+                    ));
+                });
+            });
+    } else if let Some(pick) = store.view.tank_pick.clone() {
+        let what = match pick.slot {
+            crate::state::tank_ui::BandSlot::Solid => "click the wall's solid node",
+            crate::state::tank_ui::BandSlot::LiquidConductor => {
+                "click the convection conductor to the liquid"
+            }
+            crate::state::tank_ui::BandSlot::UllageConductor => {
+                "click the convection conductor to the ullage"
+            }
+        };
+        Area::new(Id::unique("connect-hint"))
+            .order(Order::Foreground)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos)
+            .show(ui.ctx(), |ui| {
+                crate::ui::surface::floating(ui.style()).show(ui, |ui| {
+                    ui.label(format!(
+                        "Tank {}, wall band {}: {what} — Esc cancels",
+                        pick.tank,
+                        pick.band + 1
                     ));
                 });
             });

@@ -17,7 +17,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.5.2"
+version = "0.5.3"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -26,9 +26,9 @@ homepage = "https://openflume.github.io/"
 authors = ["OpenFLUME contributors"]
 
 [workspace.dependencies]
-openflume-heos = { path = "crates/heos", version = "0.5.2" }
-openflume-core = { path = "crates/core", version = "0.5.2" }
-openflume-cli = { path = "crates/cli", version = "0.5.2" }
+openflume-heos = { path = "crates/heos", version = "0.5.3" }
+openflume-core = { path = "crates/core", version = "0.5.3" }
+openflume-cli = { path = "crates/cli", version = "0.5.3" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
@@ -44,6 +44,9 @@ libm = "=0.2.16"
 indexmap = { version = "2", features = ["serde"] }
 sha2 = "0.11"
 web-time = "1"
+# Thread CPU time for the timing tests of openflume-core and openflume-app
+# (unix dev-dependency; already in the tree through the GUI stack).
+rustix = { version = "1.1", features = ["time"] }
 
 # openflume-cli / openflume-python
 httparse = "1"

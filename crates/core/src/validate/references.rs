@@ -17,7 +17,7 @@ use std::collections::HashSet;
 
 use super::issue::{EntityKind, ValidationIssue, issue_messages};
 use crate::schema::NetworkConfig;
-use crate::schema::{BranchId, ConductorId, InterfaceId, NodeId};
+use crate::schema::{BranchId, ConductorId, InterfaceId, NodeId, TankId};
 
 /// The reference and id problems as message strings.
 #[must_use]
@@ -86,6 +86,7 @@ pub fn validate_references_issues(config: &NetworkConfig) -> Vec<ValidationIssue
     }
 
     errors.extend(interface_reference_issues(config));
+    errors.extend(tank_reference_issues(config));
 
     let mut group_ids: HashSet<&str> = HashSet::new();
     for group in config.groups.iter().flatten() {
@@ -137,6 +138,31 @@ pub(crate) fn interface_reference_issues(config: &NetworkConfig) -> Vec<Validati
                 errors.push(ValidationIssue::InterfaceMissingNode {
                     interface: itf.id.clone(),
                     node: end.clone(),
+                });
+            }
+        }
+    }
+    errors
+}
+
+/// Tank ids unique among tanks, and both zones fluid nodes.  Shared with
+/// `validate::tanks`, which runs it for the solver-facing validation.
+pub(crate) fn tank_reference_issues(config: &NetworkConfig) -> Vec<ValidationIssue> {
+    let mut errors = Vec::new();
+    let fluid_ids: HashSet<&NodeId> = config.nodes.iter().map(|n| &n.id).collect();
+    let mut tank_ids: HashSet<&TankId> = HashSet::new();
+    for tank in config.tanks.iter().flatten() {
+        if !tank_ids.insert(&tank.id) {
+            errors.push(ValidationIssue::DuplicateId {
+                entity: EntityKind::Tank,
+                id: tank.id.to_string(),
+            });
+        }
+        for zone in [&tank.liquid, &tank.ullage] {
+            if !fluid_ids.contains(zone) {
+                errors.push(ValidationIssue::TankMissingNode {
+                    tank: tank.id.clone(),
+                    node: zone.clone(),
                 });
             }
         }

@@ -69,6 +69,18 @@ impl Tolerances {
     /// (the largest, MRS 144.43 → 144.44 F, 6.9e-5 of the printed value;
     /// `docs/dev/verification-record.md`).  The same-backend
     /// check keeps [`Tolerances::default`].
+    ///
+    /// The cross-backend check of the chilldown report also leaves out the
+    /// solves that did not converge: the table rows marked `*` and the items
+    /// of the list of solves that did not converge
+    /// (`chilldown_check::compare_cross_backend`).  A result that never
+    /// converged has no backend-independent value.  Its dome-edge steps have
+    /// no fixed point within the tolerance, so where the solve stops depends
+    /// on the iteration path, which the last digits of the properties
+    /// change: subcooled LH₂ 86.73 psia at N = 30 ends at 50.8 s on the
+    /// tabular backend and 50.3 s on HEOS, and the K = 5 solve of subcooled
+    /// LH₂ 136.72 psia converges on tabular and not on HEOS.  The
+    /// same-backend check keeps comparing them digit by digit.
     pub fn cross_backend() -> Self {
         Tolerances {
             rel: 1e-5,

@@ -246,3 +246,94 @@ fn the_time_series_csv_has_t_p_t_and_mdot_columns() {
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0], "0,101.325,100,300,299,100");
 }
+
+// ── mixture composition ─────────────────────────────────────────────────
+
+/// n2 holds a He–N₂ mixture; n1 is pure.
+fn steady_mixture() -> SolveOutput {
+    let mut v = steady_json();
+    let n2 = &mut v["nodes"]["n2"];
+    n2["massFractions"] = serde_json::json!({ "he": 0.25, "n2": 0.75 });
+    n2["moleFractions"] = serde_json::json!({ "he": 0.7, "n2": 0.3 });
+    n2["partialPressures"] = serde_json::json!({ "he": 7.0e4, "n2": 3.0e4 });
+    n2["condensateFractions"] = serde_json::json!({ "he": 0.0, "n2": 0.125 });
+    SolveOutput::Steady(Box::new(serde_json::from_value(v).unwrap()))
+}
+
+/// The node table ends with one column per composition field and component
+/// a node carries, field by field; a pure node's cells are dashes; the
+/// dock's compact table leaves them out.
+#[test]
+fn the_node_table_shows_the_composition_of_a_mixture_node() {
+    let cfg = config();
+    let u = units();
+    let ctx = TableContext {
+        config: &cfg,
+        units: &u,
+        sig_figs: 4,
+        baseline: None,
+    };
+    let r = steady_mixture();
+    let nodes = &result_tables(&r, &ctx)[0];
+    let n = headers(nodes).len();
+    assert_eq!(
+        &headers(nodes)[n - 8..],
+        [
+            "Mass fraction (he)",
+            "Mass fraction (n2)",
+            "Mole fraction (he)",
+            "Mole fraction (n2)",
+            "Partial pressure (he) (kPa)",
+            "Partial pressure (n2) (kPa)",
+            "Condensate fraction (he)",
+            "Condensate fraction (n2)",
+        ]
+    );
+    let col = |key: &str| nodes.columns.iter().position(|c| c.key == key).unwrap();
+    let (n1, n2) = (&nodes.rows[0], &nodes.rows[1]);
+    assert_eq!(n2[col("massFraction[he]")].text, "0.25");
+    assert_eq!(n2[col("partialPressure[he]")].text, "70");
+    assert_eq!(n2[col("partialPressure[he]")].csv, "70");
+    assert_eq!(n2[col("partialPressure[he]")].sort, Some(7.0e4));
+    assert_eq!(n2[col("condensateFraction[n2]")].text, "0.125");
+    assert_eq!(n1[col("massFraction[he]")].text, "—");
+    assert_eq!(n1[col("massFraction[he]")].sort, None);
+    assert!(nodes.columns[col("moleFraction[n2]")].numeric);
+
+    let compact = &compact_result_tables(&r, &ctx)[0];
+    assert!(
+        !compact.columns.iter().any(|c| c.key.contains('[')),
+        "the dock keeps its headline columns"
+    );
+    // A run without a mixture has no composition columns.
+    let pure = &result_tables(&steady(), &ctx)[0];
+    assert!(!pure.columns.iter().any(|c| c.key.contains('[')));
+}
+
+/// The final-state table of a transient reads the last sample.
+#[test]
+fn the_final_node_table_shows_the_last_composition() {
+    let cfg = config();
+    let u = units();
+    let mut v = common::channel_fixture::transient_json();
+    v["nodes"]["n2"]["massFractions"] =
+        serde_json::json!({ "he": [0.1, 0.2, 0.3], "n2": [0.9, 0.8, 0.7] });
+    let r = SolveOutput::Transient(Box::new(serde_json::from_value(v).unwrap()));
+    let nodes = &result_tables(
+        &r,
+        &TableContext {
+            config: &cfg,
+            units: &u,
+            sig_figs: 4,
+            baseline: None,
+        },
+    )[0];
+    let col = nodes
+        .columns
+        .iter()
+        .position(|c| c.key == "massFraction[he]")
+        .unwrap();
+    assert_eq!(nodes.columns[col].header, "Mass fraction (he)");
+    assert_eq!(nodes.rows[1][col].text, "0.3");
+    assert!(!nodes.columns.iter().any(|c| c.key == "moleFraction[he]"));
+}

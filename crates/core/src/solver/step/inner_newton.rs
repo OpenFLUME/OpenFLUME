@@ -168,6 +168,17 @@ impl InnerOutcome {
 impl Newton<'_> {
     /// Run the inner loop to one of its exits, then leave the best iterate in
     /// `self.x` so the next inner loop starts from the most promising point.
+    ///
+    /// The warm start of a transient step is the previous step's state: its
+    /// flows ran for a step while its node masses stayed where they were, so
+    /// it breaks every node mass balance by ṁ·Δt.  Its merit norm, which
+    /// sums mass rows in kg/s with momentum rows in Pa and energy rows in W,
+    /// barely sees that imbalance, and a step whose Newton cannot lower the
+    /// norm (no descent near a zero-flow singularity of the Jacobian) kept
+    /// the warm start as its best iterate and published the previous state
+    /// as its own (issue #95).  The warm start is therefore the best iterate
+    /// only when it already meets the stopping rule; otherwise the best
+    /// iterate is the best point the Newton steps reached.
     pub(super) fn solve(
         &mut self,
         io: &KernelIo<'_>,
@@ -201,7 +212,9 @@ impl Newton<'_> {
                 return Ok(InnerExit::ResidualUnavailable);
             }
             self.res_norm = self.merit_norm(&self.r);
-            self.note_base_iterate(s.mass_row_weight);
+            if !(iter == 0 && self.starts_at_warm_start && !self.meets_stopping_rule(s)) {
+                self.note_base_iterate(s.mass_row_weight);
+            }
             if self.best.res_norm < s.tol {
                 return Ok(InnerExit::Converged { iteration: iter });
             }
@@ -275,6 +288,12 @@ impl Newton<'_> {
         }
         self.r = r;
         ok
+    }
+
+    /// Does the current iterate already meet the inner stopping rule, on the
+    /// merit norm or (flow-weighted mass rows) on the raw norm?
+    fn meets_stopping_rule(&self, s: &InnerSettings<'_>) -> bool {
+        self.res_norm < s.tol || (s.mass_row_weight != 1.0 && norm2(&self.r) < s.tol)
     }
 
     /// Record the current iterate as the best one if its merit norm is the

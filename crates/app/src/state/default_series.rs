@@ -307,6 +307,12 @@ fn element_label(config: &NetworkConfig, c: &ChannelId) -> String {
             .flatten()
             .find(|s| s.id == c.id)
             .and_then(|s| s.label.clone()),
+        ChannelEntity::Tank => config
+            .tanks
+            .iter()
+            .flatten()
+            .find(|t| t.id == c.id)
+            .and_then(|t| t.label.clone()),
     };
     label
         .filter(|l| !l.trim().is_empty())
@@ -542,7 +548,7 @@ pub fn opening_view(config: &NetworkConfig, result: &SolveOutput) -> QuantityVie
                     }
                     _ => return None,
                 };
-                (s > 0.0).then(|| c.range / s)
+                (s > 0.0).then_some(c.range / s)
             })
             .fold(0.0_f64, f64::max)
     };

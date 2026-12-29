@@ -8,6 +8,7 @@
 //! | module                | concern                                                   |
 //! | --------------------- | --------------------------------------------------------- |
 //! | [`fluid_spec`]        | default + named fluid model / catalogue checks            |
+//! | [`mixtures`]          | `realMixture` specs, node compositions, unsupported uses  |
 //! | [`nodes`]             | fluid-node ids, groups, boundary completeness             |
 //! | [`incomp`]            | `incompCoolant` spec and node states inside the fits      |
 //! | [`solid_nodes`]       | solid/ambient node ids and transient requirements         |
@@ -17,6 +18,7 @@
 //! | [`capillary`]         | capillary-channel ranges and wetting rules                |
 //! | [`conductors`]        | conductor endpoints and per-kind checks                   |
 //! | [`interfaces`]        | interface ranges, stroke and chambers; wall compliance    |
+//! | [`tanks`]             | two-zone tank nodes, fluids, geometry and laws            |
 //! | [`logic`]             | register + `LogicRule` expression checks                  |
 //! | [`controllers`]       | PID/register controller reference and range checks        |
 //! | [`junctions`]         | reacting-junction reference / type / fluid checks         |
@@ -61,13 +63,16 @@ pub mod interfaces;
 pub mod issue;
 pub mod junctions;
 pub mod logic;
+pub mod mixtures;
 pub mod nodes;
 pub mod references;
 pub mod shafts;
 pub mod solid_nodes;
 pub mod solver_settings;
 pub mod species;
+pub mod tanks;
 pub mod transient_settings;
+pub mod valves;
 
 use std::collections::HashSet;
 
@@ -77,7 +82,9 @@ use crate::schema::{NetworkConfig, ResolvedNetworkConfig};
 use crate::topology::create_topology_model;
 
 use crate::schema::NodeId;
-pub use issue::{EntityKind, IssueField, ValidationIssue};
+pub use issue::{
+    EntityKind, IssueField, MixtureCompositionProblem, MixtureSpecProblem, ValidationIssue,
+};
 
 /// Semantically validate a decoded network configuration: "can the solver
 /// run this?".  Returns one message per problem; empty means runnable.
@@ -136,6 +143,7 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
     }
 
     errors.extend(fluid_spec::validate_fluids(config));
+    errors.extend(mixtures::validate_mixtures(config));
 
     let nodes::NodeValidation {
         errors: node_errors,
@@ -177,6 +185,7 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
 
     errors.extend(conductors::validate_conductors(config, &topology));
     errors.extend(interfaces::validate_interfaces(config));
+    errors.extend(tanks::validate_tanks(config));
 
     errors.extend(logic::validate_registers_and_logic(config));
 
@@ -212,6 +221,11 @@ pub fn validate_resolved_network_issues(config: &ResolvedNetworkConfig) -> Vec<V
         errors.extend(ValidationIssue::others(validate_closure_params(
             closure_params,
         )));
+    }
+
+    // Graph-wide: meaningful only once every branch and node is well formed.
+    if errors.is_empty() {
+        errors.extend(valves::validate_steady_isolation(config));
     }
 
     errors

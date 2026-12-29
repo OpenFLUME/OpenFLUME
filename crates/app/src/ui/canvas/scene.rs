@@ -287,6 +287,21 @@ pub struct SceneHxLink {
     pub other_edge: usize,
 }
 
+/// A two-zone tank: one glyph round its liquid node (bottom) and its
+/// ullage node (top).  Both nodes stay ordinary scene nodes, so branches and
+/// conductors attach to them as to any node.
+#[derive(Debug, Clone)]
+pub struct SceneTank {
+    pub id: String,
+    pub label: String,
+    /// Indices into [`Scene::nodes`] of the liquid and the ullage node.
+    pub liquid: usize,
+    pub ullage: usize,
+}
+
+/// The margin of a tank's glyph round its two nodes (world px).
+pub const TANK_PAD: f32 = 14.0;
+
 /// How far a shaft's badge sits above its members' symbols (world px).
 pub const SHAFT_RISE: f32 = 44.0;
 
@@ -312,6 +327,7 @@ pub struct Scene {
     pub ghosts: Vec<Ghost>,
     pub shafts: Vec<SceneShaft>,
     pub hx_links: Vec<SceneHxLink>,
+    pub tanks: Vec<SceneTank>,
 }
 
 fn depth_of(depth: &HashMap<String, f32>, id: &str) -> f32 {
@@ -669,6 +685,24 @@ impl Scene {
         scene.ghosts = ghosts;
         scene.shafts = shafts;
         scene.hx_links = hx_links;
+        // A tank is drawn where both its zones are; the 3D view places the
+        // two nodes by their own positions and draws no glyph round them.
+        if !physical {
+            let at = |id: &str| scene.nodes.iter().position(|n| n.id == id);
+            scene.tanks = cfg
+                .tanks
+                .iter()
+                .flatten()
+                .filter_map(|t| {
+                    Some(SceneTank {
+                        id: t.id.to_string(),
+                        label: label_of(&t.label, t.id.as_str()),
+                        liquid: at(t.liquid.as_str())?,
+                        ullage: at(t.ullage.as_str())?,
+                    })
+                })
+                .collect();
+        }
         if let Some(depth) = depth {
             scene.depth = depth.clone();
             // Nearest first: hit testing takes the first match, painting walks
@@ -723,7 +757,19 @@ impl Scene {
                 vec2(g.shape.size(), g.shape.size()),
             ));
         }
+        for t in &self.tanks {
+            if let Some(rect) = self.tank_rect(t) {
+                add(rect);
+            }
+        }
         r
+    }
+
+    /// The world rect of a tank's glyph: its two nodes and a margin.
+    pub fn tank_rect(&self, t: &SceneTank) -> Option<Rect> {
+        let a = self.nodes.get(t.liquid)?.rect();
+        let b = self.nodes.get(t.ullage)?.rect();
+        Some(a.union(b).expand(TANK_PAD))
     }
 
     /// A shaft's badge centre and its members' symbol centres (world),

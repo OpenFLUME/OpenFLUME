@@ -151,7 +151,7 @@ fn the_canvas_shows_the_scrubber_colour_legend_and_readouts_after_a_transient_ru
     h.run_steps(4);
     h.state_mut()
         .store
-        .set_color_by(Some(ChannelField::Pressure));
+        .set_color_by(Some(ChannelField::Pressure.into()));
     h.run_steps(4);
     // legend and scrubber are live
     h.get_by_label("Play");

@@ -29,7 +29,7 @@ after the first-order discretization error is removed by extrapolation from
 OpenFLUME, has the same sign ({{12}} F). The offset to the test therefore
 comes from the physical inputs fixed in advance and not from the solver.
 {{13}}The heat balance of
-every panel closes to {{14}} and the mass balance to {{15}}.
+every panel closes to better than {{14}} and the mass balance to better than {{15}}.
 The case checks the thermal network (conduction, radiation, convection to a
 fluid with externally supplied transport properties, series and parallel
 bookkeeping of imposed flows). It does not check hydraulics.
@@ -187,7 +187,7 @@ its N = 8 difference is {{52}} times that of TP1A. The difference between OpenFL
 and the hand calculation shrinks under refinement, as expected for a first
 order scheme, and the hand calculation marches explicitly from below and has a
 discretization error of its own, which was 0.3 F on one tube at 24 segments.
-The N = 16 solves were accepted at a solver tolerance of {{53}} with a worst panel energy imbalance of {{54}}, after the tighter default of 1e-10 did not converge, so their solve time is not comparable with the N = 8 time of the closure table. The protocol baseline of 8 segments is kept as the primary result and the
+The N = 16 solves were accepted at a solver tolerance of {{53}} with a worst panel energy imbalance below {{54}}, after the tighter default of 1e-10 did not converge, so their solve time is not comparable with the N = 8 time of the closure table. The protocol baseline of 8 segments is kept as the primary result and the
 extrapolated values are given as a diagnostic.
 
 ## Sensitivity of TP1A

@@ -17,6 +17,7 @@ use crate::state::repeat_selection::{
 };
 use crate::state::selection::Selection;
 use crate::state::shaft_ui::prune_shafts;
+use crate::state::tank_ui::{CopyLabel, copy_tanks, prune_tanks};
 
 /// The entity lists the outline can reorder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,7 @@ pub struct DuplicateCounts {
     pub conductors: usize,
     pub interfaces: usize,
     pub shafts: usize,
+    pub tanks: usize,
 }
 
 fn move_item<T>(list: &mut [T], from: usize, to: usize) {
@@ -304,6 +306,13 @@ impl Store {
         {
             target_ids = vec![id.clone()];
         }
+        // A selected tank duplicates its two zones, and the tank with them.
+        if target_ids.is_empty()
+            && let Selection::Tank(tid) = &self.selection
+            && let Some(t) = self.config.tanks.iter().flatten().find(|t| &t.id == tid)
+        {
+            target_ids = vec![t.liquid.clone(), t.ullage.clone()];
+        }
 
         // Single selected interface: a second interface between the same two
         // chambers.
@@ -528,6 +537,36 @@ impl Store {
             cfg.shafts.get_or_insert_with(Vec::new).push(copy);
             shaft_count += 1;
         }
+        // A tank whose two zones were copied comes along, with the wall
+        // bands whose solid and conductors were copied too.
+        let mut node_copy = node_copy;
+        node_copy.extend(
+            members
+                .solid_nodes
+                .iter()
+                .map(String::as_str)
+                .zip(result.created.solid_nodes.iter().map(String::as_str)),
+        );
+        let conductor_copy: HashMap<&str, &str> = analysis
+            .induced_conductors
+            .iter()
+            .map(String::as_str)
+            .zip(result.created.conductors.iter().map(String::as_str))
+            .collect();
+        let mut taken_tanks = cfg.tanks.iter().flatten().map(|t| t.id.clone()).collect();
+        let tank_copies = copy_tanks(
+            before.tanks.as_deref().unwrap_or_default(),
+            &node_copy,
+            &conductor_copy,
+            &mut taken_tanks,
+            CopyLabel::Copy,
+            30.0,
+        );
+        let tank_count = tank_copies.len();
+        let tank_selected = tank_copies.first().map(|t| t.id.clone());
+        if !tank_copies.is_empty() {
+            cfg.tanks.get_or_insert_with(Vec::new).extend(tank_copies);
+        }
         // Core's repeat maps an exchanger's otherBranch to the copy of its
         // pass; a pass left behind stays with the original.
         let copies: HashSet<&str> = result.created.branches.iter().map(String::as_str).collect();
@@ -560,14 +599,24 @@ impl Store {
         if shaft_count > 0 {
             parts.push(plural(shaft_count, "shaft", "shafts"));
         }
+        if tank_count > 0 {
+            parts.push(plural(tank_count, "tank", "tanks"));
+        }
         self.notice = format!("Duplicated {}", parts.join(", "));
         self.select_created_nodes(&new_nodes);
+        if matches!(self.selection, Selection::Tank(_))
+            && let Some(id) = tank_selected
+        {
+            self.canvas_selection.clear();
+            self.selection = Selection::Tank(id);
+        }
         Some(DuplicateCounts {
             nodes: new_nodes.len(),
             branches: branch_count,
             conductors: conductor_count,
             interfaces: interface_count,
             shafts: shaft_count,
+            tanks: tank_count,
         })
     }
 
@@ -690,6 +739,7 @@ impl Store {
         let mut conductor_ids: Vec<String> = Vec::new();
         let mut interface_ids: Vec<String> = Vec::new();
         let mut shaft_ids: Vec<String> = Vec::new();
+        let mut tank_ids: Vec<String> = Vec::new();
         let mut note_ids: Vec<String> = Vec::new();
         let mut group_ids: Vec<String> = Vec::new();
         match &sel {
@@ -699,6 +749,7 @@ impl Store {
             Selection::Conductor(id) => conductor_ids.push(id.to_string()),
             Selection::Interface(id) => interface_ids.push(id.to_string()),
             Selection::Shaft(id) => shaft_ids.push(id.clone()),
+            Selection::Tank(id) => tank_ids.push(id.to_string()),
             Selection::Note(id) => note_ids.push(id.clone()),
             Selection::Group(id) => group_ids.push(id.clone()),
             Selection::Multi(items) => {
@@ -723,6 +774,7 @@ impl Store {
             && conductor_ids.is_empty()
             && interface_ids.is_empty()
             && shaft_ids.is_empty()
+            && tank_ids.is_empty()
             && note_ids.is_empty()
             && group_ids.is_empty()
         {
@@ -734,6 +786,7 @@ impl Store {
             &conductor_ids,
             &interface_ids,
             &shaft_ids,
+            &tank_ids,
             &note_ids,
             &group_ids,
         );
@@ -750,6 +803,7 @@ impl Store {
         conductors: &[String],
         interfaces: &[String],
         shafts: &[String],
+        tanks: &[String],
         notes: &[String],
         groups: &[String],
     ) -> bool {
@@ -785,6 +839,10 @@ impl Store {
             }
             prune_shafts(c);
             prune_hx_partners(c);
+            if let Some(t) = c.tanks.as_mut() {
+                t.retain(|t| !tanks.iter().any(|v| *v == t.id));
+            }
+            prune_tanks(c);
             if let Some(j) = c.junctions.as_mut() {
                 j.retain(|j| !nodes.iter().any(|v| *v == j.node));
                 if j.is_empty() {

@@ -12,6 +12,8 @@
 
 use std::f64::consts::PI;
 
+use super::draw::{ActiveDraws, DrawnState, saturated_draw};
+use super::kernel::two_phase_restriction_inlet;
 use super::pressure_drop::component_pressure_drop;
 use super::types::{
     ConductorEntry, MomentumClosure, SolverContext, SolverError, SolverResult, StepState,
@@ -22,7 +24,7 @@ use crate::components::{
 };
 use crate::fluids::{FluidModelExt, MixtureFluidModel};
 use crate::schema::{
-    NodeStateProperties, NozzlePerformance, NozzleRegime, TurbomachinePerformance,
+    DrawEnd, NodeStateProperties, NozzlePerformance, NozzleRegime, TurbomachinePerformance,
 };
 
 /// Finite value or `None` (`attempt`).
@@ -62,7 +64,13 @@ pub fn node_derived_properties(
         };
     }
 
-    let fluid = &ctx.node_fluid[node];
+    // A mixture node reports at its own composition.
+    let Ok(fluid) = ctx.fluid_of(state, node) else {
+        return NodeStateProperties {
+            viscosity,
+            ..Default::default()
+        };
+    };
     if fluid.capabilities().enthalpy_state {
         let h = match state.h(node) {
             Some(h) => Some(h),
@@ -124,6 +132,22 @@ pub struct BranchDerivedProperties {
     pub nozzle: Option<NozzlePerformance>,
     /// Power, torque and map state of a `turbine` or `compressor` branch.
     pub turbomachine: Option<TurbomachinePerformance>,
+    /// The stream leaving through a drawing end — branches with a `draw`
+    /// only.
+    pub drawn: Option<DrawnStream>,
+}
+
+/// The stream a branch with a `draw` takes from the node it leaves.  Both
+/// values are NaN when the flow leaves through an end without a draw.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnStream {
+    /// Specific enthalpy \[J/kg\]: h_f or h_g at the node pressure, or the
+    /// node's own h when the requested phase is absent.
+    pub enthalpy: f64,
+    /// Vapor quality: 0 for saturated liquid, 1 for saturated vapor, the
+    /// node's quality when the end carries the node state (NaN outside the
+    /// dome).
+    pub quality: f64,
 }
 
 /// Flow quantities of branch `j` at the given solver state.
@@ -148,7 +172,105 @@ pub fn branch_derived_properties(
     let up = if mdot >= 0.0 { b.from_idx } else { b.to_idx };
     let down = if mdot >= 0.0 { b.to_idx } else { b.from_idx };
     let mut rho = state.node_rho[up];
-    let mu = state.node_mu[up];
+    let mut mu = state.node_mu[up];
+    let mut up_t = state.node_t[up];
+    // The draw of the step that produced `state`; the transient seed
+    // reports the draw of the first step, and a steady state draws nothing.
+    let draw_basis = match prev {
+        Some((p, dt)) => Some((p, dt)),
+        None => t.map(|_| (state, 0.0)),
+    };
+    let mut drawn = None;
+    if let Some((basis, dt)) = draw_basis
+        && (b.draw.from.is_some() || b.draw.to.is_some())
+    {
+        let draws = ActiveDraws::for_step(ctx, Some(basis), Some(dt));
+        let mut stream = DrawnStream {
+            enthalpy: f64::NAN,
+            quality: f64::NAN,
+        };
+        let leaving = if mdot >= 0.0 {
+            DrawEnd::From
+        } else {
+            DrawEnd::To
+        };
+        if b.draw.at(leaving).is_some() {
+            stream.enthalpy = state.h_or_nan(up);
+            stream.quality = state.quality(up).unwrap_or(f64::NAN);
+        }
+        if let Some(phase) = draws.leaving(j, mdot >= 0.0)
+            && let Ok(Some(mut d)) = saturated_draw::<f64>(
+                &*ctx.node_fluid[up],
+                phase,
+                state.node_p[up],
+                state.h_or_nan(up),
+            )
+        {
+            if let Some(f) = draws.shortfall(ctx, up, phase, |k| state.mdots[k]) {
+                d = d.limited(
+                    f,
+                    DrawnState {
+                        h: state.h_or_nan(up),
+                        rho: state.node_rho[up],
+                        t: state.node_t[up],
+                        mu: state.node_mu[up],
+                        fraction: 0.0,
+                        phase_quality: d.phase_quality,
+                    },
+                );
+            }
+            rho = d.rho;
+            mu = d.mu;
+            up_t = d.t;
+            stream.enthalpy = d.h;
+            stream.quality = if d.fraction == 1.0 {
+                d.phase_quality
+            } else {
+                ctx.node_fluid[up]
+                    .state_ph(state.node_p[up], d.h)
+                    .ok()
+                    .and_then(|s| s.quality)
+                    .unwrap_or(f64::NAN)
+            };
+        }
+        drawn = Some(stream);
+    }
+    // A tank's liquid zone resting on its lower fill limit feeds its outlets
+    // the share φ = ṁ_g/ṁ_out of ullage gas (`solver::tanks`).
+    if draw_basis.is_some()
+        && let Some(k) = ctx.tanks.iter().position(|tank| tank.liquid == up)
+    {
+        let mut stream = drawn.unwrap_or(DrawnStream {
+            enthalpy: state.h_or_nan(up),
+            quality: state.quality(up).unwrap_or(f64::NAN),
+        });
+        let gas = state.tank_flows[k][2];
+        let outflow: f64 = ctx.incident_branches[up]
+            .iter()
+            .map(|&i| {
+                let (bi, m) = (&ctx.branches[i], state.mdots[i]);
+                if (bi.from_idx == up && m > 0.0) || (bi.to_idx == up && m < 0.0) {
+                    m.abs()
+                } else {
+                    0.0
+                }
+            })
+            .sum();
+        if gas > 0.0 && outflow > 0.0 {
+            let phi = (gas / outflow).min(1.0);
+            let u = ctx.tanks[k].ullage;
+            stream.enthalpy += (state.h_or_nan(u) - stream.enthalpy) * phi;
+            rho = 1.0 / (phi / state.node_rho[u] + (1.0 - phi) / rho);
+            mu += (state.node_mu[u] - mu) * phi;
+            up_t += (state.node_t[u] - up_t) * phi;
+            stream.quality = ctx.node_fluid[up]
+                .state_ph(state.node_p[up], stream.enthalpy)
+                .ok()
+                .and_then(|s| s.quality)
+                .unwrap_or(f64::NAN);
+        }
+        drawn = Some(stream);
+    }
     if comp.elevation_change() != 0.0 {
         rho = 0.5 * (rho + state.node_rho[down]);
     }
@@ -178,13 +300,14 @@ pub fn branch_derived_properties(
     let two_phase_up = matches!(state.quality(up), Some(q) if q > 0.0 && q < 1.0);
     let orifice_uses_y = b.closure == MomentumClosure::Orifice
         && !two_phase_up
-        && orifice_kappa(
-            &*ctx.node_fluid[up],
-            state.node_p[up],
-            state.node_t[up],
-            rho,
-        )
-        .is_some();
+        && ctx
+            .fluid_of(state, up)
+            .is_ok_and(|f| orifice_kappa(&*f, state.node_p[up], up_t, rho).is_some());
+
+    // A restriction fed by a two-phase mixture uses the homogeneous-equilibrium
+    // flow law, so its dP is the endpoint drop too.
+    let restriction_hem = matches!(b.closure, MomentumClosure::Orifice | MomentumClosure::Valve)
+        && two_phase_restriction_inlet(ctx, state, up);
 
     let p_from = state.node_p[b.from_idx];
     let p_to = state.node_p[b.to_idx];
@@ -198,16 +321,26 @@ pub fn branch_derived_properties(
             | MomentumClosure::Turbine
             | MomentumClosure::Compressor
     ) || orifice_uses_y
+        || restriction_hem
         // State-dependent closure (fill / pinned status): at convergence the
         // momentum row IS P_from − P_to.
         || comp.as_any().is::<CapillaryChannel>()
+        // A shut valve's row is ṁ = 0; its drop is the endpoint difference.
+        || comp.closed(t)
     {
         p_from - p_to
     } else {
+        // A mixture upstream at its own composition, as the momentum row
+        // reads it.
+        let up_fluid = if ctx.node_mixture[up].is_some() {
+            Some(ctx.fluid_of(state, up)?)
+        } else {
+            None
+        };
         let dctx = DropContext {
             t,
-            temperature: Some(state.node_t[up]),
-            fluid: Some(&ctx.branch_fluid[j]),
+            temperature: Some(up_t),
+            fluid: Some(up_fluid.as_ref().unwrap_or(&ctx.branch_fluid[j])),
             p_from: Some(p_from),
             p_to: Some(p_to),
         };
@@ -231,6 +364,7 @@ pub fn branch_derived_properties(
         velocity: v,
         d_p,
         reynolds: re,
+        drawn,
         ..Default::default()
     };
     let a_sound = node_props
@@ -257,12 +391,14 @@ pub fn branch_derived_properties(
     // state-only quantities and leaves the flow-dependent ones NaN.
     let unsolved_flow = t == Some(0.0) && prev.is_none();
     if b.closure == MomentumClosure::Nozzle {
-        out.nozzle = nozzle_performance(ctx, state, j).ok().map(|p| {
-            if unsolved_flow {
-                flowless_nozzle(p.regime)
-            } else {
-                p
-            }
+        let p = nozzle_performance(ctx, state, j).map_err(|e| SolverError::NozzlePerformance {
+            branch: b.id.clone(),
+            source: Box::new(e),
+        })?;
+        out.nozzle = Some(if unsolved_flow {
+            flowless_nozzle(p.regime)
+        } else {
+            p
         });
     }
     if matches!(
@@ -372,7 +508,7 @@ pub fn nozzle_operating_point(
     if !(pb < p0) {
         return Ok(None);
     }
-    let fluid = &ctx.node_fluid[up];
+    let fluid = &ctx.fluid_of(state, up)?;
     if let (Some(r), Some(gamma)) = (fluid.gas_constant(), fluid.gamma()) {
         let c = IdealChamber {
             t0: state.node_t[up],

@@ -144,11 +144,19 @@ struct BestAttempt {
 }
 
 impl BestAttempt {
+    /// The residual attempts are ranked by: the certifying scaled norm, the
+    /// measure each attempt already chose its own best outer iterate by.
+    /// The raw norm sums kg/s, Pa and W, so in it a mass row 0.1 kg/s out of
+    /// balance weighs as much as an energy row 0.1 W out of balance.
+    fn rank(res: &SolveStepResult) -> f64 {
+        res.residual_scaled.unwrap_or(res.residual)
+    }
+
     /// Keep `res` (and the state it left) if it beats the best so far.
     fn offer(best: &mut Option<BestAttempt>, res: SolveStepResult, state: &StepState) {
         if best
             .as_ref()
-            .is_none_or(|b| res.residual < b.result.residual)
+            .is_none_or(|b| Self::rank(&res) < Self::rank(&b.result))
         {
             *best = Some(BestAttempt {
                 result: res,
@@ -185,8 +193,8 @@ fn tier_overrides(
 /// The extended-system Newton can stall on dome-edge steps under one
 /// globalization yet converge cleanly under another.  Each tier is a complete
 /// Newton solve from the same entry state; the first tier to meet the
-/// convergence bar wins.  If NO tier converges, the best-residual attempt is
-/// returned with `converged = false`.  Only transient real-fluid steps
+/// convergence bar wins.  If NO tier converges, the attempt with the smallest
+/// certifying scaled residual is returned with `converged = false`.  Only transient real-fluid steps
 /// cascade; steady and legacy paths keep their single-attempt behaviour.
 pub fn solve_state_step(
     ctx: &mut SolverContext,

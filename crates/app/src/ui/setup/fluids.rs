@@ -7,12 +7,15 @@ use openflume_core::fluids::catalogue::{
     CURATED_REAL_FLUIDS, CatalogueEntry, FLUID_CATALOGUE, Transport, canonicalize_fluid_name,
     get_fluid_catalogue_entry,
 };
-use openflume_core::fluids::{DEFAULT_REAL_FLUID_BACKEND, PropertyBackend, TpgParams};
+use openflume_core::fluids::{
+    DEFAULT_REAL_FLUID_BACKEND, PropertyBackend, RealMixtureParams, TpgParams,
+};
 use openflume_core::schema::{FluidModelKind, FluidParamValue, FluidSpec, NetworkConfig};
 
 use crate::state::fluids_ui::{
     coolant_row_of, coolant_rows, coolant_spec_issues, fluid_param_defs, fluid_spec_label,
-    model_preset, next_named_fluid_name, pick_coolant, preset_params, spec_for_model, tpg_spec,
+    mixture_spec, model_preset, next_named_fluid_name, pick_coolant, preset_params, spec_for_model,
+    tpg_spec,
 };
 use crate::state::store::Store;
 use crate::state::units::format_number;
@@ -64,6 +67,58 @@ const MODELS: [(FluidModelKind, &str); 6] = [
     ),
 ];
 
+/// The models a fluid may take: a mixture only as a named fluid, since its
+/// components are other named fluids.
+fn model_options(t: &Target) -> Vec<(FluidModelKind, &'static str)> {
+    let mut out = MODELS.to_vec();
+    if matches!(t, Target::Named(_)) {
+        out.push((
+            FluidModelKind::RealMixture,
+            "Mixture of real fluids (Dalton)",
+        ));
+    }
+    out
+}
+
+/// The components of a mixture: a checkbox per other named real fluid.
+fn mixture(ui: &mut Ui, store: &mut Store, t: &Target, key: &str, spec: &FluidSpec) {
+    let params = RealMixtureParams::read(spec.params.as_ref());
+    let current: Vec<String> = params
+        .components()
+        .map(<[String]>::to_vec)
+        .unwrap_or_default();
+    let candidates: Vec<String> = store
+        .config()
+        .fluids
+        .iter()
+        .flatten()
+        .filter(|(name, s)| name.as_str() != key && s.model == FluidModelKind::RealFluid)
+        .map(|(name, _)| name.clone())
+        .collect();
+    if candidates.is_empty() {
+        Row::new("Components").value(ui, "Add the component fluids as named real fluids first.");
+        return;
+    }
+    for (i, name) in candidates.iter().enumerate() {
+        let label = if i == 0 { "Components" } else { "" };
+        let checked = current.contains(name);
+        let row = Row::new(label);
+        let row = if i == 0 {
+            row.help("Named real fluids mixed by Dalton's rule. Nodes of this fluid give massFractions by component name.")
+        } else {
+            row
+        };
+        if let Some(on) = row.checkbox(ui, name, checked) {
+            let next: Vec<String> = candidates
+                .iter()
+                .filter(|c| if *c == name { on } else { current.contains(c) })
+                .cloned()
+                .collect();
+            set_spec(store, t, mixture_spec(next));
+        }
+    }
+}
+
 /// The help of the Model select: what the chosen equation of state is.
 fn model_help(m: FluidModelKind) -> &'static str {
     match m {
@@ -80,6 +135,9 @@ fn model_help(m: FluidModelKind) -> &'static str {
         }
         FluidModelKind::ThermallyPerfectGas => {
             "Ideal gas with cp(T) from the NASA Glenn polynomials: dry air, or Jet-A combustion products at a fuel–air ratio."
+        }
+        FluidModelKind::RealMixture => {
+            "Dalton mixture of named real fluids, each at its partial density; nodes carry the composition."
         }
     }
 }
@@ -114,7 +172,7 @@ fn fluid(ui: &mut Ui, store: &mut Store, t: Target) {
             ui,
             Id::unique(("fluid-model", &key)),
             &spec.model,
-            &MODELS,
+            &model_options(&t),
         ) {
             set_spec(store, &t, spec_for_model(m));
             return;
@@ -123,6 +181,7 @@ fn fluid(ui: &mut Ui, store: &mut Store, t: Target) {
             FluidModelKind::RealFluid => real_fluid(ui, store, &t, &key, &spec),
             FluidModelKind::IncompCoolant => incomp_coolant(ui, store, &t, &key, &spec),
             FluidModelKind::ThermallyPerfectGas => thermally_perfect(ui, store, &t, &key, &spec),
+            FluidModelKind::RealMixture => mixture(ui, store, &t, &key, &spec),
             _ => analytic(ui, store, &t, &key, &spec),
         }
         if let Target::Named(name) = &t {

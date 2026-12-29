@@ -69,7 +69,7 @@ fn render_app_canvas_controls() {
     h.run_steps(8);
     h.state_mut()
         .store
-        .choose_color_by(Some(ChannelField::Temperature));
+        .choose_color_by(Some(ChannelField::Temperature.into()));
     let branch = h
         .state()
         .store

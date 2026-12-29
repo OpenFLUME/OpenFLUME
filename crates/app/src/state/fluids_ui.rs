@@ -125,7 +125,8 @@ pub fn model_preset(model: FluidModelKind) -> Option<(FluidPreset, &'static str)
         }
         FluidModelKind::RealFluid
         | FluidModelKind::IncompCoolant
-        | FluidModelKind::ThermallyPerfectGas => None,
+        | FluidModelKind::ThermallyPerfectGas
+        | FluidModelKind::RealMixture => None,
     }
 }
 
@@ -141,6 +142,9 @@ pub fn spec_for_model(model: FluidModelKind) -> FluidSpec {
     }
     if model == FluidModelKind::ThermallyPerfectGas {
         return tpg_spec(0.0);
+    }
+    if model == FluidModelKind::RealMixture {
+        return mixture_spec(Vec::new());
     }
     match model_preset(model) {
         Some((preset, _)) => FluidSpec {
@@ -245,6 +249,20 @@ pub fn tpg_spec(far: f64) -> FluidSpec {
 }
 
 /// An `incompCoolant` spec.
+/// A `realMixture` spec of the named fluids `components`, in that order.
+pub fn mixture_spec(components: Vec<String>) -> FluidSpec {
+    let mut params = indexmap::IndexMap::new();
+    params.insert(
+        openflume_core::fluids::COMPONENTS_PARAM.to_string(),
+        FluidParamValue::Names(components),
+    );
+    FluidSpec {
+        model: FluidModelKind::RealMixture,
+        preset: None,
+        params: Some(params),
+    }
+}
+
 pub fn coolant_spec(name: &str, concentration: Option<f64>) -> FluidSpec {
     let mut params = indexmap::IndexMap::new();
     params.insert(

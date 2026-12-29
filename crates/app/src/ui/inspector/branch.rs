@@ -2,8 +2,8 @@
 
 use egui::{Id, RichText, Ui};
 use openflume_core::schema::{
-    BoilingModel, BranchComponent, ChannelEnd, Extrapolate, HeatExchangerArrangement,
-    InjectorModel, Param, ResistanceK, StopValve, TurbineFlowModel,
+    BoilingModel, BranchComponent, BranchDraw, ChannelEnd, DrawEnd, DrawPhase, Extrapolate,
+    HeatExchangerArrangement, InjectorModel, Param, ResistanceK, StopValve, TurbineFlowModel,
 };
 use serde_json::{Value, json};
 
@@ -11,6 +11,8 @@ use super::param_row;
 use super::widgets::{
     self, NumberChange, ParamChange, labelled, plain_number, section, select, unit_number,
 };
+use openflume_core::validate::branches::draw_supported;
+
 use crate::state::component_registry::{
     BRANCH_COMPONENTS, ComponentCategory, component_def, migrate_component,
 };
@@ -146,6 +148,10 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
         ui,
         "Warm start only (except a transient pipe with fluid inertia, where it is mdot at t = 0).",
     );
+
+    if draw_supported(branch.component.kind()) || branch.draw.is_some() {
+        draw_section(ui, store, id, &salt, branch.draw);
+    }
 
     section(ui, "Component");
     let mut options: Vec<(&str, String)> = Vec::new();
@@ -439,6 +445,43 @@ pub fn show(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, id: &str) {
 /// Heat exchanger: the other stream's branch, the flow arrangement and the
 /// zone count of the segmented mode.
 #[allow(clippy::too_many_arguments)]
+/// Which saturated phase each end takes from a two-phase node
+/// (`Branch::draw`), for the components whose flow law reads it.
+fn draw_section(ui: &mut Ui, store: &mut Store, id: &str, salt: &str, draw: Option<BranchDraw>) {
+    section(ui, "Phase draw");
+    let opts = [
+        (None, "Mixture (node state)"),
+        (Some(DrawPhase::Liquid), "Saturated liquid"),
+        (Some(DrawPhase::Vapor), "Saturated vapor"),
+    ];
+    for (end, label) in [
+        (DrawEnd::From, "From end takes"),
+        (DrawEnd::To, "To end takes"),
+    ] {
+        let current = draw.and_then(|d| d.at(end));
+        if let Some(phase) = select(
+            ui,
+            Id::unique((salt, "draw", end.as_str())),
+            label,
+            &current,
+            &opts,
+        ) {
+            store.update_branch(id, |b| {
+                let mut draw = b.draw.unwrap_or_default();
+                match end {
+                    DrawEnd::From => draw.from = phase,
+                    DrawEnd::To => draw.to = phase,
+                }
+                b.draw = (draw != BranchDraw::default()).then_some(draw);
+            });
+        }
+    }
+    widgets::hint(
+        ui,
+        "Flow leaving a two-phase realFluid node through this end takes one saturated phase: liquid for an outlet below the level, vapor for a vent. Transient solves only.",
+    );
+}
+
 fn heat_exchanger_extras(
     ui: &mut Ui,
     store: &mut Store,

@@ -1,7 +1,7 @@
-//! GENERATED FILE — do not edit by hand. Derived from the `fluids_list` of
-//! CoolProp 7.2.1dev (coolprop-wasm build); two comma-containing alias lists
-//! are corrected by hand. The test `catalogue_matches_heos` keeps this table in
-//! step with `openflume-heos`.
+//! GENERATED FILE — do not edit by hand. Regenerate with
+//! `cargo run -p openflume-core --example gen_fluid_catalogue`, which writes
+//! the catalogue of `openflume-heos`. The test `catalogue_matches_heos` keeps
+//! this table in step with it.
 
 use super::catalogue::{CatalogueEntry, Transport};
 
@@ -443,8 +443,8 @@ pub static FLUID_CATALOGUE: [CatalogueEntry; 124] = [
         cas: "10024-97-2",
         pure: true,
         aliases: &["N2O", "NITROUSOXIDE"],
-        viscosity: Transport::No,
-        conductivity: Transport::No,
+        viscosity: Transport::Yes,
+        conductivity: Transport::Yes,
     },
     CatalogueEntry {
         name: "Novec649",

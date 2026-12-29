@@ -19,7 +19,7 @@ use openflume_cli::examples;
 use openflume_cli::model::{self, Format, LoadedModel};
 use openflume_cli::output;
 use openflume_cli::props::{self, Inputs, PropError, PropValue};
-use openflume_cli::run::{Progress, SolveOptions, mode_name, solve};
+use openflume_cli::run::{Progress, SolveOptions, mode_name, mode_override_warning, solve};
 use openflume_cli::serve::{self, Server, ServerConfig};
 use openflume_cli::sweep::{Combine, SweepOptions, SweepParam, SweepSpec, run_sweep};
 use openflume_core::diagnostics::{
@@ -184,7 +184,7 @@ enum FluidsCmd {
         json: bool,
     },
     /// Evaluate fluid properties at a state
-    Props(PropsArgs),
+    Props(Box<PropsArgs>),
 }
 
 #[derive(Args)]
@@ -216,9 +216,24 @@ struct PropsArgs {
     /// Properties to evaluate (comma-separated method names); default depends on the inputs
     #[arg(long, value_delimiter = ',')]
     prop: Vec<String>,
-    /// Property backend of a real fluid (default: tabular)
+    /// Property backend of a real fluid (default: tabular); a --mixture is always heos
     #[arg(long, value_enum, conflicts_with = "model")]
     backend: Option<BackendArg>,
+    /// Dalton mixture of real fluids on HEOS, NAME:VALUE,... (e.g.
+    /// Helium:0.1,NitrousOxide:0.9); the values are mass fractions summing to 1
+    /// unless --mole-fractions or --partial-pressures
+    #[arg(
+        long,
+        value_name = "NAME:VALUE,...",
+        conflicts_with_all = ["name", "model", "preset", "params", "quality", "prop"]
+    )]
+    mixture: Option<String>,
+    /// The --mixture values are mole fractions summing to 1
+    #[arg(long, requires = "mixture", conflicts_with = "partial_pressures")]
+    mole_fractions: bool,
+    /// The --mixture values are partial pressures (Pa) at -T; the pressure is their sum
+    #[arg(long, requires = "mixture")]
+    partial_pressures: bool,
     #[arg(long)]
     json: bool,
 }
@@ -656,6 +671,12 @@ fn cmd_solve(args: SolveArgs) -> Outcome {
         for w in model_warnings(&config) {
             eprintln!("warning: {w}");
         }
+        if let Some(w) = args
+            .mode
+            .and_then(|m| mode_override_warning(&config, m.into()))
+        {
+            eprintln!("warning: {w}");
+        }
     }
     let cancel = CancelToken::new();
     install_ctrlc(&cancel);
@@ -960,7 +981,7 @@ fn cmd_fluids(cmd: FluidsCmd) -> Outcome {
             }
             Ok(ExitStatus::Ok)
         }
-        FluidsCmd::Props(args) => cmd_props(args),
+        FluidsCmd::Props(args) => cmd_props(*args),
     }
 }
 
@@ -983,6 +1004,9 @@ fn unit_of(method: &str) -> &'static str {
 }
 
 fn cmd_props(args: PropsArgs) -> Outcome {
+    if let Some(spec) = &args.mixture {
+        return cmd_props_mixture(&args, spec);
+    }
     let fluid: Arc<dyn FluidModel> = match (&args.name, &args.model) {
         (Some(name), None) if name.starts_with("INCOMP::") => {
             props::build_fluid(&props::incomp_spec(name))
@@ -1140,9 +1164,26 @@ fn cmd_props(args: PropsArgs) -> Outcome {
         }
     }
 
-    if args.json {
+    print_prop_rows(&rows, args.json)?;
+    let any_failed = rows.iter().any(|(_, _, v)| v.is_err());
+    // Properties a model does not define are normal in the default listing;
+    // only an explicit --prop request that fails is an error.
+    Ok(if any_failed && !args.prop.is_empty() {
+        ExitStatus::InvalidInput
+    } else {
+        ExitStatus::Ok
+    })
+}
+
+/// One property row: name, unit, and the value or why it is unavailable.
+type PropRow = (String, &'static str, Result<Value, String>);
+
+/// Print property rows as a flat JSON object (unavailable values `null`) or
+/// as an aligned listing (unavailable values `n/a (reason)`).
+fn print_prop_rows(rows: &[PropRow], json: bool) -> Result<(), Failure> {
+    if json {
         let mut obj = serde_json::Map::new();
-        for (name, _, v) in &rows {
+        for (name, _, v) in rows {
             obj.insert(
                 name.clone(),
                 match v {
@@ -1155,7 +1196,7 @@ fn cmd_props(args: PropsArgs) -> Outcome {
         write_output(None, &format!("{body}\n"))?;
     } else {
         let w = rows.iter().map(|(n, _, _)| n.len()).max().unwrap_or(0);
-        for (name, unit, v) in &rows {
+        for (name, unit, v) in rows {
             let shown = match v {
                 Ok(Value::Number(n)) => format!("{:.9e}", n.as_f64().unwrap_or(f64::NAN)),
                 Ok(Value::Null) => "—".to_string(),
@@ -1166,14 +1207,110 @@ fn cmd_props(args: PropsArgs) -> Outcome {
             println!("{name:<w$}  {shown}  {unit}");
         }
     }
-    let any_failed = rows.iter().any(|(_, _, v)| v.is_err());
-    // Properties a model does not define are normal in the default listing;
-    // only an explicit --prop request that fails is an error.
-    Ok(if any_failed && !args.prop.is_empty() {
-        ExitStatus::InvalidInput
+    Ok(())
+}
+
+/// `fluids props --mixture`: a Dalton mixture of HEOS components at
+/// (P, T), (P, h) or (partial pressures, T).
+fn cmd_props_mixture(args: &PropsArgs, spec: &str) -> Outcome {
+    let invalid = |e: props::MixtureArgError| Failure::invalid(e.to_string());
+    if matches!(args.backend, Some(BackendArg::Tabular)) {
+        return Err(invalid(props::MixtureArgError::TabularBackend));
+    }
+    let basis = if args.partial_pressures {
+        props::MixtureBasis::PartialPressures
+    } else if args.mole_fractions {
+        props::MixtureBasis::MoleFractions
     } else {
-        ExitStatus::Ok
-    })
+        props::MixtureBasis::MassFractions
+    };
+    let input = match (basis, args.pressure, args.temperature, args.enthalpy) {
+        (props::MixtureBasis::PartialPressures, None, Some(t), None) => {
+            props::MixtureInput::T { t }
+        }
+        (props::MixtureBasis::PartialPressures, ..) => {
+            return Err(invalid(props::MixtureArgError::PartialPressureInput {
+                basis,
+            }));
+        }
+        (_, Some(p), Some(t), None) => props::MixtureInput::PT { p, t },
+        (_, Some(p), None, Some(h)) => props::MixtureInput::PH { p, h },
+        _ => return Err(invalid(props::MixtureArgError::FractionInput { basis })),
+    };
+    let components = props::parse_mixture(spec).map_err(invalid)?;
+    let eval = props::evaluate_mixture(&components, basis, input).map_err(invalid)?;
+    let names = eval.mixture.component_names();
+    let st = &eval.state;
+    let lacking = |missing: &dyn Fn(&openflume_core::fluids::ComponentState) -> bool| {
+        names
+            .iter()
+            .zip(&st.components)
+            .filter(|(_, c)| c.as_ref().is_some_and(missing))
+            .map(|(n, _)| *n)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let no_mu = lacking(&|c| c.mu.is_none());
+    let no_k = lacking(&|c| c.k.is_none());
+    let num = |x: f64| Ok(json!(x));
+    let undefined = |x: Option<f64>| x.map(|v| json!(v)).ok_or("undefined at this state".into());
+    let mu = eval
+        .transport
+        .mu
+        .map(|v| json!(v))
+        .ok_or_else(|| format!("no viscosity model for {no_mu}"));
+    let k = eval.transport.k.map(|v| json!(v)).ok_or_else(|| {
+        if no_k.is_empty() {
+            format!("needs the viscosity of every component; no viscosity model for {no_mu}")
+        } else {
+            format!("no conductivity model for {no_k}")
+        }
+    });
+    let mut rows: Vec<PropRow> = vec![
+        (
+            "backend".into(),
+            "",
+            Ok(Value::String(PropertyBackend::Heos.as_str().into())),
+        ),
+        ("pressure".into(), "Pa", num(st.p)),
+        ("temperature".into(), "K", num(st.t)),
+        ("density".into(), "kg/m3", num(st.rho)),
+        ("viscosity".into(), "Pa.s", mu),
+        ("cp".into(), "J/(kg.K)", undefined(st.cp)),
+        ("cv".into(), "J/(kg.K)", num(st.cv)),
+        ("enthalpy".into(), "J/kg", num(st.h)),
+        ("internalEnergy".into(), "J/kg", num(st.u)),
+        ("entropy".into(), "J/(kg.K)", num(st.s)),
+        ("speedOfSound".into(), "m/s", undefined(st.sound_speed)),
+        ("thermalConductivity".into(), "W/(m.K)", k),
+        (
+            "phase".into(),
+            "",
+            Ok(Value::String(st.phase().as_str().into())),
+        ),
+    ];
+    let pk = st.partial_pressures();
+    let condensate = st.condensate_fractions();
+    for (i, name) in names.iter().enumerate() {
+        rows.push((
+            format!("{name}.massFraction"),
+            "",
+            num(st.mass_fractions[i]),
+        ));
+        rows.push((
+            format!("{name}.moleFraction"),
+            "",
+            num(st.mole_fractions[i]),
+        ));
+        rows.push((format!("{name}.partialPressure"), "Pa", num(pk[i])));
+        rows.push((
+            format!("{name}.condensateFraction"),
+            "",
+            Ok(condensate[i].map_or(Value::Null, |c| json!(c))),
+        ));
+    }
+    print_prop_rows(&rows, args.json)?;
+    Ok(ExitStatus::Ok)
 }
 
 // ── sweep ──────────────────────────────────────────────────────────────────
@@ -1204,6 +1341,11 @@ fn cmd_sweep(args: SweepArgs) -> Outcome {
     }
     if !args.outputs.is_empty() {
         spec.outputs = args.outputs.clone();
+    }
+    if !args.quiet
+        && let Some(w) = spec.mode.and_then(|m| mode_override_warning(&config, m))
+    {
+        eprintln!("warning: {w}");
     }
 
     let cancel = CancelToken::new();

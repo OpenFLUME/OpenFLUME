@@ -16,6 +16,7 @@ mod results;
 mod shaft;
 mod solid;
 mod solid_property;
+mod tank;
 pub mod widgets;
 
 use egui::{Id, Ui};
@@ -37,6 +38,7 @@ pub fn heading_for(sel: &Selection) -> String {
         Selection::Conductor(_) => "Conductor".into(),
         Selection::Interface(_) => "Interface".into(),
         Selection::Shaft(_) => "Shaft".into(),
+        Selection::Tank(_) => "Tank".into(),
         Selection::Group(_) => "Subnetwork".into(),
         Selection::Note(_) => "Note".into(),
         Selection::Multi(items) => format!("{} selected", items.len()),
@@ -88,6 +90,12 @@ fn title_label(store: &Store, sel: &Selection) -> Option<String> {
             .flatten()
             .find(|s| &s.id == id)
             .map(|s| pick(&s.label, id)),
+        Selection::Tank(id) => c
+            .tanks
+            .iter()
+            .flatten()
+            .find(|t| &t.id == id)
+            .map(|t| pick(&t.label, id.as_str())),
         Selection::Group(id) => c
             .groups
             .iter()
@@ -164,6 +172,7 @@ fn show_selection(ui: &mut Ui, store: &mut Store, ctx: &FieldCtx, sel: &Selectio
         Selection::Conductor(id) => conductor::show(ui, store, ctx, id.as_str()),
         Selection::Interface(id) => interface::show(ui, store, ctx, id.as_str()),
         Selection::Shaft(id) => shaft::show(ui, store, ctx, id),
+        Selection::Tank(id) => tank::show(ui, store, ctx, id.as_str()),
         Selection::Group(id) => misc::group(ui, store, id),
         Selection::Note(id) => misc::note(ui, store, id),
         Selection::Multi(items) => multi::show(ui, store, ctx, items),

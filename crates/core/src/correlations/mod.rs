@@ -12,6 +12,7 @@
 //! | [`darr_hartwig_wrapper`] | Fluid-bound Darr–Hartwig wrapper + step-level rewet-latch update (the pure algebra lives in [`crate::dar_hartwig`]). |
 //! | [`tt_wf_wrapper`]     | Fluid-bound TT-WF wrapper + the accepted-step wetted-fraction state lifecycle (pure model in [`crate::tt_wf`]). |
 //! | [`custom_correlation`]| User h-expression evaluation (the `custom` model) and its documented scope. |
+//! | [`horizontal_surface`] | Natural convection at a horizontal surface (the liquid surface of a two-zone tank). |
 //! | [`mass_flux`]         | [`mass_flux_at_node`] / [`conductor_fluid`] — tiny helpers shared by every model path. |
 //!
 //! [`evaluate_convection_h`], [`update_darr_hartwig_latches`] and
@@ -29,6 +30,7 @@ pub mod darr_hartwig_wrapper;
 pub mod dh_sat_bundle;
 pub mod dispatcher;
 pub mod dittus_boelter;
+pub mod horizontal_surface;
 pub mod mass_flux;
 pub mod miropolskii;
 pub mod tt_wf_wrapper;

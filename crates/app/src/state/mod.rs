@@ -72,6 +72,7 @@ pub mod solve;
 pub mod solver_runner;
 pub mod store;
 pub mod sweep;
+pub mod tank_ui;
 pub mod text_sync;
 pub mod units;
 pub mod validation;

@@ -698,3 +698,209 @@ fn the_inventory_memo_relists_only_for_a_new_config_or_result() {
         "a new config relists"
     );
 }
+
+// ── mixture composition ─────────────────────────────────────────────────
+
+fn with_composition(v: &mut serde_json::Value) {
+    let n2 = &mut v["nodes"]["n2"];
+    n2["massFractions"] = json!({ "he": 0.25, "n2": 0.75 });
+    n2["moleFractions"] = json!({ "he": 0.7, "n2": 0.3 });
+    n2["partialPressures"] = json!({ "he": 7.0e5, "n2": 3.0e5 });
+    n2["condensateFractions"] = json!({ "he": 0.0, "n2": 0.0 });
+}
+
+fn comp(id: &str, f: ChannelField, c: &str) -> ChannelId {
+    ChannelId::of_component(ChannelEntity::Node, id, f, c)
+}
+
+const COMPOSITION: [ChannelField; 4] = [
+    ChannelField::MassFraction,
+    ChannelField::MoleFraction,
+    ChannelField::PartialPressure,
+    ChannelField::CondensateFraction,
+];
+
+/// A mixture node lists one channel per composition field and component,
+/// after its other fields; a pure node lists none.
+#[test]
+fn a_mixture_node_lists_its_composition_per_component() {
+    let r = steady_with(with_composition);
+    let list = list_channels(&config(), Some(&r));
+    let n2: Vec<&ChannelDescriptor> = list.iter().filter(|d| d.channel.id == "n2").collect();
+    let composition: Vec<(&str, Option<&str>)> = n2
+        .iter()
+        .filter(|d| d.channel.field.is_composition())
+        .map(|d| (d.channel.field.as_str(), d.channel.component.as_deref()))
+        .collect();
+    assert_eq!(
+        composition,
+        [
+            ("massFraction", Some("he")),
+            ("massFraction", Some("n2")),
+            ("moleFraction", Some("he")),
+            ("moleFraction", Some("n2")),
+            ("partialPressure", Some("he")),
+            ("partialPressure", Some("n2")),
+            ("condensateFraction", Some("he")),
+            ("condensateFraction", Some("n2")),
+        ]
+    );
+    assert!(
+        n2.iter()
+            .rev()
+            .take(8)
+            .all(|d| d.channel.field.is_composition()),
+        "composition follows the node's other fields"
+    );
+    assert!(
+        !list
+            .iter()
+            .any(|d| d.channel.id == "n1" && d.channel.field.is_composition()),
+        "a pure node has no composition channels"
+    );
+    let pp = n2
+        .iter()
+        .find(|d| d.channel == comp("n2", ChannelField::PartialPressure, "he"))
+        .unwrap();
+    assert_eq!(pp.label, "n2 · Partial pressure (he)");
+    assert_eq!(pp.channel.label(), "Partial pressure (he)");
+    assert_eq!(pp.channel.field_name(), "partialPressure[he]");
+    assert_eq!(pp.quantity, QuantityKind::Pressure);
+    assert_eq!(pp.availability, ChannelAvailability::Both);
+    assert!(!pp.signed);
+    for f in [
+        ChannelField::MassFraction,
+        ChannelField::MoleFraction,
+        ChannelField::CondensateFraction,
+    ] {
+        let d = n2
+            .iter()
+            .find(|d| d.channel == comp("n2", f, "n2"))
+            .unwrap();
+        assert_eq!(d.quantity, QuantityKind::Dimensionless, "{f:?}");
+    }
+    let labels: Vec<&str> = n2
+        .iter()
+        .filter(|d| d.channel.component.as_deref() == Some("he"))
+        .map(|d| d.label.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "n2 · Mass fraction (he)",
+            "n2 · Mole fraction (he)",
+            "n2 · Partial pressure (he)",
+            "n2 · Condensate fraction (he)",
+        ]
+    );
+}
+
+/// The composition fields are per component, so the per-field lists (color,
+/// tables) leave them out.
+#[test]
+fn composition_fields_are_not_per_field_quantities() {
+    let fields = list_channel_fields();
+    for f in COMPOSITION {
+        assert!(fields.iter().all(|i| i.field != f), "{f:?}");
+        assert!(field_meta(ChannelEntity::Node, f).is_some());
+        assert!(field_meta(ChannelEntity::Branch, f).is_none());
+    }
+    assert!(!ChannelField::Pressure.is_composition());
+}
+
+#[test]
+fn composition_values_come_through_steady_and_transient() {
+    let r = steady_with(with_composition);
+    let at = |c: ChannelId| resolve_channel(Some(&r), &c);
+    assert_eq!(
+        at(comp("n2", ChannelField::MassFraction, "he")),
+        Some(ChannelData::Scalar(0.25))
+    );
+    assert_eq!(
+        at(comp("n2", ChannelField::MoleFraction, "n2")),
+        Some(ChannelData::Scalar(0.3))
+    );
+    assert_eq!(
+        at(comp("n2", ChannelField::PartialPressure, "he")),
+        Some(ChannelData::Scalar(7.0e5))
+    );
+    assert_eq!(
+        at(comp("n2", ChannelField::CondensateFraction, "n2")),
+        Some(ChannelData::Scalar(0.0))
+    );
+    // An unknown component, a pure node, a field without its component and
+    // a component on a plain field name no value.
+    assert_eq!(at(comp("n2", ChannelField::MassFraction, "ar")), None);
+    assert_eq!(at(comp("n1", ChannelField::MassFraction, "he")), None);
+    assert_eq!(
+        at(cid(ChannelEntity::Node, "n2", ChannelField::MassFraction)),
+        None
+    );
+    assert_eq!(at(comp("n2", ChannelField::Pressure, "he")), None);
+
+    let t = transient_with(|v| {
+        let n2 = &mut v["nodes"]["n2"];
+        n2["massFractions"] = json!({ "he": [0.25, 0.3, 0.35] });
+        n2["moleFractions"] = json!({ "he": [0.7, 0.75, 0.8] });
+        n2["partialPressures"] = json!({ "he": [7.0e5, null, 8.0e5] });
+        n2["condensateFractions"] = json!({ "he": [0, 0, 0] });
+    });
+    let k = keys(&list_channels(&config(), Some(&t)));
+    for f in COMPOSITION {
+        assert!(
+            k.contains(&format!("node:n2:{}", f.as_str())),
+            "missing {f:?}: {k:?}"
+        );
+    }
+    assert_eq!(
+        resolve_channel(Some(&t), &comp("n2", ChannelField::PartialPressure, "he")),
+        Some(ChannelData::Series {
+            times: vec![0.0, 1.0],
+            values: vec![7.0e5, 8.0e5]
+        })
+    );
+    assert_eq!(
+        resolve_channel_at(
+            Some(&t),
+            &comp("n2", ChannelField::MassFraction, "he"),
+            Some(1)
+        ),
+        Some(0.3)
+    );
+}
+
+/// A composition channel's key carries its component and round-trips; a
+/// composition field without one, or a component on another field, is not a
+/// channel.
+#[test]
+fn composition_keys_round_trip_and_need_their_component() {
+    for c in ["he", "", "has space", "ünïcode ✓", "a\"b"] {
+        let ch = comp("n 2", ChannelField::PartialPressure, c);
+        assert_eq!(parse_channel_key(&channel_key(&ch)), Some(ch));
+    }
+    let r = steady_with(with_composition);
+    for d in list_channels(&config(), Some(&r)) {
+        assert_eq!(parse_channel_key(&d.key), Some(d.channel.clone()));
+    }
+    // base64url of ["node","n2","massFraction","he"]
+    assert_eq!(
+        channel_key(&comp("n2", ChannelField::MassFraction, "he")),
+        "ch1.WyJub2RlIiwibjIiLCJtYXNzRnJhY3Rpb24iLCJoZSJd"
+    );
+    assert_eq!(
+        make_channel_id(ChannelEntity::Node, "n2", "massFraction"),
+        None
+    );
+    assert_eq!(
+        make_component_channel_id(ChannelEntity::Node, "n2", "pressure", "he"),
+        None
+    );
+    assert_eq!(
+        make_component_channel_id(ChannelEntity::Branch, "b1", "massFraction", "he"),
+        None
+    );
+    assert_eq!(
+        make_component_channel_id(ChannelEntity::Node, "n2", "massFraction", "he"),
+        Some(comp("n2", ChannelField::MassFraction, "he"))
+    );
+}

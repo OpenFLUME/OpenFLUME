@@ -36,6 +36,7 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, kind: &PartKind) {
         PartKind::Place(PlaceKind::Solid) => GlyphSpec::SolidNode { ambient: false },
         PartKind::Place(PlaceKind::Ambient) => GlyphSpec::SolidNode { ambient: true },
         PartKind::Place(PlaceKind::Note) => GlyphSpec::Note,
+        PartKind::Place(PlaceKind::Tank) => GlyphSpec::Tank,
         PartKind::Conductor(k) => GlyphSpec::Conductor {
             kind: k.as_str().to_string(),
         },

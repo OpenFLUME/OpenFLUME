@@ -1,0 +1,36 @@
+name: Docs site on release
+
+# The documentation site https://openflume.github.io/ is built from site/ and
+# docs/ of this repository's main branch by the deploy workflow of
+# OpenFLUME/openflume.github.io, hourly. A release tag vX.Y.Z (on main)
+# starts that workflow at once, so the release's documentation goes live with
+# the release.
+#
+# GITHUB_TOKEN cannot start a workflow in another repository. The secret
+# SITE_DEPLOY_TOKEN is a fine-grained personal access token with
+# "Actions: Read and write" on OpenFLUME/openflume.github.io only
+# (docs/dev/releasing.md). Without it the job skips with a notice and the
+# hourly build deploys the site within the hour.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the site deploy of OpenFLUME/openflume.github.io
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::The SITE_DEPLOY_TOKEN secret is not set (docs/dev/releasing.md); the hourly build deploys the site within the hour."
+            exit 0
+          fi
+          gh workflow run deploy.yml --repo OpenFLUME/openflume.github.io --ref main
+          echo "Started the site deploy for $GITHUB_REF_NAME: https://github.com/OpenFLUME/openflume.github.io/actions/workflows/deploy.yml" >> "$GITHUB_STEP_SUMMARY"

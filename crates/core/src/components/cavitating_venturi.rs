@@ -38,9 +38,11 @@ impl CavitatingVenturi {
         }
     }
 
-    /// Mass flow \[kg/s\].  A fluid without an EOS (no vapour-pressure curve)
-    /// yields 0; a failed saturation-pressure or density evaluation is an
-    /// `Err`.
+    /// Mass flow \[kg/s\].  A fluid without a vapor pressure
+    /// ([`FluidModel::has_vapor_pressure`]) yields 0; a failed
+    /// vapor-pressure or density evaluation is an `Err`.  `P_v` is the vapor
+    /// pressure of the fluid's condensable at the inlet temperature
+    /// ([`FluidModel::vapor_pressure`]).
     pub fn mass_flow(
         &self,
         p_up: f64,
@@ -51,11 +53,11 @@ impl CavitatingVenturi {
         if p_up <= 0.0 || t_up <= 0.0 {
             return Ok(0.0);
         }
-        if !fluid.capabilities().saturation {
+        if !fluid.has_vapor_pressure() {
             return Ok(0.0);
         }
 
-        let pv = fluid.saturation_pressure(t_up)?;
+        let pv = fluid.vapor_pressure(t_up)?;
         let rho = fluid.density(p_up, t_up)?;
         let dp = p_up - p_down;
         let dp_cav = p_up - pv;

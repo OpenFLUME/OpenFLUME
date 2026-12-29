@@ -10,10 +10,13 @@ use std::path::Path;
 use openflume_core::config::decode_network_config;
 use serde_json::Value;
 
-/// Objects that are maps by design: register values and the fluid `params`
-/// bags, whose keys validation checks per model.
+/// Objects that are maps by design: register values, the fluid `params`
+/// bags, whose keys validation checks per model, and a node's composition
+/// keyed by species or component.
 fn is_open_map(pointer: &str) -> bool {
     pointer == "/registers"
+        || pointer.ends_with("/partialPressures")
+        || pointer.ends_with("/massFractions")
         || pointer
             .strip_suffix("/params")
             .is_some_and(|spec| spec == "/fluid" || spec.starts_with("/fluids/"))

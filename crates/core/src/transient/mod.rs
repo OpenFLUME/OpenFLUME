@@ -32,7 +32,7 @@ use crate::schema::{
     HookEvent, NetworkConfig, ResolvedNetworkConfig, TimeStepping, TransientResult,
 };
 use crate::solver::context::{
-    build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_config,
+    build_logic_scope, build_solver_context_resolved, create_initial_state, resolve_valid_config,
 };
 use crate::solver::step::{CancelToken, SolveStepResult, solve_state_step};
 use crate::solver::step_controls::{StepControls, transient_step_controls};
@@ -136,11 +136,14 @@ pub fn fixed_step_count(end_time: f64, dt: f64) -> Result<usize, TransientStepCo
 /// Solve a transient network from t = 0 to `settings.endTime`
 /// (`solveTransient`).  Backward-Euler time integration with a coupled
 /// Newton–Raphson solve at every step.
+///
+/// A model that [`validate_network`](crate::validate::validate_network)
+/// rejects is refused with [`SolverError::InvalidModel`].
 pub fn solve_transient(
     input: &NetworkConfig,
     options: TransientOptions<'_>,
 ) -> SolverResult<TransientResult> {
-    let config = resolve_config(input, "solveTransient")?;
+    let config = resolve_valid_config(input, "solveTransient")?;
     let end_time = match config.settings.end_time {
         Some(e) if e > 0.0 => e,
         _ => {
@@ -257,6 +260,12 @@ impl Run {
         prev: &StepState,
         cancel: Option<&CancelToken>,
     ) -> SolverResult<SolveStepResult> {
+        // A valve shut at t passes no flow: start its row at its root.
+        for (j, b) in self.ctx.branches.iter().enumerate() {
+            if b.component.closed(Some(t)) {
+                state.mdots[j] = 0.0;
+            }
+        }
         let mut opts = self.controls.options();
         opts.dt = Some(dt);
         opts.t = Some(t);

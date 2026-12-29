@@ -106,7 +106,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
     let all_converged = results.iter().all(|r| r.converged);
     let max_leak = max_of(&results.iter().map(|r| r.valve_leak).collect::<Vec<_>>());
 
-    let max_vs_analytic = fixed(100.0 * max_of(&vs_analytic), 2);
+    let max_vs_analytic = exponential(100.0 * max_of(&vs_analytic), 1);
     let slots = vec![
         max_vs_analytic,
         pct(min_of(&vs_paper), 1),

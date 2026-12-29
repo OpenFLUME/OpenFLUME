@@ -23,7 +23,8 @@ use indexmap::IndexMap;
 
 use crate::solver::conductor_h::{HMap, effective_h};
 use crate::solver::interfaces::positions_in;
-use crate::solver::types::{ConductorKind, SolverContext, SolverResult, StepState};
+use crate::solver::thermal::WallResponse;
+use crate::solver::types::{ConductorKind, SolverContext, SolverResult, StepState, TempRef};
 
 use super::real_fluid_energy::add_pump_work;
 
@@ -175,6 +176,7 @@ pub(super) fn update_legacy_node(
     state: &mut StepState,
     x: &[f64],
     h_map: &HMap,
+    wall: Option<&WallResponse>,
     node: usize,
     p_curr: f64,
     tn_start: f64,
@@ -194,7 +196,7 @@ pub(super) fn update_legacy_node(
     };
     let cp = props.cp(state, node, p_curr, t_curr)?;
     let rho_curr = props.density(state, node, p_curr, t_curr)?;
-    let (conv_coeff, conv_rhs) = convection_coupling(ctx, state, h_map, node);
+    let conv = convection_coupling(ctx, state, h_map, wall, node);
     let balance = NodeBalance {
         ctx,
         state,
@@ -205,8 +207,9 @@ pub(super) fn update_legacy_node(
         t_curr,
         cp,
         rho_curr,
-        conv_coeff,
-        conv_rhs,
+        conv_coeff: conv.coeff,
+        conv_rhs: conv.rhs,
+        conv_conductance: conv.conductance,
     };
     let new_t = match dt {
         Some(dt) => balance.transient_temperature(dt, tn_start, prev_state)?,
@@ -222,16 +225,25 @@ pub(super) fn update_legacy_node(
 }
 
 /// Convection into the node, as the linear form `Σ h·A·(T_other − T_node)`:
-/// returns `(Σ h·A [W/K], Σ h·A·T_other [W])`.
+/// returns `(Σ h·A [W/K], Σ h·A·T_other [W])`.  A solid unknown the wall
+/// response covers is read through it, `T_s = T_base + Σ S_g·(T_g − T_g0)`,
+/// with the node's own temperature kept implicit: its term moves into the
+/// coefficient as `h·A·(1 − S_own)`, the other fluid nodes enter at their
+/// current temperatures.
 fn convection_coupling(
     ctx: &SolverContext,
     state: &StepState,
     h_map: &HMap,
+    wall: Option<&WallResponse>,
     node: usize,
-) -> (f64, f64) {
+) -> ConvectionCoupling {
     let n = &ctx.nodes[node];
-    let mut conv_coeff = 0.0;
-    let mut conv_rhs = 0.0;
+    let own = wall.and_then(|w| w.slot(node));
+    let mut c = ConvectionCoupling {
+        coeff: 0.0,
+        rhs: 0.0,
+        conductance: 0.0,
+    };
     for &k in &ctx.convection_conductors[node] {
         let cond = &ctx.conductors[k];
         let ConductorKind::Convection { area, .. } = cond.kind else {
@@ -243,10 +255,37 @@ fn convection_coupling(
             cond.from_ref
         };
         let g = effective_h(ctx, Some(h_map), k) * area;
-        conv_coeff += g;
-        conv_rhs += g * other.temperature(state);
+        c.conductance += g;
+        let solid = match other {
+            TempRef::Solid(s) => ctx.solid_index[s],
+            _ => None,
+        };
+        if let (Some(w), Some(own), Some(si)) = (wall, own, solid) {
+            let s_own = w.sensitivity(si, own);
+            let mut t_rest = w.t_base(si) - s_own * w.t_fluid0(own);
+            for (slot, &f) in w.fluid_nodes().iter().enumerate() {
+                if slot != own {
+                    t_rest += w.sensitivity(si, slot) * (state.node_t[f] - w.t_fluid0(slot));
+                }
+            }
+            c.coeff += g * (1.0 - s_own);
+            c.rhs += g * t_rest;
+        } else {
+            c.coeff += g;
+            c.rhs += g * other.temperature(state);
+        }
     }
-    (conv_coeff, conv_rhs)
+    c
+}
+
+/// The linear convection form of [`convection_coupling`].
+struct ConvectionCoupling {
+    /// Coefficient of the node's own temperature \[W/K\].
+    coeff: f64,
+    /// Heat rate independent of it \[W\].
+    rhs: f64,
+    /// Σ h·A \[W/K\]: zero when no convection reaches the node.
+    conductance: f64,
 }
 
 /// The inputs of one node's temperature balance, evaluated at the inner
@@ -266,6 +305,7 @@ struct NodeBalance<'a> {
     /// Convection coupling, see [`convection_coupling`].
     conv_coeff: f64,
     conv_rhs: f64,
+    conv_conductance: f64,
 }
 
 impl NodeBalance<'_> {
@@ -465,7 +505,7 @@ impl NodeBalance<'_> {
         // a dead end at its zero-flow root sees once a round-off ṁ ~ 1e-14 kg/s
         // happens to leave it (the next outer then evaluates ρ(P, 0 K) = ∞).
         // Hold T instead.
-        if sum_in == 0.0 && q == 0.0 && !branch_heat_in && conv_coeff == 0.0 {
+        if sum_in == 0.0 && q == 0.0 && !branch_heat_in && self.conv_conductance == 0.0 {
             return Ok(None);
         }
         let denom = sum_out * cp + conv_coeff;

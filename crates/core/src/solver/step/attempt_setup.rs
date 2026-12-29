@@ -9,7 +9,7 @@ use crate::fluids::FluidModelExt;
 use crate::js_compat::{js_max, js_min};
 use crate::schema::{ClosureFluidState, Globalization, JacobianKind, SteadySolverKind};
 use crate::solver::dof_map::{DofKind, DofMap, EnergyKind};
-use crate::solver::kernel::use_coupled_h_mode;
+use crate::solver::kernel::{MDOT_FD_FLOOR, use_coupled_h_mode};
 use crate::solver::props::{clamp_to_valid_ph_for, safe_internal_energy_ph, safe_state_ph};
 use crate::solver::types::{MomentumClosure, SolverContext, SolverResult, StepState};
 
@@ -162,8 +162,8 @@ pub(super) fn seed_node_enthalpies(ctx: &SolverContext, state: &mut StepState) -
     Ok(())
 }
 
-/// Warm start: the pressure and mass-flow entries of the unknown vector from
-/// the current state.  The energy entries (if any) are zero until
+/// Warm start: the pressure, mass-flow, interface, tank and mass-fraction entries
+/// of the unknown vector from the current state.  The energy entries (if any) are zero until
 /// [`seed_coupled_enthalpies`] / [`seed_extended_enthalpies`] set them.
 pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &DofMap) -> Vec<f64> {
     let mut x = vec![0.0; dof.n_var];
@@ -176,6 +176,15 @@ pub(super) fn initial_unknowns(ctx: &SolverContext, state: &StepState, dof: &Dof
     for k in 0..dof.n_iface {
         x[dof.position_col(k)] = state.iface_x[k];
     }
+    for (k, flows) in state.tank_flows.iter().enumerate() {
+        for (c, v) in dof.tank_flow_cols(k).into_iter().zip(flows) {
+            x[c] = *v;
+        }
+        if let Some(c) = dof.surface_col(k) {
+            x[c] = state.tank_surface_gas_p[k];
+        }
+    }
+    crate::solver::mixture::fill_mass_fractions(ctx, state, dof, &mut x);
     x
 }
 
@@ -198,6 +207,8 @@ pub(super) struct MassRowWeights {
     pub(super) weight: f64,
     /// Per-row weights of the merit norm; `None` when `weight == 1`.
     pub(super) per_row: Option<Vec<f64>>,
+    /// Largest |ṁ| of the warm start \[kg/s\].
+    flow_scale: f64,
 }
 
 impl MassRowWeights {
@@ -215,14 +226,21 @@ impl MassRowWeights {
                 MASS_ROW_REF_FLOW / js_max(flow_scale, MASS_ROW_REF_FLOW / MASS_ROW_WEIGHT_MAX),
             )
         };
-        // Rows whose residual is a mass flow: every nodal mass balance, plus the
-        // branch rows that impose ṁ directly (flow sources, cavitating venturis).
+        // Rows whose residual is a mass flow: every nodal mass and species mass
+        // balance, the tank complementarity and diffusion rows, plus the branch rows that impose ṁ directly (flow sources,
+        // cavitating venturis).
         let per_row: Option<Vec<f64>> = if weight == 1.0 {
             None
         } else {
             let mut w: Vec<f64> = (0..dof.n_var)
                 .map(|i| {
-                    if dof.kind_of(i) == DofKind::P {
+                    if matches!(
+                        dof.kind_of(i),
+                        DofKind::P
+                            | DofKind::MassFraction
+                            | DofKind::ExchangeFlow
+                            | DofKind::SurfaceGasPressure
+                    ) {
                         weight
                     } else {
                         1.0
@@ -244,7 +262,47 @@ impl MassRowWeights {
             }
             Some(w)
         };
-        MassRowWeights { weight, per_row }
+        MassRowWeights {
+            weight,
+            per_row,
+            flow_scale,
+        }
+    }
+
+    /// The flow \[kg/s\] the merit norm judges a mass row against:
+    /// MASS_ROW_REF_FLOW / weight (F below MASS_ROW_REF_FLOW).
+    pub(super) fn guard_flow(&self) -> f64 {
+        MASS_ROW_REF_FLOW / self.weight
+    }
+
+    /// Smallest finite-difference step of a mass-flow column \[kg/s\]:
+    /// [`MDOT_FD_FLOOR`]/`weight`, or [`MDOT_FD_FLOOR`] for a warm start at
+    /// rest.
+    ///
+    /// The step of a column is max(|ṁ|·1e-6, floor): a relative step on a
+    /// typical magnitude of the unknown (Dennis & Schnabel, *Numerical
+    /// Methods for Unconstrained Optimization and Nonlinear Equations*,
+    /// 1983, §5.4).  The legacy floor takes that magnitude as 1 kg/s.  A
+    /// forward difference of a row quadratic in ṁ (an orifice or turbulent
+    /// drop, ∝ ṁ|ṁ|) has the relative slope error h/(2|ṁ|), so in a network
+    /// whose flows are F ≪ 1 kg/s the 1e-6 kg/s floor misstates the stiffest
+    /// entry of the momentum row: at F = 5e-6 kg/s by 10 %, and the Newton
+    /// step then trades a watt of energy residual for hundreds of pascals of
+    /// momentum residual, no step reduces the merit norm, and the step
+    /// freezes at its warm start (issue #91).  Below MASS_ROW_REF_FLOW the
+    /// floor scales with the flow, like the mass-row weight: 1e-3·F, the
+    /// relative resolution the legacy floor has at MASS_ROW_REF_FLOW, a
+    /// slope error of at most 5e-4 at |ṁ| = F.  At or above
+    /// MASS_ROW_REF_FLOW the weight is 1 and the floor is the legacy one.
+    /// A warm start at rest carries no flow scale and keeps the legacy
+    /// floor, the zero-flow secant that gives a quadratic row a nonzero
+    /// slope at ṁ = 0.
+    pub(super) fn mdot_fd_floor(&self) -> f64 {
+        if self.flow_scale > 0.0 {
+            MDOT_FD_FLOOR / self.weight
+        } else {
+            MDOT_FD_FLOOR
+        }
     }
 }
 
@@ -288,7 +346,8 @@ pub(super) fn seed_extended_enthalpies(
 ) -> SolverResult<()> {
     for &node in &dof.energy_nodes {
         let n = &ctx.nodes[node];
-        let fluid = &ctx.node_fluid[node];
+        // A mixture node at the composition of the state its h belongs to.
+        let fluid = &ctx.fluid_of(cfg.prev_state.unwrap_or(state), node)?;
         let (h_prev, p_prev) = match cfg.prev_state {
             Some(p) => (p.h_or_nan(node), p.node_p[node]),
             None => (state.h_or_nan(node), state.node_p[node]),

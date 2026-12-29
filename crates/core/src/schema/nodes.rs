@@ -167,8 +167,16 @@ pub struct FluidNode {
     /// initial pressure.  Internal nodes, transient storage only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compliance: Option<f64>,
+    /// Composition: species mass fractions (`species`), or the mass
+    /// fractions of a `realMixture` node keyed by its component names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mass_fractions: Option<IndexMap<String, f64>>,
+    /// Initial composition of a `realMixture` node as component partial
+    /// pressures \[Pa\], keyed by component name, with `temperature`; the
+    /// node pressure is their sum, so `pressure` and `massFractions` are
+    /// absent (Dalton's law, `DaltonMixture::from_partial_pressures`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_pressures: Option<IndexMap<String, f64>>,
     /// Named fluid from `fluids`. Absent means the network default
     /// (`config.fluid`). A branch may connect two nodes only when they
     /// resolve to the same fluid.

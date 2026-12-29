@@ -1,5 +1,6 @@
 use std::any::Any;
 
+use super::valve::{effective_area, shut};
 use super::{BranchComponent, ComponentResult, ComponentSnapshot, DropContext};
 use crate::dual::Dual;
 use crate::js_compat::{js_max, js_min};
@@ -17,8 +18,9 @@ use crate::scalar::Scalar;
 /// `preload` is the spring's closing force at x = 0 (sets the cracking
 /// pressure ≈ preload / discArea, the ΔP at which the net force first turns
 /// positive). `position = x / stroke` in [0, 1] then drives the same
-/// effective-CdA orifice relation as Valve/CheckValve, with a floor so the
-/// Jacobian never singularizes fully shut.
+/// effective-CdA orifice relation as Valve. A seated poppet (x = 0) without
+/// `leakage` passes no flow, the shut valve of `Valve`: its momentum row is
+/// ṁ = 0. With `leakage` λ the seated poppet passes λ of its open flow.
 ///
 /// The ODE is integrated by `advance_state` — semi-implicit (symplectic)
 /// Euler with an inelastic hard stop at x = 0 and x = stroke — ONCE PER
@@ -52,6 +54,8 @@ pub struct DynamicCheckValve {
     pub x: f64,
     /// Poppet velocity \[m/s\]. Mutable, same lifecycle as `x`.
     pub v: f64,
+    /// Seated-poppet leakage as a fraction of the open C_d A, in (0, 1).
+    pub leakage: Option<f64>,
 }
 
 /// Value copy of the poppet state ([`BranchComponent::snapshot_state`]).
@@ -86,7 +90,15 @@ impl DynamicCheckValve {
             stroke,
             x: js_min(stroke, js_max(0.0, initial_position * stroke)),
             v: 0.0,
+            leakage: None,
         }
+    }
+
+    /// Set the seated-poppet leakage fraction (`None`: a seated poppet seals).
+    #[must_use]
+    pub fn with_leakage(mut self, leakage: Option<f64>) -> Self {
+        self.leakage = leakage;
+        self
     }
 
     /// Fractional opening in [0, 1], read by `pressure_drop`.
@@ -98,8 +110,10 @@ impl DynamicCheckValve {
         }
     }
 
+    /// The orifice drop at the effective area; unbounded when the poppet is
+    /// seated without `leakage` ([`BranchComponent::closed`]).
     pub fn drop_generic<S: Scalar>(&self, mdot: S, rho: S) -> S {
-        let eff_area = js_max(self.cd * self.area * self.position(), 1e-9);
+        let eff_area = effective_area(self.cd * self.area, self.position(), self.leakage);
         (mdot * mdot.abs()) / (rho * 2.0 * eff_area * eff_area)
     }
 }
@@ -143,6 +157,15 @@ impl BranchComponent for DynamicCheckValve {
 
     fn area(&self) -> Option<f64> {
         Some(self.area)
+    }
+
+    fn closed(&self, _t: Option<f64>) -> bool {
+        shut(self.cd * self.area, self.position(), self.leakage)
+    }
+
+    /// Seated at the start, the valve's flow is known: 0.
+    fn default_initial_mdot(&self) -> Option<f64> {
+        self.closed(None).then_some(0.0)
     }
 
     fn is_stateful(&self) -> bool {

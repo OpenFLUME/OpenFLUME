@@ -82,6 +82,12 @@ pub fn incomp_spec_errors(spec: &FluidSpec, named: Option<&str>) -> Vec<String> 
             ));
             return errors;
         }
+        IncompConcentration::NotANumber => {
+            errors.push(format!(
+                "{label}: params.{INCOMP_CONCENTRATION_PARAM} must be a number (a fraction, 0.4 for 40 %)"
+            ));
+            return errors;
+        }
     };
     let Err(e) = IncompCoolant::new(name, x) else {
         return errors;

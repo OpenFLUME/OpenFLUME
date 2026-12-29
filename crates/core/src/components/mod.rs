@@ -115,7 +115,9 @@ pub use heat_exchanger::{HeatExchanger, HeatExchangerSpec};
 pub use heated_pipe::HeatedPipe;
 pub use injector::{Injector, InjectorInlet};
 pub use nozzle::{IdealChamber, Nozzle, NozzleOperatingPoint};
-pub use orifice::{Orifice, critical_pressure_ratio, expansibility_y, orifice_kappa};
+pub use orifice::{
+    Orifice, critical_pressure_ratio, expansibility_y, flow_law_residual_pa, orifice_kappa,
+};
 pub use pipe::Pipe;
 pub use pump::{LOCKED_ROTOR_BLEND, LockedRotor, Pump, PumpSpeed};
 pub use rect_channel::{
@@ -248,6 +250,15 @@ pub trait BranchComponent: Send + Sync + fmt::Debug {
         _ctx: &DropContext<'_>,
     ) -> ComponentResult<Dual> {
         Err(ComponentError::NoDualPath(self.type_name()))
+    }
+
+    /// True when the branch passes no flow at time `t` (`None`: steady): a
+    /// valve at position 0 or a seated dynamic check valve, either without
+    /// `leakage`.  The solver then closes the momentum row with ṁ = 0 instead
+    /// of the pressure balance, and `pressure_drop` is unbounded.  Like
+    /// `pressure_drop`, a pure function of `t` and the frozen state.
+    fn closed(&self, _t: Option<f64>) -> bool {
+        false
     }
 
     /// Flow area \[m²\] (`area`).

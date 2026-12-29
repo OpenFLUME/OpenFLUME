@@ -48,7 +48,8 @@ pub fn validate_interfaces(config: &NetworkConfig) -> Vec<ValidationIssue> {
 
     let interfaces = config.interfaces.as_deref().unwrap_or(&[]);
     let any_compliance = config.nodes.iter().any(|n| n.compliance.is_some());
-    if !interfaces.is_empty() || any_compliance {
+    let any_tank = config.tanks.as_ref().is_some_and(|t| !t.is_empty());
+    if !interfaces.is_empty() || any_compliance || any_tank {
         let species = config.species.as_ref().is_some_and(|s| !s.names.is_empty());
         let fluid_front = config.conductors.iter().flatten().any(|c| {
             matches!(

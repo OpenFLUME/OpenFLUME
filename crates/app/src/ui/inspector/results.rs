@@ -5,7 +5,7 @@
 use egui::Ui;
 
 use crate::state::channel_explorer::format_channel_value;
-use crate::state::channels::{ChannelDescriptor, field_meta, resolve_channel_at};
+use crate::state::channels::{ChannelDescriptor, resolve_channel_at};
 use crate::state::selection_inspect::{channels_for_selection_in, has_inspectable_result};
 use crate::state::store::Store;
 use crate::ui::components as c;
@@ -76,8 +76,7 @@ pub fn show(ui: &mut Ui, store: &Store, inventory: Option<&[ChannelDescriptor]>)
             });
         }
         last = Some((&d.channel.entity, d.channel.id.as_str()));
-        let quantity =
-            field_meta(d.channel.entity, d.channel.field).map_or(d.label.as_str(), |m| m.label);
+        let quantity = d.channel.label();
         let v = resolve_channel_at(result.as_deref(), &d.channel, ti);
         let value = v.map_or("—".to_string(), |v| {
             format_channel_value(v, d.quantity, Some(units), sig)
@@ -85,7 +84,7 @@ pub fn show(ui: &mut Ui, store: &Store, inventory: Option<&[ChannelDescriptor]>)
         // Read-only values: the number right-aligned in its cell (tabular
         // figures), the unit after it, so the column lines up.
         let lw = size::INSPECTOR_LABEL_WIDTH.min(ui.available_width() * 0.5);
-        c::property_row(ui, quantity, lw, |ui| {
+        c::property_row(ui, &quantity, lw, |ui| {
             c::value(ui, &value, color::TEXT_PRIMARY);
         });
     }

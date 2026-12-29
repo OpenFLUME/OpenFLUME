@@ -371,10 +371,10 @@ mod time_table_specs_validation {
             err.contains("timeTable requires a transient solve time"),
             "{err}"
         );
-        // Steady solve bypassing validation, with ONLY a k time table
+        // Steady solve of the valid transient model (`solve --mode steady`),
+        // which validation in transient mode admits, with ONLY a k time table
         // (constant cp): the conductance read errors, naming the conductor.
         let mut doc = time_table_network();
-        doc["settings"] = json!({ "mode": "steady", "tolerance": 1e-6, "maxIterations": 50 });
         doc["solidNodes"] = json!([
             { "id": "s1", "type": "solid", "x": 0, "y": 5, "temperature": 300, "mass": 1, "cp": 100 },
             { "id": "amb", "type": "ambient", "x": 1, "y": 5, "temperature": 300 },

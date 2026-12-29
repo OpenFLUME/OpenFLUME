@@ -363,6 +363,62 @@ fn extension_cryo_tank_vent_control_transient_converges() {
     transient_converges("extension-cryo-tank-vent-control-transient");
 }
 
+/// The cryo vent closes and reopens under its controller, six times.  The
+/// tank has no other branch, so while the vent is shut its mass is sealed:
+/// the density holds from step to step to rounding (bound 1e-13 relative)
+/// while 400 W heat it.  A step is shut when the vent passes less than
+/// 1e-12 kg/s, and then it passes less than 1e-20 kg/s, rounding of the
+/// 5e-3 kg/s it passes open.
+#[test]
+fn the_shut_cryo_vent_seals_the_tank() {
+    let res = transient_converges("extension-cryo-tank-vent-control-transient");
+    let m = &res.branches["vent"].mdot;
+    let rho = &res.nodes["tank"].density;
+    let p = &res.nodes["tank"].pressure;
+    let mut shut = 0;
+    for k in 1..res.times.len() {
+        if m[k].abs() >= 1e-12 {
+            assert!(m[k] > 1e-3, "step {k}: {} kg/s", m[k]);
+            continue;
+        }
+        shut += 1;
+        assert!(m[k].abs() < 1e-20, "step {k}: {} kg/s", m[k]);
+        assert!(
+            (rho[k] / rho[k - 1] - 1.0).abs() < 1e-13,
+            "step {k}: ρ {} → {}",
+            rho[k - 1],
+            rho[k]
+        );
+        assert!(
+            p[k] > p[k - 1],
+            "step {k}: the heated sealed tank pressurizes"
+        );
+    }
+    assert!(shut > 60, "{shut}");
+}
+
+/// After the fast valve has closed (t ≥ 0.12 s) it passes nothing: the
+/// line rings against a shut end.  Zero to rounding of the 0.49 kg/s
+/// initial flow (bound 1e-15 relative).
+#[test]
+fn the_shut_water_hammer_valve_passes_no_flow() {
+    let res = transient_converges("water-hammer-accumulator");
+    let m = &res.branches["valve"].mdot;
+    let mut shut = 0;
+    for k in 0..res.times.len() {
+        if res.times[k] >= 0.12 {
+            shut += 1;
+            assert!(
+                m[k].abs() < 1e-15 * 0.491957,
+                "t {}: {} kg/s",
+                res.times[k],
+                m[k]
+            );
+        }
+    }
+    assert!(shut > 2700, "{shut}");
+}
+
 #[test]
 fn lh2_tank_no_vent_fill_transient_converges() {
     transient_converges("lh2-tank-no-vent-fill");
@@ -560,7 +616,11 @@ fn n2o_feed_flow_falls_with_run_tank_pressure() {
     for k in 2..m.len() {
         assert!(p[k] < p[k - 1] && m[k] < m[k - 1], "sample {k}");
     }
-    assert!(m[1] > 0.3 && *m.last().unwrap() < 0.27);
+    // The feed line draws saturated liquid (`draw.from: liquid`): 0.352 kg/s
+    // at 0.1 s falling to 0.320 kg/s at 4 s.  Without the draw the line
+    // carries the run tank's mixture (2 % quality at t = 0), and the flow is
+    // 0.343 and 0.254 kg/s.
+    assert!(m[1] > 0.34 && *m.last().unwrap() < 0.33);
 }
 
 #[test]
@@ -896,13 +956,16 @@ fn piston_tank_blowdown_expands_adiabatically_and_bottoms_out() {
     assert!(res.branches["injector"].mdot[last].abs() < 1e-3);
 }
 
-/// MESSENGER Mercury orbit insertion (user manual §7.28).  The run starts
-/// 200 s after LVA ignition; psi readings of the flight are from Wilson,
-/// Engelbrecht and Trela, AIAA 2012-4333, Fig. 10, and the loads from Wilson,
-/// Engelbrecht and Jaekle, AIAA 2013-3757, Table 1.  The helium tank wall is
-/// tied to the gas at the isothermal-wall limit.
+/// MESSENGER Mercury orbit insertion (user manual §7.28).  The run starts at
+/// LVA ignition from the pre-MOI pressures of Wilson, Engelbrecht and Trela,
+/// AIAA 2012-4333 (Wi12), Table 10, and the pre-MOI loads of Wilson,
+/// Engelbrecht and Jaekle, AIAA 2013-3757 (Wi13), Table 1; the in-burn psi
+/// readings are from Wi12 Fig. 10.  The helium tank wall is tied to the gas
+/// at the isothermal-wall limit.  Each regulator `maxCdA` passes Stanford
+/// Mu's 1.36 g/s rating for its 300 psi-class helium regulators from the
+/// 400 psig minimum inlet to the set point (manual §7.28).
 #[test]
-fn messenger_moi_burn_regulates_through_cutoff_with_the_isothermal_bottle_wall() {
+fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_bottle_wall() {
     const PSI: f64 = 6894.757293168;
     let res = transient_converges("messenger-dual-mode-propulsion-mercury-orbit-insertion");
     let t = &res.times;
@@ -915,63 +978,117 @@ fn messenger_moi_burn_regulates_through_cutoff_with_the_isothermal_bottle_wall()
             .map(|k| 0.5 * (m[k] + m[k - 1]) * (t[k] - t[k - 1]))
             .sum::<f64>()
     };
-    let cut = (0..t.len()).rfind(|&k| t[k] <= 634.0).unwrap();
+    let cut = (0..t.len()).rfind(|&k| t[k] <= 834.0).unwrap();
     let (set_f, set_o) = (283.8 * PSI, 282.9 * PSI);
+    // Lockup: the fuel line starts at 291.8 psi, above the set point, and the
+    // fuel regulator passes no flow (rounding of the locked row: 3.4e-20
+    // kg/s on the tables, 2.9e-19 kg/s on HEOS; bound 1e-15 kg/s, against
+    // 3.6e-4 kg/s regulating) until the line falls to the set point at
+    // 12.6 s.  The line never rises
+    // above its pre-MOI pressure.
+    for k in (0..t.len()).filter(|&k| t[k] < 12.5) {
+        assert!(
+            mdot("FREG")[k].abs() < 1e-15,
+            "t {} {}",
+            t[k],
+            mdot("FREG")[k]
+        );
+        assert!(p("fuelReg")[k] > set_f + 0.05 * PSI, "t {}", t[k]);
+    }
+    assert!(p("fuelReg").iter().all(|&x| x <= 291.8 * PSI + 1.0));
+    assert!(p("oxReg").iter().all(|&x| x <= 285.5 * PSI + 1.0));
     let walls = res.solid_nodes.as_ref().unwrap();
-    for k in (0..=cut).filter(|&k| t[k] >= 20.0) {
-        // Regulated: both outlets on their set points within 1 Pa through
-        // 600 s and within 0.3 psi to cutoff; the flight trace holds
-        // (Fig. 10).
-        let band = if t[k] <= 600.0 { 1.0 } else { 0.3 * PSI };
-        assert!((p("fuelReg")[k] - set_f).abs() < band, "t {}", t[k]);
-        assert!((p("oxReg")[k] - set_o).abs() < band, "t {}", t[k]);
-        // The fuel tanks swing with the 20 s swaps over 272.6-279.0 psi; the
-        // flight trace spans about 274-278 psi (Fig. 10).
-        for n in ["ft1Gas", "ft2Gas"] {
-            let x = p(n)[k] / PSI;
-            assert!((272.5..279.1).contains(&x), "{n} t {} {x} psi", t[k]);
+    for k in (0..t.len()).filter(|&k| t[k] >= 12.6) {
+        // Regulated: both outlets on their set points within 1 Pa from
+        // 12.6 s through cutoff and the trim, as the regulated pressures of
+        // Wi12 Fig. 10 hold to the end of the burn.  The outlets sit -0.12 Pa and +0.16 Pa
+        // from the psi set points, the 7-digit rounding of `setPressure` in
+        // the model; the bottle falls to 944.8 psia at cutoff.
+        for (n, s) in [("fuelReg", set_f), ("oxReg", set_o)] {
+            let d = p(n)[k] - s;
+            assert!(d.abs() < 1.0, "{n} t {} {} psi", t[k], d / PSI);
         }
-        let x = p("otGas")[k] / PSI;
-        assert!((274.5..275.5).contains(&x), "otGas t {} {x} psi", t[k]);
-        // Mixture ratio about the calibrated 0.843 (qualified box 0.8-0.9).
-        let mr = mdot("lvaOx")[k] / mdot("lvaFuel")[k];
-        assert!((0.83..0.86).contains(&mr), "t {} MR {mr}", t[k]);
         // Isothermal-wall limit: gas and wall nodes within 0.1 K.
         for w in walls.values() {
             assert!((w.temperature[k] - temp("heTank")[k]).abs() < 0.1);
         }
     }
-    // The bottle at cutoff: 1008.7 psia and 269.9 K (adiabatic bound:
-    // 840.6 psia, 227.5 K), just above the 1000 psia minimum operating
-    // pressure (Wiley, Dommer and Mosher, AIAA 2003-5078, Table 3).
+    for k in (0..=cut).filter(|&k| t[k] >= 220.0) {
+        // The fuel tanks swing with the 20 s swaps over 273.6-278.4 psi and
+        // OT holds 274.8-275.6 psi; the flight trace spans about 274-278 psi
+        // (Fig. 10).
+        for n in ["ft1Gas", "ft2Gas"] {
+            let x = p(n)[k] / PSI;
+            assert!((273.5..278.5).contains(&x), "{n} t {} {x} psi", t[k]);
+        }
+        let x = p("otGas")[k] / PSI;
+        assert!((274.7..275.7).contains(&x), "otGas t {} {x} psi", t[k]);
+    }
+    // Mixture ratio: 0.802 at ignition, where FT1 is 16.7 psi above OT, and
+    // 0.835-0.848 after 150 s, about the 0.843 the flows are sized to; the
+    // whole burn stays inside the 0.8-0.9 qualification box (Wi13).
+    for k in 1..=cut {
+        let mr = mdot("lvaOx")[k] / mdot("lvaFuel")[k];
+        assert!((0.80..0.85).contains(&mr), "t {} MR {mr}", t[k]);
+        if t[k] >= 150.0 {
+            assert!((0.835..0.849).contains(&mr), "t {} MR {mr}", t[k]);
+        }
+    }
+    // LVA thrust at the mean Isp, 316.1 s: 710.3 N at ignition and 682.8 N
+    // at 120 s, against the 709 N to 683.5 N of the MOI planning model over
+    // the first 2 min (McAdams et al., Johns Hopkins APL Tech. Dig. 34(1),
+    // 2017, p. 67): within 0.5 %.
+    let g0 = 9.80665;
+    let thrust = |k: usize| (mdot("lvaFuel")[k] + mdot("lvaOx")[k]) * g0 * 316.1;
+    let k120 = t.iter().position(|&x| x >= 120.0).unwrap();
+    assert!((thrust(1) / 709.0 - 1.0).abs() < 5e-3, "{}", thrust(1));
+    assert!(
+        (thrust(k120) / 683.5 - 1.0).abs() < 5e-3,
+        "{}",
+        thrust(k120)
+    );
+    // The bottle at cutoff: 944.8 psia and 263.4 K (adiabatic bound:
+    // 702.2 psia, 207.3 K), below the 1000 psia minimum operating pressure
+    // (Wiley, Dommer and Mosher, AIAA 2003-5078, Table 3).
     let (pc, tc) = (p("heTank")[cut] / PSI, temp("heTank")[cut]);
     assert!(
-        (pc - 1008.7).abs() < 1.0 && (tc - 269.9).abs() < 0.5,
+        (pc - 944.8).abs() < 1.0 && (tc - 263.4).abs() < 0.5,
         "{pc} psia {tc} K"
     );
-    // Oxidizer used over the whole burn: the 200 s before the run at the
-    // mean flow plus the run, against the 83.727 kg flight figure (Wi12
-    // p. 18): within 0.01 %.
-    let g0 = 9.80665;
-    let mean_ox = 680.8 / (316.1 * g0) * 0.843 / 1.843;
-    let ox = 200.0 * mean_ox + mass("lvaOx");
-    assert!((ox / 83.727 - 1.0).abs() < 1e-4, "ox {ox} kg");
+    // Oxidizer used over the run, 83.816 kg, against the 83.727 kg flight
+    // figure (Wi12 p. 18): 0.106 % high, bound 0.15 %.  Exemption from the
+    // 0.1 % bound of the lower-bound regulator sizing (83.810 kg, 0.099 %):
+    // with the rated capacity OREG holds OT at its set pressure to cutoff
+    // instead of sagging 2.1 psi after 750 s, so the LVA draws 6 g more
+    // oxidizer (docs/dev/verification-record.md). The bound checks agreement
+    // with flight, not solver accuracy.
+    let ox = mass("lvaOx");
+    assert!((ox / 83.727 - 1.0).abs() < 1.5e-3, "ox {ox} kg");
     // The four C thrusters fire the 27 s trim at 22 N / (g0 230 s).
     let c = 22.0 / (230.0 * g0);
     for b in ["C1", "C2", "C3", "C4"] {
         assert!((mass(b) / (27.0 * c) - 1.0).abs() < 0.01, "{b}");
     }
-    // End loads against the post-MOI loads of Wi13 Table 1: oxidizer 7.68
-    // kg against 7.7 kg (bound 1 %); fuel 48.5 kg against 47.0 kg (3.1 %
-    // high, bound 3.5 %), high by the settle, refill and tweak draws the
-    // model leaves out.
+    // End loads against the post-MOI loads of Wi13 Table 1: oxidizer 7.59
+    // kg against 7.7 kg (1.4 % low, bound 1.5 %: the 91.4 kg pre-MOI load
+    // less the 83.727 kg used is 7.67 kg); fuel 48.1 kg against 47.0 kg
+    // (2.3 % high, bound 3 %), high by the settle, refill and tweak draws
+    // the model leaves out.
     let ifc = res.interfaces.as_ref().unwrap();
     let last = t.len() - 1;
     let ot = ifc["OT"].volume_to[last] * 1433.0;
     let fuel = (ifc["FT1"].volume_to[last] + ifc["FT2"].volume_to[last]) * 1003.7;
-    assert!((ot / 7.7 - 1.0).abs() < 0.01, "OT {ot} kg");
-    assert!(fuel > 47.0 && fuel / 47.0 - 1.0 < 0.035, "fuel {fuel} kg");
+    assert!((ot / 7.7 - 1.0).abs() < 0.015, "OT {ot} kg");
+    assert!(fuel > 47.0 && fuel / 47.0 - 1.0 < 0.03, "fuel {fuel} kg");
     assert!(ifc.values().all(|i| i.bottomed_out.iter().all(|b| !b)));
+    // The twelve MR-111C valves stay closed: no flow beyond the rounding of
+    // the linear solve, 2.5e-24 kg/s on the tables and on HEOS
+    // (bound 1e-23 kg/s, against 2.04e-3 kg/s rated).
+    for b in [
+        "A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "P1", "P2", "S1", "S2",
+    ] {
+        assert!(mdot(b).iter().all(|m| m.abs() < 1e-23), "{b}");
+    }
 }
 
 #[test]
@@ -984,7 +1101,7 @@ fn no_shipped_example_or_variant_sets_a_tolerance_below_real_fluid_rounding() {
         .iter()
         .map(|e| e["slug"].as_str().unwrap())
         .collect();
-    assert_eq!(slugs.len(), 28);
+    assert_eq!(slugs.len(), 31);
     for slug in slugs {
         let base = example(slug);
         assert!(solver_settings_warnings(&base).is_empty(), "{slug}");

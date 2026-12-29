@@ -44,6 +44,7 @@ macro_rules! example {
 
 example!(
     "lh2-tank-no-vent-fill",
+    "lh2-tank-no-vent-fill-two-zone-tank",
     "entrapped-air-line",
     "water-water-counterflow-heat-exchanger",
     "lox-rp-1-thruster-combustor",

@@ -25,18 +25,18 @@
 <text x="366" y="416" text-anchor="middle" font-size="12.5">Panels from the chain inlet (0 is the main inlet)</text>
 <text x="20" y="209" text-anchor="middle" font-size="12.5" transform="rotate(-90 20 209)">Panel main outlet temperature [F]</text>
 <path d="M76.0,63.5 L221.0,179.6 L366.0,255.1 L511.0,301.8 L656.0,331.2" fill="none" stroke="#9db8d8" stroke-width="1.8" stroke-dasharray="4 3"/>
-<path d="M76.0,63.5 L221.0,184.3 L366.0,261.0 L511.0,307.3 L656.0,335.9" fill="none" stroke="#5b88c0" stroke-width="1.8" stroke-dasharray="2 3"/>
-<path d="M76.0,63.5 L221.0,182.7 L366.0,259.0 L511.0,305.4 L656.0,334.3" fill="none" stroke="#1f5fa8" stroke-width="1.8"/>
+<path d="M76.0,63.5 L221.0,184.3 L366.0,261.0 L511.0,307.3 L656.0,335.8" fill="none" stroke="#5b88c0" stroke-width="1.8" stroke-dasharray="2 3"/>
+<path d="M76.0,63.5 L221.0,182.7 L366.0,259.0 L511.0,305.4 L656.0,334.2" fill="none" stroke="#1f5fa8" stroke-width="1.8"/>
 <circle cx="76" cy="63.46428571428578" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="221" cy="182.70070501268378" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="366" cy="258.99549741475823" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="511" cy="305.4351799229401" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="656" cy="334.28122048303317" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="221" cy="182.6697736061575" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="366" cy="258.9560794687204" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="511" cy="305.3980544656188" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="656" cy="334.2498472902633" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
 <circle cx="76" cy="63.46428571428578" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="221" cy="181.7413552160301" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="366" cy="256.72846338299576" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="511" cy="304.30763484267754" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
-<circle cx="656" cy="333.68353106807007" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="221" cy="181.710509973068" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="366" cy="256.68928201871205" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="511" cy="304.2703173821104" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
+<circle cx="656" cy="333.6518857595355" r="3.4" fill="none" stroke="#1f5fa8" stroke-width="1.4"/>
 <path d="M76.0,63.5 L221.0,186.6 L366.0,263.8 L511.0,309.8 L656.0,338.0" fill="none" stroke="#1e8449" stroke-width="1.8"/>
 <polygon points="76,60.06428571428578 72.6,66.86428571428578 79.4,66.86428571428578" fill="none" stroke="#1e8449" stroke-width="1.4"/>
 <polygon points="221,183.1684780694029 217.6,189.96847806940292 224.4,189.96847806940292" fill="none" stroke="#1e8449" stroke-width="1.4"/>

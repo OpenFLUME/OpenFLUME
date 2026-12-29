@@ -112,6 +112,59 @@ fn hem_reference_agrees_with_supercritical_and_gaseous_data_within_4_percent_med
     }
 }
 
+// ---- the two-phase restriction law ----------------------------------------------------
+
+#[test]
+fn the_two_phase_restriction_law_equals_the_hem_reference_on_every_usable_nozzle_point() {
+    // The law an `orifice` or `valve` uses for a two-phase inlet, against the
+    // independent scan-and-refine reference on the same EOS (HEOS), from every
+    // usable stagnation state: 326 points, subcooled liquid to gas.  Both
+    // resolve the flat maximum to far below 1e-6 relative (measured: 9.4e-8).
+    for p in usable_nozzle() {
+        let g = hem_closure_flux(p.fluid.name(), p.p0, p.t0).unwrap();
+        let r = hem_critical_flux(p.fluid.name(), p.p0, p.t0).unwrap().g;
+        assert!(
+            (g / r - 1.0).abs() < 1e-6,
+            "{} {}: {g} vs {r} kg/(m²·s)",
+            p.source,
+            p.reading
+        );
+    }
+}
+
+#[test]
+fn the_two_phase_restriction_law_against_the_nasa_nozzle_data_by_inlet_regime() {
+    // G*/G_measured with C_d = 1 (the papers' ideal-throat comparison).
+    // Regression sentinels around the measured agreement: medians 1.058
+    // (subcooled), 0.968 (near-saturated), 1.029 (supercritical), 1.031
+    // (gas), each held to ±0.01; the ranges to ±0.01 at both ends.  Near
+    // saturation the measured flux exceeds HEM down to a ratio of 0.558, the
+    // documented non-equilibrium disagreement.
+    let expected = [
+        (INLET_REGIMES[0], 1.058, 0.969, 1.166),
+        (INLET_REGIMES[1], 0.968, 0.558, 1.146),
+        (INLET_REGIMES[2], 1.029, 0.981, 1.213),
+        (INLET_REGIMES[3], 1.031, 0.940, 1.042),
+    ];
+    let pts = usable_nozzle();
+    for (reg, median, lo, hi) in expected {
+        let ratios: Vec<f64> = pts
+            .iter()
+            .filter(|p| regime_of(p) == reg)
+            .map(|p| CD_NOZZLE * hem_closure_flux(p.fluid.name(), p.p0, p.t0).unwrap() / p.g)
+            .collect();
+        let h = ratio_stats(&ratios).unwrap();
+        assert!(
+            (h.median - median).abs() < 0.01,
+            "{}: median {}",
+            reg.as_str(),
+            h.median
+        );
+        assert!((h.min - lo).abs() < 0.01, "{}: min {}", reg.as_str(), h.min);
+        assert!((h.max - hi).abs() < 0.01, "{}: max {}", reg.as_str(), h.max);
+    }
+}
+
 // ---- closure solves ------------------------------------------
 
 fn predict_all(pts: &[ChokedFlowPoint], closure: Option<ClosureName>) -> Vec<ChokedFlowResult> {

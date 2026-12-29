@@ -321,6 +321,12 @@ fn hit_test(scene: &Scene, world: Pos2, zoom: f32, kind_filter_edges: bool) -> O
             }
         }
     }
+    // A tank's glyph round its two zones, under everything drawn in it.
+    for t in scene.tanks.iter().rev() {
+        if scene.tank_rect(t).is_some_and(|r| r.contains(world)) {
+            return Some(Hit::Tank(t.id.clone()));
+        }
+    }
     for g in scene.groups.iter().rev() {
         if g.rect().contains(world) {
             return Some(Hit::Group(g.id.clone()));
@@ -409,6 +415,7 @@ fn select_hit(store: &mut Store, scene: &Scene, hit: &Hit, additive: bool) {
         Hit::Conductor(id) => Selection::Conductor(id.clone().into()),
         Hit::Interface(id) => Selection::Interface(id.clone().into()),
         Hit::Shaft(id) => Selection::Shaft(id.clone()),
+        Hit::Tank(id) => Selection::Tank(id.clone().into()),
     };
     store.set_selection(sel);
 }
@@ -430,6 +437,16 @@ fn selected_item_keys(store: &Store, scene: &Scene) -> Vec<String> {
                     && !keys.iter().any(|v| *v == *id)
                 {
                     keys.push(id.to_string());
+                }
+            }
+        }
+        // A selected tank moves as its two zones.
+        Selection::Tank(id) => {
+            if let Some(t) = store.config().tanks.iter().flatten().find(|t| &t.id == id) {
+                for zone in [&t.liquid, &t.ullage] {
+                    if !keys.iter().any(|v| *v == *zone) {
+                        keys.push(zone.to_string());
+                    }
                 }
             }
         }
@@ -590,6 +607,12 @@ pub fn show(
                 .iter()
                 .find(|s| s.id == req.id)
                 .map(|s| scene.shaft_geometry(s).0),
+            EntityKind::Tank => scene
+                .tanks
+                .iter()
+                .find(|t| t.id == req.id)
+                .and_then(|t| scene.tank_rect(t))
+                .map(|r| r.center()),
             EntityKind::Branch | EntityKind::Conductor | EntityKind::Interface => scene
                 .edges
                 .iter()
@@ -729,7 +752,9 @@ pub fn show(
                 });
             } else {
                 match hit_test(&scene, world, view.zoom, false) {
-                    Some(hit @ (Hit::Node(_) | Hit::Group(_) | Hit::Note(_))) if !any_tool => {
+                    Some(hit @ (Hit::Node(_) | Hit::Group(_) | Hit::Note(_) | Hit::Tank(_)))
+                        if !any_tool && store.view.tank_pick.is_none() =>
+                    {
                         let id = hit.id().to_string();
                         let already = selected_item_keys(store, &scene).contains(&id);
                         if !already {
@@ -900,6 +925,28 @@ pub fn show(
                 None => store.set_hx_pick(None),
                 Some(_) => st.connect_error = Some(crate::state::hx_ui::PICK_A_BRANCH.to_string()),
             }
+        } else if store.view.tank_pick.is_some() {
+            // A tank wall band waits for its solid node or a conductor.
+            match hit {
+                Some(Hit::Node(id) | Hit::Conductor(id)) => {
+                    if let Err(e) = store.tank_pick_click(&id) {
+                        st.connect_error = Some(e);
+                    }
+                }
+                None => store.set_tank_pick(None),
+                Some(_) => {
+                    let slot = store.view.tank_pick.as_ref().map(|p| p.slot);
+                    st.connect_error = Some(
+                        match slot {
+                            Some(crate::state::tank_ui::BandSlot::Solid) => {
+                                crate::state::tank_ui::PICK_A_SOLID
+                            }
+                            _ => crate::state::tank_ui::PICK_A_CONDUCTOR,
+                        }
+                        .to_string(),
+                    );
+                }
+            }
         } else if store.view.shaft_tool {
             // The shaft tool takes machines; a shaft picks which one they join.
             match hit {
@@ -954,6 +1001,7 @@ pub fn show(
                 | Hit::Conductor(_)
                 | Hit::Interface(_)
                 | Hit::Shaft(_)
+                | Hit::Tank(_)
                 | Hit::Node(_)),
             ) => {
                 if !selected_item_keys(store, &scene).contains(&hit.id().to_string())
@@ -963,6 +1011,7 @@ pub fn show(
                             Hit::Conductor(_) => EntityKind::Conductor,
                             Hit::Interface(_) => EntityKind::Interface,
                             Hit::Shaft(_) => EntityKind::Shaft,
+                            Hit::Tank(_) => EntityKind::Tank,
                             _ => EntityKind::Node,
                         },
                         hit.id(),
@@ -1432,12 +1481,14 @@ fn keys(
             || store.view.interface_tool.is_some()
             || store.view.shaft_tool
             || store.view.hx_pick.is_some()
+            || store.view.tank_pick.is_some()
         {
             store.set_branch_tool(None);
             store.set_conductor_tool(None);
             store.set_interface_tool(None);
             store.set_shaft_tool(false);
             store.set_hx_pick(None);
+            store.set_tank_pick(None);
         } else if st.connect_error.is_some() {
             st.connect_error = None;
         }

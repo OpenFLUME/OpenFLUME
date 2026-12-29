@@ -32,6 +32,11 @@ differences are the rapidjson parse described below. CoolProp's current `master`
 values. The packer drops documentation-only keys (`BibTeX`, `_note`,
 `description`, `max_abs_error_units`, …) that the solver never reads.
 
+`NitrousOxide.json` has no `TRANSPORT` block. The nitrous oxide viscosity
+and conductivity models (NISTIR 8209, doi:10.6028/NIST.IR.8209) are
+defined in `src/transport.rs` (`TransportData::nitrous_oxide`) and are not
+part of this file, whose bytes and SHA-256 stay CoolProp's.
+
 CoolProp and its fluid files are MIT licensed. Copyright (c) 2012-2018 Ian H.
 Bell and other CoolProp developers; the full notice is in
 [`../LICENSE-CoolProp`](../LICENSE-CoolProp).

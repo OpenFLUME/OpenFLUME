@@ -1,4 +1,5 @@
-//! Modal dialogs: confirm, New model, Repeat, Split and the issues popover.
+//! Modal dialogs: confirm, New model, Repeat, Split, New two-zone tank and the
+//! issues popover.
 //! Escape cancels, Enter accepts (when no text field has focus), and the modal
 //! backdrop keeps Tab inside the dialog.
 
@@ -253,6 +254,106 @@ pub fn repeat(ctx: &egui::Context, store: &mut Store, st: &mut RepeatDialogState
         });
     });
     keep && !m.should_close()
+}
+
+/// The New two-zone tank dialog (open while `store.view.new_tank` is set):
+/// the values a tank needs and the editor does not choose.  Returns `true`
+/// while it stays open.
+pub fn new_tank(ctx: &egui::Context, store: &mut Store) -> bool {
+    let unit = store
+        .prefs
+        .units
+        .unit(crate::state::units::QuantityKind::HeatTransferCoeff)
+        .symbol;
+    let Some(mut pending) = store.view.new_tank.clone() else {
+        return false;
+    };
+    let mut keep = true;
+    let mut create = false;
+    let m = crate::ui::surface::modal_dialog(
+        ctx,
+        Id::unique("new-tank-dialog"),
+        crate::ui::tokens::space::m(crate::ui::tokens::space::S05),
+    )
+    .show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.heading("New two-zone tank");
+        ui.label(
+            RichText::new(
+                "A liquid node, an ullage node and the tank over them. Enter the fill limits, \
+                 the heat-transfer coefficients of the liquid surface and the acceleration \
+                 along the tank axis: they depend on your case and have no default.",
+            )
+            .small()
+            .color(theme::TEXT_3),
+        );
+        egui::Grid::new("new-tank-grid")
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                for (label, text) in [
+                    ("Lower fill limit", &mut pending.draft.min_fill),
+                    ("Upper fill limit", &mut pending.draft.max_fill),
+                ] {
+                    ui.label(label);
+                    crate::ui::components::text_edit(
+                        ui,
+                        TextEdit::singleline(text).hint_text("0 to 1"),
+                        120.0,
+                    );
+                    ui.end_row();
+                }
+                for (label, text) in [
+                    (
+                        format!("Liquid-side h ({unit})"),
+                        &mut pending.draft.liquid_h,
+                    ),
+                    (format!("Vapor-side h ({unit})"), &mut pending.draft.vapor_h),
+                ] {
+                    ui.label(label);
+                    crate::ui::components::text_edit(ui, TextEdit::singleline(text), 120.0);
+                    ui.end_row();
+                }
+                ui.label("Acceleration (m/s²)");
+                crate::ui::components::text_edit(
+                    ui,
+                    TextEdit::singleline(&mut pending.draft.acceleration)
+                        .hint_text("9.80665 at standard gravity"),
+                    120.0,
+                );
+                ui.end_row();
+            });
+        ui.label(
+            RichText::new(
+                "The new nodes start half full (0.1 m³ each) at 101325 Pa, saturated. Set the \
+                 fluid, pressure and volumes on the nodes; the tank panel edits the geometry \
+                 and the wall bands.",
+            )
+            .small()
+            .color(theme::TEXT_3),
+        );
+        if let Some(e) = &pending.error {
+            ui.label(RichText::new(e).color(theme::DANGER));
+        }
+        ui.add_space(space::S03);
+        ui.horizontal(|ui| {
+            if icon_text_button(ui, Icon::Close, "Cancel").clicked() {
+                keep = false;
+            }
+            let go = icon_text_button_kind(ui, ButtonKind::Primary, Icon::Check, "Create tank")
+                .clicked();
+            create = go || ui.input(|i| i.key_pressed(Key::Enter));
+        });
+    });
+    if !keep || m.should_close() {
+        store.view.new_tank = None;
+        return false;
+    }
+    store.view.new_tank = Some(pending);
+    if create {
+        return store.confirm_new_tank().is_none();
+    }
+    true
 }
 
 pub struct SplitDialogState {

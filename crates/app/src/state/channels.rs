@@ -3,14 +3,17 @@
 //! run, the scalar `mdot` of branch `b1` in a steady one.  This is the single
 //! source of truth for plotting, canvas colouring, tables and CSV export.
 //!
-//! * [`ChannelId`] is `(entity, id, field)`.  Non-numeric fields (phase,
-//!   regime, mass fractions, step residuals, stats) are deliberately not
-//!   channels.
+//! * [`ChannelId`] is `(entity, id, field)`, plus the mixture component of
+//!   a composition field (mass and mole fraction, partial pressure,
+//!   condensate fraction), one channel per component a node's result
+//!   carries.  Non-numeric fields (phase, regime, step residuals, stats) are
+//!   deliberately not channels.
 //! * [`channel_key`] / [`parse_channel_key`] are a reversible, collision-free
 //!   string encoding (`ch1.` + base64url of the JSON `[entity, id, field]`):
 //!   element ids are arbitrary user text, so the payload is never split on
 //!   separators.  The keys are the ones OpenFLUME 0.4 writes, so its saved
-//!   plots open.
+//!   plots open; a composition channel appends its component
+//!   (`[entity, id, field, component]`).
 //! * [`list_channels`] inventories the channels actually present in a result
 //!   (absent optional fields are skipped); [`resolve_channel`] /
 //!   [`resolve_channel_at`] never panic and apply one non-finite policy:
@@ -25,7 +28,10 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
-use openflume_core::schema::{NetworkConfig, SteadyResult, TransientResult};
+use indexmap::IndexMap;
+use openflume_core::schema::{
+    NetworkConfig, SteadyNodeResult, SteadyResult, TransientNodeResult, TransientResult,
+};
 use serde_json::json;
 
 use super::selection::Selection;
@@ -40,15 +46,17 @@ pub enum ChannelEntity {
     Conductor,
     Interface,
     Shaft,
+    Tank,
 }
 
-pub const ENTITY_KINDS: [ChannelEntity; 6] = [
+pub const ENTITY_KINDS: [ChannelEntity; 7] = [
     ChannelEntity::Node,
     ChannelEntity::Branch,
     ChannelEntity::SolidNode,
     ChannelEntity::Conductor,
     ChannelEntity::Interface,
     ChannelEntity::Shaft,
+    ChannelEntity::Tank,
 ];
 
 impl ChannelEntity {
@@ -60,6 +68,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => "conductor",
             ChannelEntity::Interface => "interface",
             ChannelEntity::Shaft => "shaft",
+            ChannelEntity::Tank => "tank",
         }
     }
 
@@ -76,6 +85,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => ChannelField::HeatRate,
             ChannelEntity::Interface => ChannelField::Position,
             ChannelEntity::Shaft => ChannelField::ShaftSpeed,
+            ChannelEntity::Tank => ChannelField::FillFraction,
         }
     }
 
@@ -88,6 +98,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => "Conductors",
             ChannelEntity::Interface => "Interfaces",
             ChannelEntity::Shaft => "Shafts",
+            ChannelEntity::Tank => "Tanks",
         }
     }
 
@@ -99,6 +110,7 @@ impl ChannelEntity {
             ChannelEntity::Conductor => Selection::Conductor(id.into()),
             ChannelEntity::Interface => Selection::Interface(id.into()),
             ChannelEntity::Shaft => Selection::Shaft(id.into()),
+            ChannelEntity::Tank => Selection::Tank(id.into()),
         }
     }
 }
@@ -127,6 +139,8 @@ pub enum ChannelField {
     VolumetricFlow,
     MassFlux,
     DynamicPressure,
+    DrawnEnthalpy,
+    DrawnQuality,
     Reynolds,
     Mach,
     CapillaryFill,
@@ -161,11 +175,34 @@ pub enum ChannelField {
     LossTorque,
     NetTorque,
     ShaftPower,
+    // two-zone tanks
+    FillFraction,
+    Level,
+    InterfaceArea,
+    SurfaceTemperature,
+    SurfaceVaporPressure,
+    EvaporationRate,
+    SeparationRate,
+    RainOutRate,
+    GasIngestionRate,
+    QLiquidSide,
+    QVaporSide,
+    TankAcceleration,
+    LiquidHead,
+    WallCondensationRate,
+    WallFilmHeat,
+    LiquidDepleted,
+    LiquidFull,
     // heat exchangers (on the exchanger branch)
     HxDuty,
     HxEffectiveness,
     HxNtu,
     HxApproach,
+    // mixture composition, one channel per component
+    MassFraction,
+    MoleFraction,
+    PartialPressure,
+    CondensateFraction,
 }
 
 impl ChannelField {
@@ -193,6 +230,8 @@ impl ChannelField {
             VolumetricFlow => "volumetricFlow",
             MassFlux => "massFlux",
             DynamicPressure => "dynamicPressure",
+            DrawnEnthalpy => "drawnEnthalpy",
+            DrawnQuality => "drawnQuality",
             Reynolds => "reynolds",
             Mach => "mach",
             CapillaryFill => "capillaryFill",
@@ -221,11 +260,41 @@ impl ChannelField {
             LossTorque => "lossTorque",
             NetTorque => "netTorque",
             ShaftPower => "shaftPower",
+            FillFraction => "fillFraction",
+            Level => "level",
+            InterfaceArea => "interfaceArea",
+            SurfaceTemperature => "surfaceTemperature",
+            SurfaceVaporPressure => "surfaceVaporPressure",
+            EvaporationRate => "evaporationRate",
+            SeparationRate => "separationRate",
+            RainOutRate => "rainOutRate",
+            GasIngestionRate => "gasIngestionRate",
+            QLiquidSide => "qLiquidSide",
+            QVaporSide => "qVaporSide",
+            TankAcceleration => "acceleration",
+            LiquidHead => "liquidHead",
+            WallCondensationRate => "wallCondensationRate",
+            WallFilmHeat => "wallFilmHeat",
+            LiquidDepleted => "liquidDepleted",
+            LiquidFull => "liquidFull",
             HxDuty => "duty",
             HxEffectiveness => "effectiveness",
             HxNtu => "ntu",
             HxApproach => "approachTemperature",
+            MassFraction => "massFraction",
+            MoleFraction => "moleFraction",
+            PartialPressure => "partialPressure",
+            CondensateFraction => "condensateFraction",
         }
+    }
+
+    /// A per-component quantity of a mixture node: its channels carry the
+    /// component.
+    pub fn is_composition(self) -> bool {
+        matches!(
+            self,
+            F::MassFraction | F::MoleFraction | F::PartialPressure | F::CondensateFraction
+        )
     }
 
     pub fn parse(s: &str) -> Option<ChannelField> {
@@ -235,7 +304,7 @@ impl ChannelField {
 
 use ChannelField as F;
 
-const ALL_FIELDS: [ChannelField; 52] = [
+const ALL_FIELDS: [ChannelField; 75] = [
     F::Pressure,
     F::Temperature,
     F::Density,
@@ -256,6 +325,8 @@ const ALL_FIELDS: [ChannelField; 52] = [
     F::VolumetricFlow,
     F::MassFlux,
     F::DynamicPressure,
+    F::DrawnEnthalpy,
+    F::DrawnQuality,
     F::Reynolds,
     F::Mach,
     F::CapillaryFill,
@@ -284,10 +355,31 @@ const ALL_FIELDS: [ChannelField; 52] = [
     F::LossTorque,
     F::NetTorque,
     F::ShaftPower,
+    F::FillFraction,
+    F::Level,
+    F::InterfaceArea,
+    F::SurfaceTemperature,
+    F::SurfaceVaporPressure,
+    F::EvaporationRate,
+    F::SeparationRate,
+    F::RainOutRate,
+    F::GasIngestionRate,
+    F::QLiquidSide,
+    F::QVaporSide,
+    F::TankAcceleration,
+    F::LiquidHead,
+    F::WallCondensationRate,
+    F::WallFilmHeat,
+    F::LiquidDepleted,
+    F::LiquidFull,
     F::HxDuty,
     F::HxEffectiveness,
     F::HxNtu,
     F::HxApproach,
+    F::MassFraction,
+    F::MoleFraction,
+    F::PartialPressure,
+    F::CondensateFraction,
 ];
 
 /// Which result mode(s) can carry the channel.
@@ -369,7 +461,7 @@ const NODE_FIELDS: [(ChannelField, FieldMeta); 14] = [
     ),
 ];
 
-const BRANCH_FIELDS: [(ChannelField, FieldMeta); 16] = [
+const BRANCH_FIELDS: [(ChannelField, FieldMeta); 18] = [
     (F::Mdot, meta("Mass flow", Q::MassFlow, Both, true)),
     (F::DP, meta("Pressure drop", Q::Pressure, Both, true)),
     (F::Velocity, meta("Velocity", Q::Velocity, Both, true)),
@@ -381,6 +473,14 @@ const BRANCH_FIELDS: [(ChannelField, FieldMeta); 16] = [
     (
         F::DynamicPressure,
         meta("Dynamic pressure", Q::Pressure, Both, false),
+    ),
+    (
+        F::DrawnEnthalpy,
+        meta("Drawn enthalpy", Q::SpecificEnergy, Transient, false),
+    ),
+    (
+        F::DrawnQuality,
+        meta("Drawn quality", Q::Dimensionless, Transient, false),
     ),
     (F::Reynolds, meta("Reynolds", Q::Dimensionless, Both, false)),
     (F::Mach, meta("Mach", Q::Dimensionless, Both, false)),
@@ -501,6 +601,100 @@ const SHAFT_FIELDS: [(ChannelField, FieldMeta); 4] = [
     ),
 ];
 
+// Tanks are transient only (`TankTransientResult`).  No acceleration
+// quantity in the unit system: m/s².
+const TANK_FIELDS: [(ChannelField, FieldMeta); 17] = [
+    (
+        F::FillFraction,
+        meta("Fill fraction", Q::Dimensionless, Transient, false),
+    ),
+    (F::Level, meta("Liquid level", Q::Length, Transient, false)),
+    (
+        F::InterfaceArea,
+        meta("Liquid surface area", Q::Area, Transient, false),
+    ),
+    (
+        F::SurfaceTemperature,
+        meta("Surface temperature", Q::Temperature, Transient, false),
+    ),
+    (
+        F::SurfaceVaporPressure,
+        meta("Surface vapor pressure", Q::Pressure, Transient, false),
+    ),
+    (
+        F::EvaporationRate,
+        meta("Evaporation rate", Q::MassFlow, Transient, true),
+    ),
+    (
+        F::SeparationRate,
+        meta("Separation rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::RainOutRate,
+        meta("Rain-out rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::GasIngestionRate,
+        meta("Gas ingestion rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::QLiquidSide,
+        meta("Liquid-side heat", Q::Power, Transient, true),
+    ),
+    (
+        F::QVaporSide,
+        meta("Vapor-side heat", Q::Power, Transient, true),
+    ),
+    (
+        F::TankAcceleration,
+        meta("Acceleration (m/s²)", Q::Dimensionless, Transient, true),
+    ),
+    (
+        F::LiquidHead,
+        meta("Liquid head", Q::Pressure, Transient, false),
+    ),
+    (
+        F::WallCondensationRate,
+        meta("Wall condensation rate", Q::MassFlow, Transient, false),
+    ),
+    (
+        F::WallFilmHeat,
+        meta("Wall film heat", Q::Power, Transient, true),
+    ),
+    (
+        F::LiquidDepleted,
+        meta("Liquid depleted (0/1)", Q::Dimensionless, Transient, false),
+    ),
+    (
+        F::LiquidFull,
+        meta("Liquid full (0/1)", Q::Dimensionless, Transient, false),
+    ),
+];
+
+/// The composition of a node, one channel per component its result carries
+/// (a realMixture node, or a node of a multi-species network for the mass
+/// fraction).  These are not in `NODE_FIELDS`: a field without its
+/// component names no value, so the per-field lists (color, tables) leave
+/// them out.
+pub const COMPOSITION_FIELDS: [(ChannelField, FieldMeta); 4] = [
+    (
+        F::MassFraction,
+        meta("Mass fraction", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::MoleFraction,
+        meta("Mole fraction", Q::Dimensionless, Both, false),
+    ),
+    (
+        F::PartialPressure,
+        meta("Partial pressure", Q::Pressure, Both, false),
+    ),
+    (
+        F::CondensateFraction,
+        meta("Condensate fraction", Q::Dimensionless, Both, false),
+    ),
+];
+
 /// The declared fields of an entity, in canonical order.
 pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMeta)] {
     match entity {
@@ -510,12 +704,19 @@ pub fn entity_fields(entity: ChannelEntity) -> &'static [(ChannelField, FieldMet
         ChannelEntity::Conductor => &CONDUCTOR_FIELDS,
         ChannelEntity::Interface => &INTERFACE_FIELDS,
         ChannelEntity::Shaft => &SHAFT_FIELDS,
+        ChannelEntity::Tank => &TANK_FIELDS,
     }
 }
 
+/// The metadata of `field` on `entity`, composition fields included.
 pub fn field_meta(entity: ChannelEntity, field: ChannelField) -> Option<FieldMeta> {
+    let composition: &[(ChannelField, FieldMeta)] = match entity {
+        ChannelEntity::Node => &COMPOSITION_FIELDS,
+        _ => &[],
+    };
     entity_fields(entity)
         .iter()
+        .chain(composition)
         .find(|(f, _)| *f == field)
         .map(|(_, m)| *m)
 }
@@ -565,17 +766,32 @@ pub struct ChannelId {
     pub entity: ChannelEntity,
     pub id: String,
     pub field: ChannelField,
+    /// The mixture component of a composition field, `None` for every other
+    /// field.
+    pub component: Option<String>,
 }
 
-/// Validated factory: `None` when the field is not valid for the entity.
+/// Validated factory: `None` when the field is not valid for the entity or
+/// is a composition field (which needs its component).
 pub fn make_channel_id(entity: ChannelEntity, id: &str, field: &str) -> Option<ChannelId> {
     let field = ChannelField::parse(field)?;
     field_meta(entity, field)?;
-    Some(ChannelId {
-        entity,
-        id: id.to_string(),
-        field,
-    })
+    (!field.is_composition()).then(|| ChannelId::new(entity, id, field))
+}
+
+/// Validated factory of a composition channel: `None` when the field is not
+/// a composition field of the entity.
+pub fn make_component_channel_id(
+    entity: ChannelEntity,
+    id: &str,
+    field: &str,
+    component: &str,
+) -> Option<ChannelId> {
+    let field = ChannelField::parse(field)?;
+    field_meta(entity, field)?;
+    field
+        .is_composition()
+        .then(|| ChannelId::of_component(entity, id, field, component))
 }
 
 impl ChannelId {
@@ -584,11 +800,47 @@ impl ChannelId {
             entity,
             id: id.to_string(),
             field,
+            component: None,
+        }
+    }
+
+    /// The channel of one component of a composition field.
+    pub fn of_component(
+        entity: ChannelEntity,
+        id: &str,
+        field: ChannelField,
+        component: &str,
+    ) -> ChannelId {
+        ChannelId {
+            entity,
+            id: id.to_string(),
+            field,
+            component: Some(component.to_string()),
         }
     }
 
     pub fn meta(&self) -> FieldMeta {
         field_meta(self.entity, self.field).expect("a ChannelId is always valid for its entity")
+    }
+
+    /// The quantity's name, with the component of a composition channel:
+    /// "Partial pressure (he)".
+    pub fn label(&self) -> Cow<'static, str> {
+        let base = self.meta().label;
+        match &self.component {
+            Some(c) => Cow::Owned(format!("{base} ({c})")),
+            None => Cow::Borrowed(base),
+        }
+    }
+
+    /// The field's name, with the component of a composition channel:
+    /// `partialPressure[he]`.
+    pub fn field_name(&self) -> Cow<'static, str> {
+        let base = self.field.as_str();
+        match &self.component {
+            Some(c) => Cow::Owned(format!("{base}[{c}]")),
+            None => Cow::Borrowed(base),
+        }
     }
 
     pub fn key(&self) -> String {
@@ -647,7 +899,12 @@ fn b64url_decode(text: &str) -> Option<Vec<u8>> {
 /// Encode a [`ChannelId`] as a reversible, URL-safe key; supports arbitrary
 /// element ids (punctuation, whitespace, unicode, empty strings).
 pub fn channel_key(channel: &ChannelId) -> String {
-    let payload = json!([channel.entity.as_str(), channel.id, channel.field.as_str()]).to_string();
+    let (entity, field) = (channel.entity.as_str(), channel.field.as_str());
+    let payload = match &channel.component {
+        Some(c) => json!([entity, channel.id, field, c]),
+        None => json!([entity, channel.id, field]),
+    }
+    .to_string();
     format!("{KEY_PREFIX}{}", b64url_encode(payload.as_bytes()))
 }
 
@@ -657,9 +914,14 @@ pub fn parse_channel_key(key: &str) -> Option<ChannelId> {
     let bytes = b64url_decode(body)?;
     let text = String::from_utf8(bytes).ok()?;
     let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let arr = parsed.as_array().filter(|a| a.len() == 3)?;
-    let entity = ChannelEntity::parse(arr[0].as_str()?)?;
-    make_channel_id(entity, arr[1].as_str()?, arr[2].as_str()?)
+    let arr = parsed.as_array()?;
+    let entity = ChannelEntity::parse(arr.first()?.as_str()?)?;
+    let (id, field) = (arr.get(1)?.as_str()?, arr.get(2)?.as_str()?);
+    match arr.len() {
+        3 => make_channel_id(entity, id, field),
+        4 => make_component_channel_id(entity, id, field, arr.get(3)?.as_str()?),
+        _ => None,
+    }
 }
 
 /* ---------------- descriptors and listing ---------------- */
@@ -827,6 +1089,8 @@ fn steady_source(
                 _ => None,
             }
         }
+        // Tanks are transient only: a steady result carries none.
+        ChannelEntity::Tank => None,
     }
 }
 
@@ -931,6 +1195,8 @@ fn transient_source<'a>(
                 F::VolumetricFlow => some_slice(&b.flow.volumetric_flow),
                 F::MassFlux => some_slice(&b.flow.mass_flux),
                 F::DynamicPressure => some_slice(&b.flow.dynamic_pressure),
+                F::DrawnEnthalpy => some_slice(&b.flow.drawn_enthalpy),
+                F::DrawnQuality => some_slice(&b.flow.drawn_quality),
                 F::Mach => some_slice(&b.flow.mach),
                 F::Thrust => b
                     .flow
@@ -996,6 +1262,36 @@ fn transient_source<'a>(
                 _ => None,
             }
         }
+        ChannelEntity::Tank => {
+            let t = r.tanks.as_ref()?.get(id)?;
+            let flag = |v: &[bool]| {
+                Cow::Owned(
+                    v.iter()
+                        .map(|b| if *b { 1.0 } else { 0.0 })
+                        .collect::<Vec<f64>>(),
+                )
+            };
+            match field {
+                F::FillFraction => Some(Cow::Borrowed(t.fill_fraction.as_slice())),
+                F::Level => Some(Cow::Borrowed(t.level.as_slice())),
+                F::InterfaceArea => Some(Cow::Borrowed(t.interface_area.as_slice())),
+                F::SurfaceTemperature => Some(Cow::Borrowed(t.surface_temperature.as_slice())),
+                F::SurfaceVaporPressure => t.surface_vapor_pressure.as_deref().map(Cow::Borrowed),
+                F::EvaporationRate => Some(Cow::Borrowed(t.evaporation_rate.as_slice())),
+                F::SeparationRate => Some(Cow::Borrowed(t.separation_rate.as_slice())),
+                F::RainOutRate => Some(Cow::Borrowed(t.rain_out_rate.as_slice())),
+                F::GasIngestionRate => Some(Cow::Borrowed(t.gas_ingestion_rate.as_slice())),
+                F::QLiquidSide => Some(Cow::Borrowed(t.q_liquid_side.as_slice())),
+                F::QVaporSide => Some(Cow::Borrowed(t.q_vapor_side.as_slice())),
+                F::TankAcceleration => Some(Cow::Borrowed(t.acceleration.as_slice())),
+                F::LiquidHead => Some(Cow::Borrowed(t.liquid_head.as_slice())),
+                F::WallCondensationRate => Some(Cow::Borrowed(t.wall_condensation_rate.as_slice())),
+                F::WallFilmHeat => Some(Cow::Borrowed(t.wall_film_heat.as_slice())),
+                F::LiquidDepleted => Some(flag(&t.liquid_depleted)),
+                F::LiquidFull => Some(flag(&t.liquid_full)),
+                _ => None,
+            }
+        }
         ChannelEntity::Shaft => {
             let s = r.shafts.as_ref()?.get(id)?;
             match field {
@@ -1009,15 +1305,102 @@ fn transient_source<'a>(
     }
 }
 
-fn source_value<'a>(
+/// The component maps a node's steady result carries for `field`.
+fn steady_composition(n: &SteadyNodeResult, field: ChannelField) -> Option<&IndexMap<String, f64>> {
+    match field {
+        F::MassFraction => n.mass_fractions.as_ref(),
+        F::MoleFraction => n.mole_fractions.as_ref(),
+        F::PartialPressure => n.partial_pressures.as_ref(),
+        F::CondensateFraction => n.condensate_fractions.as_ref(),
+        _ => None,
+    }
+}
+
+fn transient_composition(
+    n: &TransientNodeResult,
+    field: ChannelField,
+) -> Option<&IndexMap<String, Vec<f64>>> {
+    match field {
+        F::MassFraction => n.mass_fractions.as_ref(),
+        F::MoleFraction => n.mole_fractions.as_ref(),
+        F::PartialPressure => n.partial_pressures.as_ref(),
+        F::CondensateFraction => n.condensate_fractions.as_ref(),
+        _ => None,
+    }
+}
+
+/// The components of node `id` that carry `field`, in the result's order.
+fn composition_components<'a>(
     result: &'a SolveOutput,
-    entity: ChannelEntity,
     id: &str,
     field: ChannelField,
-) -> Source<'a> {
+) -> Vec<&'a str> {
     match result {
-        SolveOutput::Steady(r) => Source::Scalar(steady_source(r, entity, id, field)),
-        SolveOutput::Transient(r) => Source::Series(transient_source(r, entity, id, field)),
+        SolveOutput::Steady(r) => r
+            .nodes
+            .get(id)
+            .and_then(|n| steady_composition(n, field))
+            .map_or_else(Vec::new, |m| m.keys().map(String::as_str).collect()),
+        SolveOutput::Transient(r) => r
+            .nodes
+            .get(id)
+            .and_then(|n| transient_composition(n, field))
+            .map_or_else(Vec::new, |m| m.keys().map(String::as_str).collect()),
+    }
+}
+
+/// The components any node of `result` carries for the composition field
+/// `field`, each once, in the order the nodes list them.
+pub fn result_components(result: &SolveOutput, field: ChannelField) -> Vec<String> {
+    let ids: Vec<&str> = match result {
+        SolveOutput::Steady(r) => r.nodes.keys().map(|k| k.as_str()).collect(),
+        SolveOutput::Transient(r) => r.nodes.keys().map(|k| k.as_str()).collect(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        for c in composition_components(result, id, field) {
+            if !out.iter().any(|o| o == c) {
+                out.push(c.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// A composition channel's values.  The component comes from a saved key,
+/// so it is looked up, never indexed.
+fn composition_source<'a>(result: &'a SolveOutput, channel: &ChannelId) -> Source<'a> {
+    let node = (channel.entity == ChannelEntity::Node).then_some(channel.id.as_str());
+    let component = channel.component.as_deref();
+    match result {
+        SolveOutput::Steady(r) => Source::Scalar(node.zip(component).and_then(|(id, c)| {
+            steady_composition(r.nodes.get(id)?, channel.field)?
+                .get(c)
+                .copied()
+        })),
+        SolveOutput::Transient(r) => Source::Series(node.zip(component).and_then(|(id, c)| {
+            transient_composition(r.nodes.get(id)?, channel.field)?
+                .get(c)
+                .map(|v| Cow::Borrowed(v.as_slice()))
+        })),
+    }
+}
+
+fn source_value<'a>(result: &'a SolveOutput, channel: &ChannelId) -> Source<'a> {
+    let (entity, id, field) = (channel.entity, channel.id.as_str(), channel.field);
+    if field.is_composition() {
+        return composition_source(result, channel);
+    }
+    let valid = channel.component.is_none();
+    match result {
+        SolveOutput::Steady(r) => {
+            Source::Scalar(valid.then(|| steady_source(r, entity, id, field)).flatten())
+        }
+        SolveOutput::Transient(r) => Source::Series(
+            valid
+                .then(|| transient_source(r, entity, id, field))
+                .flatten(),
+        ),
     }
 }
 
@@ -1063,6 +1446,13 @@ fn element_ids(config: &NetworkConfig) -> Vec<(ChannelEntity, String)> {
             .flatten()
             .map(|s| (ChannelEntity::Shaft, s.id.clone())),
     );
+    out.extend(
+        config
+            .tanks
+            .iter()
+            .flatten()
+            .map(|t| (ChannelEntity::Tank, t.id.to_string())),
+    );
     out
 }
 
@@ -1094,6 +1484,9 @@ pub fn build_label_map(
     }
     for s in config.shafts.iter().flatten() {
         put(ChannelEntity::Shaft, &s.id, s.label.as_deref());
+    }
+    for t in config.tanks.iter().flatten() {
+        put(ChannelEntity::Tank, t.id.as_str(), t.label.as_deref());
     }
     map
 }
@@ -1176,6 +1569,12 @@ fn result_elements(result: &SolveOutput) -> Vec<(ChannelEntity, String)> {
                     .flatten()
                     .map(|(k, _)| (ChannelEntity::Shaft, k.clone())),
             );
+            out.extend(
+                r.tanks
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| (ChannelEntity::Tank, k.to_string())),
+            );
         }
     }
     out
@@ -1192,7 +1591,7 @@ fn descriptor(
         .unwrap_or_else(|| channel.id.clone());
     ChannelDescriptor {
         key: channel_key(&channel),
-        label: format!("{element_label} · {}", m.label),
+        label: format!("{element_label} · {}", channel.label()),
         element_label,
         quantity: m.quantity,
         availability: m.availability,
@@ -1204,8 +1603,9 @@ fn descriptor(
 /// Deterministic inventory of the numeric channels actually present in
 /// `result`: config order (nodes, branches, solid nodes, conductors), then
 /// unknown result elements sorted by entity and id, canonical field order per
-/// element.  Absent optional fields, fields that do not apply to the mode, and
-/// empty transient series are skipped.
+/// element, then the composition fields of a node, each component in the
+/// result's order.  Absent optional fields, fields that do not apply to the
+/// mode, and empty transient series are skipped.
 pub fn list_channels(
     config: &NetworkConfig,
     result: Option<&SolveOutput>,
@@ -1225,9 +1625,20 @@ pub fn list_channels(
         if emitted.contains(&(entity, id.to_string())) {
             return;
         }
-        let fields: Vec<(ChannelField, FieldMeta)> = entity_fields(entity)
+        let composition: &[(ChannelField, FieldMeta)] = match entity {
+            ChannelEntity::Node => &COMPOSITION_FIELDS,
+            _ => &[],
+        };
+        let candidates = entity_fields(entity)
             .iter()
-            .filter(|(field, m)| {
+            .map(|(field, m)| (ChannelId::new(entity, id, *field), *m))
+            .chain(composition.iter().flat_map(|(field, m)| {
+                composition_components(result, id, *field)
+                    .into_iter()
+                    .map(|c| (ChannelId::of_component(entity, id, *field, c), *m))
+            }));
+        let channels: Vec<(ChannelId, FieldMeta)> = candidates
+            .filter(|(channel, m)| {
                 let ok_mode = matches!(
                     (m.availability, mode),
                     (ChannelAvailability::Both, _)
@@ -1235,21 +1646,20 @@ pub fn list_channels(
                         | (ChannelAvailability::Transient, ResultMode::Transient)
                 );
                 ok_mode
-                    && match source_value(result, entity, id, *field) {
+                    && match source_value(result, channel) {
                         Source::Scalar(v) => v.is_some(),
                         // An empty array is not a channel (the solver may pack
                         // `quality: []` for non-real-fluid runs).
                         Source::Series(v) => v.is_some_and(|s| !s.is_empty()),
                     }
             })
-            .copied()
             .collect();
-        if fields.is_empty() {
+        if channels.is_empty() {
             return;
         }
         emitted.insert((entity, id.to_string()));
-        for (field, m) in fields {
-            out.push(descriptor(&labels, ChannelId::new(entity, id, field), m));
+        for (channel, m) in channels {
+            out.push(descriptor(&labels, channel, m));
         }
     };
 
@@ -1312,7 +1722,7 @@ pub enum ChannelData {
 /// pair containing a non-finite member dropped.
 pub fn resolve_channel(result: Option<&SolveOutput>, channel: &ChannelId) -> Option<ChannelData> {
     let result = result?;
-    match source_value(result, channel.entity, &channel.id, channel.field) {
+    match source_value(result, channel) {
         Source::Scalar(v) => v.filter(|x| x.is_finite()).map(ChannelData::Scalar),
         Source::Series(v) => {
             let SolveOutput::Transient(t) = result else {
@@ -1343,7 +1753,7 @@ pub fn resolve_channel_at(
     time_index: Option<usize>,
 ) -> Option<f64> {
     let result = result?;
-    match source_value(result, channel.entity, &channel.id, channel.field) {
+    match source_value(result, channel) {
         Source::Scalar(v) => v.filter(|x| x.is_finite()),
         Source::Series(v) => {
             let SolveOutput::Transient(t) = result else {
@@ -1433,6 +1843,7 @@ fn selection_entity_id(selection: &Selection) -> Option<(ChannelEntity, &str)> {
         Selection::Conductor(id) => Some((ChannelEntity::Conductor, id.as_str())),
         Selection::Interface(id) => Some((ChannelEntity::Interface, id.as_str())),
         Selection::Shaft(id) => Some((ChannelEntity::Shaft, id.as_str())),
+        Selection::Tank(id) => Some((ChannelEntity::Tank, id.as_str())),
         _ => None,
     }
 }

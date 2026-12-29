@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import warnings
 
 import pytest
 
@@ -10,7 +11,7 @@ import openflume as of
 
 def test_examples_listed():
     names = of.examples()
-    assert len(names) == 28
+    assert len(names) == 31
     assert "Tank blowdown" in names
     assert "Sanity: orifice hand-calc" in names
 
@@ -102,6 +103,25 @@ def test_piston_tank_interface_histories():
     assert result.interfaces["piston"]["bottomedOut"][-1] is True
 
 
+def test_liquid_draw_feeds_saturated_liquid():
+    net = of.example("n2o-self-pressurizing-feed")
+    assert net.branch("feedLine")["draw"] == {"from": "liquid"}
+    result = net.solve()
+    assert result.converged
+    quality = list(result.series("feedLine", "drawnQuality"))
+    assert len(quality) == len(result.times)
+    assert all(x == 0.0 for x in quality)
+    enthalpy = list(result.series("feedLine", "drawnEnthalpy"))
+    assert enthalpy[-1] < enthalpy[0]  # h_f falls with the tank pressure
+
+    config = net.to_dict()
+    for branch in config["branches"]:
+        branch.pop("draw", None)
+    mixed = of.Network.from_dict(config).solve()
+    assert "drawnQuality" not in mixed.branches["feedLine"]
+    assert mixed.series("injector", "mdot")[-1] < result.series("injector", "mdot")[-1]
+
+
 def test_shaft_results_and_histories():
     steady = of.example("single-spool-gas-turbine-nasa-t-mats-maps").solve()
     assert steady.converged
@@ -125,6 +145,28 @@ def test_mode_override():
     steady = net.solve("steady")
     assert isinstance(steady, of.SteadyResult)
     assert net.mode == "transient"  # caller's config untouched
+
+
+def test_mode_override_warns_what_it_leaves_out():
+    net = of.example("electric-pump-feed-speed-ramp")
+    expected = "solving this transient model in steady mode ignores its controllers"
+    with pytest.warns(UserWarning, match=f"^{expected}$") as record:
+        net.solve("steady")
+    assert len(record) == 1
+    assert record[0].filename == __file__  # attributed to the caller
+    with pytest.warns(UserWarning, match=f"^{expected}$"):
+        net.solve_steady()
+    with pytest.warns(UserWarning, match=f"^{expected}$"):
+        net.sweep({"settings.maxIterations": [1]}, mode="steady")
+    with (
+        pytest.warns(UserWarning, match="skips the transient-only checks of: internal node volumes"),
+        pytest.raises(of.CoreError, match="endTime"),
+    ):
+        of.example("three-pipe-junction").solve("transient")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        of.example("Tank blowdown").solve("steady")  # none of the transient-only features
+        of.example("three-pipe-junction").solve()
 
 
 def test_text_and_json_round_trip(tmp_path):
@@ -201,6 +243,7 @@ def test_transient_solver_settings_pass_through():
     assert len(outers) == len(result.times) - 1
     assert all(1 <= n <= 50 for n in outers)
     assert result["outerCapSteps"] == 0
+    assert result.step_converged == [True] * (len(result.times) - 1)
 
     # An out-of-range number is a validation error ...
     net.settings["maxOuterIterations"] = 0
@@ -234,3 +277,148 @@ def test_backend_passthrough_in_config_and_solve():
     assert any("params.backend" in e for e in bad.validate())
     with pytest.raises(ValueError, match="backend"):
         base.solve(backend="bogus")
+
+
+def test_a_mixture_node_reports_its_composition():
+    # Helium into a closed tank of nitrogen: the tank's mole fractions follow
+    # x_k = (Y_k/M_k)/Σ(Y_j/M_j) (HEOS molar masses, 1e-12 relative).
+    he = of.Fluid.real("Helium", backend="heos")
+    n2 = of.Fluid.real("Nitrogen", backend="heos")
+    gas = of.Fluid.mixture("he", "n2")
+    assert repr(gas) == "Fluid.mixture('he', 'n2')"
+    net = of.Network.from_dict(
+        {
+            "meta": {"name": "He into N2", "version": 2},
+            "settings": {"mode": "transient", "dt": 0.01, "endTime": 0.1, "tolerance": 1e-10, "maxIterations": 200},
+            "fluid": n2.spec,
+            "fluids": {"he": he.spec, "n2": n2.spec, "gas": gas.spec},
+            "nodes": [
+                {
+                    "id": "supply",
+                    "type": "boundary",
+                    "x": 0,
+                    "y": 0,
+                    "pressure": 3e5,
+                    "temperature": 300,
+                    "fluid": "he",
+                },
+                {
+                    "id": "tank",
+                    "type": "internal",
+                    "x": 0,
+                    "y": 0,
+                    "pressure": 1e5,
+                    "temperature": 300,
+                    "volume": 0.01,
+                    "fluid": "gas",
+                    "massFractions": {"n2": 1},
+                },
+            ],
+            "branches": [
+                {"id": "o", "from": "supply", "to": "tank", "component": {"type": "orifice", "area": 1e-6, "cd": 0.6}}
+            ],
+        }
+    )
+    assert net.validate() == []
+    result = net.solve()
+    assert result.converged
+    tank = result.raw["nodes"]["tank"]
+    y_he = tank["massFractions"]["he"][-1]
+    y_n2 = tank["massFractions"]["n2"][-1]
+    assert y_he > 0
+    x_he = (y_he / 4.002602e-3) / (y_he / 4.002602e-3 + y_n2 / 28.01348e-3)
+    assert tank["moleFractions"]["he"][-1] == pytest.approx(x_he, rel=1e-12)
+    assert set(tank["partialPressures"]) == {"he", "n2"}
+
+
+def _two_zone_tank(fill: float) -> dict:
+    # 5 L sphere of saturated N2O at 48 bar drained of liquid at 0.3 kg/s.
+    volume = 0.005
+    side = {"law": "constant", "h": 100.0}
+    return {
+        "meta": {"name": "two-zone tank", "version": 2},
+        "settings": {"mode": "transient", "dt": 0.1, "endTime": 1.0, "tolerance": 1e-9, "maxIterations": 200},
+        "fluid": {"model": "realFluid", "params": {"fluidName": "NitrousOxide"}},
+        "nodes": [
+            {
+                "id": "liq",
+                "type": "internal",
+                "pressure": 4.8e6,
+                "quality": 0.0,
+                "volume": fill * volume,
+                "x": 0,
+                "y": 0,
+            },
+            {
+                "id": "ull",
+                "type": "internal",
+                "pressure": 4.8e6,
+                "quality": 1.0,
+                "volume": (1 - fill) * volume,
+                "x": 0,
+                "y": 0,
+            },
+            {"id": "sink", "type": "boundary", "pressure": 2.0e6, "temperature": 290.0, "x": 0, "y": 0},
+        ],
+        "tanks": [
+            {
+                "id": "run",
+                "type": "twoZone",
+                "liquid": "liq",
+                "ullage": "ull",
+                "geometry": {"shape": "sphere"},
+                "fillLimits": [0.02, 0.98],
+                "interface": {"liquidSide": side, "vaporSide": side},
+                "acceleration": 9.80665,
+            }
+        ],
+        "branches": [
+            {
+                "id": "out",
+                "from": "liq",
+                "to": "sink",
+                "initialMdot": 0.3,
+                "component": {"type": "flowSource", "massFlow": 0.3},
+            }
+        ],
+    }
+
+
+def test_two_zone_tank_histories():
+    net = of.Network.from_dict(_two_zone_tank(0.8))
+    assert net.validate() == []
+    assert 'tank "run" twoZone data:' in net.to_text()
+    result = net.solve()
+    assert result.converged
+    fill = list(result.series("run", "fillFraction"))
+    assert fill[0] == pytest.approx(0.8)
+    assert all(b < a for a, b in itertools.pairwise(fill)), "the drained liquid level must fall"
+    assert result.tanks["run"]["liquidDepleted"][-1] is False
+    assert min(result.series("run", "separationRate")) >= 0.0
+
+
+def test_two_zone_tank_example_ingests_gas_at_the_fill_limit():
+    result = of.example("n2o-self-pressurizing-feed-two-zone-tank").solve()
+    assert result.converged
+    tank = result.tanks["runTank"]
+    assert tank["liquidDepleted"][-1] is True
+    assert max(result.series("runTank", "gasIngestionRate")) > 0.0
+    # The ingestion row holds the liquid mass at the limit volume with the
+    # previous step's density, so the fill drifts below 0.02 as the liquid
+    # flashes on the limit (measured 0.019978).
+    assert min(result.series("runTank", "fillFraction")) == pytest.approx(0.02, abs=1e-4)
+    assert all(level >= 0.0 for level in result.series("runTank", "level"))
+    assert all(head >= 0.0 for head in result.series("runTank", "liquidHead"))
+    assert set(result.series("runTank", "acceleration")) == {9.80665}
+
+
+def test_helium_pressurized_tank_example_reports_the_surface_vapor_pressure():
+    result = of.example("n2o-helium-pressurized-feed-two-zone-tank").solve()
+    assert result.converged
+    p_s = list(result.series("runTank", "surfaceVaporPressure"))
+    p_u = list(result.series("runUllage", "pressure"))
+    assert len(p_s) == len(p_u)
+    # Helium holds the rest of the ullage pressure at the surface.
+    assert all(0.0 < s < u for s, u in zip(p_s, p_u, strict=True))
+    assert max(result.series("runTank", "rainOutRate")) > 0.0
+    assert "surfaceVaporPressure" not in of.example("n2o-self-pressurizing-feed-two-zone-tank").solve().tanks["runTank"]

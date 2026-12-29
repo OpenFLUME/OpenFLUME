@@ -9,8 +9,8 @@
   ],
   "license": "MIT",
   "access_right": "open",
-  "version": "0.5.2",
-  "publication_date": "2026-12-18",
+  "version": "0.5.3",
+  "publication_date": "2026-12-29",
   "keywords": [
     "thermal-fluid",
     "network solver",

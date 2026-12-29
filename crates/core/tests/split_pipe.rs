@@ -347,6 +347,32 @@ mod inserted_internal_nodes {
             assert_eq!(n["temperature"], json!(295.0));
         }
     }
+
+    #[test]
+    fn takes_the_composition_of_its_initial_state_from_the_same_endpoint() {
+        // A node without massFractions is the first species alone, so a seam
+        // node that dropped the map would start as pure N2 between two O2-rich
+        // nodes.
+        let mut raw = pressure_line_json();
+        raw["fluid"] = json!({ "model": "idealGas", "preset": "air" });
+        raw["species"] = json!({ "names": ["N2", "O2"], "molecularWeights": [0.028, 0.032] });
+        let y = json!({ "N2": 0.2, "O2": 0.8 });
+        raw["nodes"] = json!([
+            { "id": "inlet", "type": "boundary", "x": 0, "y": 0, "pressure": P_IN, "temperature": 300, "massFractions": y },
+            { "id": "hub", "type": "internal", "x": 50, "y": 0, "volume": 1e-3,
+              "pressure": 1.6e5, "temperature": 295, "massFractions": y },
+            { "id": "outlet", "type": "boundary", "x": 100, "y": 0, "pressure": P_OUT, "temperature": 300, "massFractions": y },
+        ]);
+        raw["branches"] = json!([
+            pipe_json("feed", "inlet", "hub"),
+            pipe_json("main", "hub", "outlet"),
+        ]);
+        let out = split(&cfg(&raw), "main", 3);
+        assert_validates(&out.config);
+        for id in ["m1", "m2"] {
+            assert_eq!(node_json(&out.config, id)["massFractions"], y, "{id}");
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */

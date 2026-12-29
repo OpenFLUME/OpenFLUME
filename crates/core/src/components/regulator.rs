@@ -2,10 +2,32 @@ use crate::math::DetMath;
 use std::any::Any;
 
 use super::{BranchComponent, ComponentResult, DropContext};
-use crate::js_compat::js_min;
+use crate::js_compat::{js_max, js_min};
 
-/// Regulator: holds downstream pressure at `set_pressure` using a smooth min.
-/// Residual form: `P_down − softmin(P_set, P_up − ΔP_orifice(ṁ, maxCdA)) = 0`.
+/// Regulator: an ideal (zero-droop) pressure regulator with three states.
+///
+/// * **Regulating**: ṁ > 0 and the outlet sits on the set point.
+/// * **Locked up**: the outlet is above the set point, the valve is shut and
+///   ṁ = 0. The outlet pressure floats with whatever is downstream.
+/// * **Wide open**: the supply cannot hold the set point, so the regulator is
+///   an orifice of `max_cd_a`.
+///
+/// Residual form, with inlet and outlet taken from the branch orientation:
+///
+/// ```text
+///   P_out − softmin(P_eff, P_in − ΔP_orifice(ṁ, maxCdA)) = 0
+///   P_eff = max(P_set, P_out − P_set · ṁ/ṁ*),   ṁ* = maxCdA·√(2ρ P_set)
+/// ```
+///
+/// `P_eff` encodes the lockup complementarity 0 ≤ ṁ ⟂ (P_out − P_set) ≥ 0
+/// (Cottle, Pang and Stone, *The Linear Complementarity Problem*, 1992,
+/// §1.1) as a min-function row: while P_out − P_set < P_set·ṁ/ṁ* the row is
+/// the set-point row, otherwise it reduces to P_set·ṁ/ṁ* = 0. ṁ* is the flow
+/// of the fully open valve across a drop equal to the set pressure, so
+/// P_set/ṁ* is the secant resistance of the open valve and the locked row has
+/// an O(1) scaled derivative in ṁ. The solution set does not depend on that
+/// scale, only the conditioning of the locked row does.
+///
 /// Softmin sharpness α = 100 (transition width ≈ 0.04 in pressure units).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Regulator {
@@ -33,10 +55,22 @@ impl Regulator {
         m - ((-alpha * (a - m)).dexp() + (-alpha * (b - m)).dexp()).dln() / alpha
     }
 
+    /// Momentum residual \[Pa\]. `p_up` and `p_down` follow the flow
+    /// direction (the solver's upstream convention): for ṁ ≥ 0 they are the
+    /// inlet and outlet, for ṁ < 0 the outlet and inlet. `rho` is the
+    /// upstream density \[kg/m³\].
     pub fn residual(&self, mdot: f64, rho: f64, p_up: f64, p_down: f64) -> f64 {
+        let (p_in, p_out) = if mdot >= 0.0 {
+            (p_up, p_down)
+        } else {
+            (p_down, p_up)
+        };
         let dp_orifice = (mdot * mdot.abs()) / (2.0 * rho * self.max_cd_a * self.max_cd_a);
-        let target_p_down = self.softmin(self.set_pressure, p_up - dp_orifice);
-        p_down - target_p_down
+        let mdot_star = self.max_cd_a * (2.0 * rho * self.set_pressure).sqrt();
+        let lockup = p_out - self.set_pressure * (mdot / mdot_star);
+        let p_eff = js_max(self.set_pressure, lockup);
+        let target_p_out = self.softmin(p_eff, p_in - dp_orifice);
+        p_out - target_p_out
     }
 }
 

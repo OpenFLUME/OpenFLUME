@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use super::ids::{BranchId, ConductorId, InterfaceId, NodeId};
+use super::ids::{BranchId, ConductorId, InterfaceId, NodeId, TankId};
 
 /// NaN-tolerant numeric deserialisation.
 ///
@@ -447,6 +447,30 @@ pub struct SteadyNodeResult {
         deserialize_with = "nan::opt_map"
     )]
     pub mass_fractions: Option<IndexMap<String, f64>>,
+    /// Mole fractions of a realMixture node, by component.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub mole_fractions: Option<IndexMap<String, f64>>,
+    /// Partial pressures \[Pa\] of a realMixture node, by component (the
+    /// vapor pressure of a component inside its dome, 0 for an absent one).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub partial_pressures: Option<IndexMap<String, f64>>,
+    /// Condensate mass fraction of each component of a realMixture node: the
+    /// liquid share of the component's mass (1 − quality inside its dome, 1
+    /// for a liquid component, 0 for a vapor, supercritical or absent one).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map"
+    )]
+    pub condensate_fractions: Option<IndexMap<String, f64>>,
 }
 
 /// Flow regime of a `nozzle` at its back pressure (`components::nozzle`).
@@ -977,6 +1001,146 @@ pub struct InterfaceSteadyResult {
     pub bottomed_out: bool,
 }
 
+/// The state of one two-zone tank.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TankSteadyResult {
+    /// Liquid volume over tank volume \[-\].
+    pub fill_fraction: f64,
+    /// Liquid level above the tank bottom \[m\].
+    pub level: f64,
+    /// Area of the liquid surface \[m²\].
+    pub interface_area: f64,
+    /// Temperature of the liquid surface \[K\].
+    pub surface_temperature: f64,
+    /// Interfacial evaporation (positive) or condensation (negative) \[kg/s\].
+    pub evaporation_rate: f64,
+    /// Vapor formed in the liquid that moves to the ullage \[kg/s\].
+    pub separation_rate: f64,
+    /// Condensate formed in the ullage that moves to the liquid \[kg/s\].
+    pub rain_out_rate: f64,
+    /// Ullage gas drawn into the liquid outlets while the liquid rests on
+    /// the lower fill limit \[kg/s\].
+    pub gas_ingestion_rate: f64,
+    /// Heat from the liquid to the surface \[W\].
+    pub q_liquid_side: f64,
+    /// Heat from the ullage to the surface \[W\].
+    pub q_vapor_side: f64,
+    /// Acceleration along the tank axis \[m/s²\].
+    pub acceleration: f64,
+    /// Liquid head at the tank bottom, ρ_L·a·z \[Pa\]: the pressure of the
+    /// liquid zone's branch ends over the surface pressure.
+    pub liquid_head: f64,
+    /// Condensate from the wall films into the liquid \[kg/s\].
+    pub wall_condensation_rate: f64,
+    /// Heat from the wall films into the wall bands \[W\].
+    pub wall_film_heat: f64,
+    /// Partial pressure of the vapor at the liquid surface \[Pa\], with a
+    /// non-condensable gas in the ullage; the surface is at its saturation
+    /// temperature.  Absent for a tank of one fluid, whose surface is at the
+    /// ullage pressure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_vapor_pressure: Option<f64>,
+    /// The liquid surface rests on the lower fill limit.
+    pub liquid_depleted: bool,
+    /// The liquid surface rests on the upper fill limit.
+    pub liquid_full: bool,
+}
+
+/// [`TankSteadyResult`] per accepted step.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TankTransientResult {
+    #[serde(deserialize_with = "nan::vec")]
+    pub fill_fraction: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub level: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub interface_area: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub surface_temperature: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub evaporation_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub separation_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub rain_out_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub gas_ingestion_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub q_liquid_side: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub q_vapor_side: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub acceleration: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub liquid_head: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub wall_condensation_rate: Vec<f64>,
+    #[serde(deserialize_with = "nan::vec")]
+    pub wall_film_heat: Vec<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub surface_vapor_pressure: Option<Vec<f64>>,
+    pub liquid_depleted: Vec<bool>,
+    pub liquid_full: Vec<bool>,
+}
+
+impl TankTransientResult {
+    /// Append one sample.
+    pub fn push(&mut self, r: &TankSteadyResult) {
+        self.fill_fraction.push(r.fill_fraction);
+        self.level.push(r.level);
+        self.interface_area.push(r.interface_area);
+        self.surface_temperature.push(r.surface_temperature);
+        self.evaporation_rate.push(r.evaporation_rate);
+        self.separation_rate.push(r.separation_rate);
+        self.rain_out_rate.push(r.rain_out_rate);
+        self.gas_ingestion_rate.push(r.gas_ingestion_rate);
+        self.q_liquid_side.push(r.q_liquid_side);
+        self.q_vapor_side.push(r.q_vapor_side);
+        self.acceleration.push(r.acceleration);
+        self.liquid_head.push(r.liquid_head);
+        self.wall_condensation_rate.push(r.wall_condensation_rate);
+        self.wall_film_heat.push(r.wall_film_heat);
+        if let Some(p) = r.surface_vapor_pressure {
+            self.surface_vapor_pressure
+                .get_or_insert_with(Vec::new)
+                .push(p);
+        }
+        self.liquid_depleted.push(r.liquid_depleted);
+        self.liquid_full.push(r.liquid_full);
+    }
+
+    /// The first `n` samples.
+    pub fn truncated(&self, n: usize) -> Self {
+        let cut = |v: &Vec<f64>| v[..n.min(v.len())].to_vec();
+        let cut_b = |v: &Vec<bool>| v[..n.min(v.len())].to_vec();
+        Self {
+            fill_fraction: cut(&self.fill_fraction),
+            level: cut(&self.level),
+            interface_area: cut(&self.interface_area),
+            surface_temperature: cut(&self.surface_temperature),
+            evaporation_rate: cut(&self.evaporation_rate),
+            separation_rate: cut(&self.separation_rate),
+            rain_out_rate: cut(&self.rain_out_rate),
+            gas_ingestion_rate: cut(&self.gas_ingestion_rate),
+            q_liquid_side: cut(&self.q_liquid_side),
+            q_vapor_side: cut(&self.q_vapor_side),
+            acceleration: cut(&self.acceleration),
+            liquid_head: cut(&self.liquid_head),
+            wall_condensation_rate: cut(&self.wall_condensation_rate),
+            wall_film_heat: cut(&self.wall_film_heat),
+            surface_vapor_pressure: self.surface_vapor_pressure.as_ref().map(cut),
+            liquid_depleted: cut_b(&self.liquid_depleted),
+            liquid_full: cut_b(&self.liquid_full),
+        }
+    }
+}
+
 /// [`InterfaceSteadyResult`] per accepted step; a volume of a boundary node
 /// is NaN (`null` in JSON).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1066,7 +1230,8 @@ pub enum TtWfRegime {
 /// Accepted-step TT-WF state history of ONE ttWf conductor, aligned 1:1 with
 /// `TransientResult.times` (recorded at t = 0 and after every accepted step —
 /// never at rejected adaptive trials, so the series advances exactly once per
-/// accepted step by construction).
+/// accepted step by construction).  A fixed step that did not converge
+/// commits nothing and repeats the previous entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TtWfConductorHistory {
@@ -1084,7 +1249,8 @@ pub struct TtWfConductorHistory {
 
 /// Accepted-step fluid-front history of ONE internal fluid node, aligned 1:1
 /// with `TransientResult.times` (recorded at t = 0 and after every accepted
-/// step — never at rejected adaptive trials; see
+/// step — never at rejected adaptive trials; a fixed step that did not
+/// converge commits nothing and repeats the previous entry; see
 /// docs/fluid-front-transport.md).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FluidFrontNodeHistory {
@@ -1151,6 +1317,27 @@ pub struct BranchFlowHistories {
         deserialize_with = "nan::opt_vec"
     )]
     pub dynamic_pressure: Option<Vec<f64>>,
+    /// Specific enthalpy of the stream that leaves its node through a
+    /// drawing end \[J/kg\]: h_f or h_g at the node pressure, or the node's h
+    /// when the requested phase is absent; NaN when the flow leaves through
+    /// an end without a draw.  Out of a tank's liquid zone, the stream with
+    /// the ullage gas its outlet ingests.  Branches with a `draw` and
+    /// branches at a tank's liquid zone only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub drawn_enthalpy: Option<Vec<f64>>,
+    /// Vapor quality of that stream: 0 saturated liquid, 1 saturated vapor,
+    /// the node's quality when the end carries the node state (NaN outside
+    /// the dome).  Branches with a `draw` only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_vec"
+    )]
+    pub drawn_quality: Option<Vec<f64>>,
     /// Nozzle performance per sample — `nozzle` branches only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nozzle: Option<NozzlePerformanceHistory>,
@@ -1255,6 +1442,28 @@ pub struct TransientNodeResult {
         deserialize_with = "nan::opt_map_vec"
     )]
     pub mass_fractions: Option<IndexMap<String, Vec<f64>>>,
+    /// Mole fractions of a realMixture node per sample, by component.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map_vec"
+    )]
+    pub mole_fractions: Option<IndexMap<String, Vec<f64>>>,
+    /// Partial pressures \[Pa\] of a realMixture node per sample.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map_vec"
+    )]
+    pub partial_pressures: Option<IndexMap<String, Vec<f64>>>,
+    /// Condensate mass fraction of each component of a realMixture node per
+    /// sample.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nan::opt_map_vec"
+    )]
+    pub condensate_fractions: Option<IndexMap<String, Vec<f64>>>,
 }
 
 /// Trajectories of one branch.
@@ -1402,6 +1611,12 @@ pub struct TransientResult {
     /// fixed-stepping solves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_outer_iterations: Option<Vec<u32>>,
+    /// Per-step convergence flags: `stepConverged[n]` is true when the step
+    /// ending at `times[n + 1]` met the convergence bar.  `converged` is
+    /// their AND.  A non-converged step is still appended to the trajectory
+    /// with its best iterate.  Present for fixed-stepping solves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_converged: Option<Vec<bool>>,
     /// Number of solved steps (fixed stepping) or candidate solves (adaptive
     /// stepping) in which an attempt with the full configured budget ran to
     /// `settings.maxOuterIterations` without converging.  Such a step returns
@@ -1431,6 +1646,10 @@ pub struct TransientResult {
     /// network has interfaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interfaces: Option<IndexMap<InterfaceId, InterfaceTransientResult>>,
+    /// Two-zone tank trajectories — present only when the network has
+    /// tanks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tanks: Option<IndexMap<TankId, TankTransientResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aborted: Option<bool>,
     /// User-logic termination flag (`logic_runtime`): present and true only

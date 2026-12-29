@@ -664,6 +664,9 @@ pub enum UnclonedSource {
     Controller,
     Junction,
     LogicRule,
+    /// A two-zone tank over a zone (or a wall-band element) in the unit:
+    /// tanks are not repeated.
+    Tank,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -807,6 +810,29 @@ pub fn uncloned_unit_references(
         }
         push(UnclonedSource::LogicRule, &rule.id, targets);
     }
+
+    for tank in config.tanks.iter().flatten() {
+        let mut targets: Vec<String> = Vec::new();
+        for id in [tank.liquid.as_str(), tank.ullage.as_str()] {
+            if nodes.contains(id) {
+                targets.push(id.to_string());
+            }
+        }
+        for band in &tank.wall_bands {
+            if nodes.contains(band.solid.as_str()) && !targets.iter().any(|t| *t == band.solid) {
+                targets.push(band.solid.to_string());
+            }
+            for c in [
+                band.liquid_conductor.as_str(),
+                band.ullage_conductor.as_str(),
+            ] {
+                if conductors.contains(c) && !targets.iter().any(|t| t == c) {
+                    targets.push(c.to_string());
+                }
+            }
+        }
+        push(UnclonedSource::Tank, tank.id.as_str(), targets);
+    }
     refs
 }
 
@@ -865,6 +891,10 @@ pub fn repeat_uncloned_warnings(config: &NetworkConfig, r: &Repeatability) -> Ve
                     "Logic rule {} references {targets} and will not be copied. It keeps referencing the original instance only.",
                     rf.id
                 ),
+                UnclonedSource::Tank => format!(
+                    "Tank {} uses {targets} and will not be copied. The copies will be plain nodes and conductors.",
+                    rf.id
+                ),
             }
         })
         .collect()
@@ -886,6 +916,7 @@ pub fn split_uncloned_warnings(config: &NetworkConfig, branch_id: &str) -> Vec<S
                 UnclonedSource::Controller => format!("Controller {}", rf.id),
                 UnclonedSource::Junction => format!("Junction {}", rf.id),
                 UnclonedSource::LogicRule => format!("Logic rule {}", rf.id),
+                UnclonedSource::Tank => format!("Tank {}", rf.id),
             };
             format!(
                 "{kind} references this branch. After the split it sees only the last segment (which keeps the id); the new segments are not covered."

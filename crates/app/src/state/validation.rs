@@ -150,6 +150,12 @@ pub fn match_selection_from_error(message: &str, config: &NetworkConfig) -> Opti
                 .flatten()
                 .map(|s| (s.id.as_str(), Selection::Shaft as fn(String) -> Selection)),
         )
+        .chain(config.tanks.iter().flatten().map(|t| {
+            (
+                t.id.as_str(),
+                (|id: String| Selection::Tank(id.into())) as fn(String) -> Selection,
+            )
+        }))
         .chain(
             config
                 .groups

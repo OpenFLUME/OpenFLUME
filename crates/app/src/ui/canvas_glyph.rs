@@ -76,6 +76,22 @@ pub fn paint(painter: &Painter, rect: Rect, glyph: &GlyphSpec) {
                 theme::BG_0,
             );
         }
+        GlyphSpec::Tank => {
+            // A vessel with its liquid surface and the two zone dots.
+            let r = Rect::from_center_size(c, vec2(h * 1.5, h * 2.4));
+            painter.rect_stroke(
+                r,
+                h * 0.7,
+                theme::stroke(1.3, theme::NODE_FLUID),
+                egui::StrokeKind::Inside,
+            );
+            painter.line_segment(
+                [pos2(r.left() + 1.5, c.y), pos2(r.right() - 1.5, c.y)],
+                theme::stroke(1.0, theme::NODE_FLUID),
+            );
+            painter.circle_filled(pos2(c.x, c.y - h * 0.6), h * 0.28, theme::NODE_FLUID);
+            painter.circle_filled(pos2(c.x, c.y + h * 0.6), h * 0.28, theme::NODE_FLUID);
+        }
         GlyphSpec::Group => {
             painter.rect_stroke(
                 rect.shrink(2.0),

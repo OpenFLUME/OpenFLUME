@@ -6,8 +6,10 @@
 //! can also paint the diagram with the same label, unit kind and sign
 //! convention.  [`ColorBy`] is therefore a field NAME applied to whichever
 //! entity kinds carry it ('temperature' colours fluid and solid nodes alike),
-//! and values are read through `resolve_channel_at` so schema layout, mode
-//! handling and the non-finite policy live in one place.
+//! plus the mixture component of a composition field ('mass fraction of he'
+//! colours every node whose result carries he), and values are read through
+//! `resolve_channel_at` so schema layout, mode handling and the non-finite
+//! policy live in one place.
 
 use std::collections::HashMap;
 
@@ -18,26 +20,88 @@ use openflume_core::schema::{
 };
 
 use super::channels::{
-    ChannelEntity, ChannelField, ChannelFieldInfo, ChannelId, channel_field_info, field_meta,
-    list_channel_fields, resolve_channel_at,
+    COMPOSITION_FIELDS, ChannelEntity, ChannelField, ChannelFieldInfo, ChannelId,
+    channel_field_info, field_meta, list_channel_fields, resolve_channel_at, result_components,
 };
 use super::colormap::ColorMap;
 use super::solve::SolveOutput;
 use super::units::QuantityKind;
 
-/// `None` = no colouring; otherwise the channel field to paint.
-pub type ColorBy = Option<ChannelField>;
+/// A quantity the canvas paints: a channel field and, for a composition
+/// field (mass and mole fraction, partial pressure, condensate fraction),
+/// the mixture component it reads.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ColorQuantity {
+    pub field: ChannelField,
+    /// The component of a composition field, `None` for every other field.
+    pub component: Option<String>,
+}
+
+impl From<ChannelField> for ColorQuantity {
+    fn from(field: ChannelField) -> Self {
+        ColorQuantity {
+            field,
+            component: None,
+        }
+    }
+}
+
+impl ColorQuantity {
+    /// One component of a composition field.
+    pub fn of_component(field: ChannelField, component: &str) -> Self {
+        ColorQuantity {
+            field,
+            component: Some(component.to_string()),
+        }
+    }
+
+    /// The field alone, for a quantity without a component.
+    pub fn plain_field(&self) -> Option<ChannelField> {
+        self.component.is_none().then_some(self.field)
+    }
+
+    /// The channel of this quantity on element `id`.
+    pub fn channel(&self, entity: ChannelEntity, id: &str) -> ChannelId {
+        match &self.component {
+            Some(c) => ChannelId::of_component(entity, id, self.field, c),
+            None => ChannelId::new(entity, id, self.field),
+        }
+    }
+
+    /// The label, unit kind and sign convention of the quantity; a
+    /// composition field's label names its component: "Mass fraction (he)".
+    fn info(&self) -> Option<(String, QuantityKind, bool)> {
+        if self.field.is_composition() {
+            let component = self.component.as_deref()?;
+            let m = field_meta(ChannelEntity::Node, self.field)?;
+            return Some((format!("{} ({component})", m.label), m.quantity, m.signed));
+        }
+        channel_field_info(self.field.as_str()).map(|i| (i.label.to_string(), i.quantity, i.signed))
+    }
+
+    /// The quantity's name as the picker and the legend show it.
+    pub fn label(&self) -> String {
+        self.info().map_or_else(String::new, |i| i.0)
+    }
+}
+
+/// `None` = no colouring; otherwise the quantity to paint.
+pub type ColorBy = Option<ColorQuantity>;
 
 /// The quantities offered by the "Color by" picker, in registry order.
 /// Transient-only quantities are included: a steady result simply has no values
 /// for them and the diagram greys out.
 pub fn color_by_options() -> Vec<ChannelFieldInfo> {
-    // Interfaces and shafts are drawn without a colour of their own.
+    // Interfaces, shafts and tanks are drawn without a colour of their own.
     list_channel_fields()
         .into_iter()
         .filter_map(|mut info| {
-            info.entities
-                .retain(|e| !matches!(e, ChannelEntity::Interface | ChannelEntity::Shaft));
+            info.entities.retain(|e| {
+                !matches!(
+                    e,
+                    ChannelEntity::Interface | ChannelEntity::Shaft | ChannelEntity::Tank
+                )
+            });
             (!info.entities.is_empty()).then_some(info)
         })
         .collect()
@@ -57,6 +121,23 @@ pub fn color_by_groups() -> Vec<(&'static str, Vec<ChannelFieldInfo>)> {
     groups
         .into_iter()
         .map(|(e, o)| (e.group_label(), o))
+        .collect()
+}
+
+/// The composition quantities `result` can paint, offered under
+/// "Composition" in the "Color by" picker: per composition field, each
+/// component some node's result carries, in the order the nodes list them.
+pub fn composition_color_options(result: Option<&SolveOutput>) -> Vec<ColorQuantity> {
+    let Some(result) = result else {
+        return Vec::new();
+    };
+    COMPOSITION_FIELDS
+        .iter()
+        .flat_map(|(field, _)| {
+            result_components(result, *field)
+                .into_iter()
+                .map(|c| ColorQuantity::of_component(*field, &c))
+        })
         .collect()
 }
 
@@ -108,7 +189,7 @@ pub fn default_color_field(config: &NetworkConfig, result: Option<&SolveOutput>)
             result: Some(result),
             live_result: None,
             running: false,
-            color_by: Some(field),
+            color_by: Some(field.into()),
             time_index: None,
             result_stale: false,
             domain_override: None,
@@ -135,8 +216,8 @@ pub fn default_color_field(config: &NetworkConfig, result: Option<&SolveOutput>)
     }
 }
 
-/// User-pinned legend `[min, max]` (SI) per colour-by field.
-pub type ColorDomainOverrides = HashMap<ChannelField, (f64, f64)>;
+/// User-pinned legend `[min, max]` (SI) per colour-by quantity.
+pub type ColorDomainOverrides = HashMap<ColorQuantity, (f64, f64)>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataMode {
@@ -183,7 +264,7 @@ impl ColorData {
             ChannelEntity::Branch => self.branch_values.get(id),
             ChannelEntity::SolidNode => self.solid_values.get(id),
             ChannelEntity::Conductor => self.conductor_values.get(id),
-            ChannelEntity::Interface | ChannelEntity::Shaft => None,
+            ChannelEntity::Interface | ChannelEntity::Shaft | ChannelEntity::Tank => None,
         }
         .copied()
     }
@@ -214,10 +295,12 @@ impl Ramp {
         Ramp { map, signed }
     }
 
-    /// The ramp of a colour-by field (`None`: the magnitude map).
-    pub fn for_field(field: ColorBy, signed: bool) -> Self {
+    /// The ramp of a colour-by quantity (`None`: the magnitude map).
+    pub fn for_field(field: &ColorBy, signed: bool) -> Self {
         Ramp::new(
-            field.map_or(ColorMap::Magnitude, ColorMap::for_field),
+            field
+                .as_ref()
+                .map_or(ColorMap::Magnitude, |q| ColorMap::for_field(q.field)),
             signed,
         )
     }
@@ -329,7 +412,7 @@ pub fn ramp_end_colors(ramp: Ramp) -> (Rgb, Rgb) {
 /// Element fill: data-driven when colouring is active and a value exists, muted
 /// when active but this element has none, `base` otherwise.
 pub fn fill_for_canvas(
-    color_by: ColorBy,
+    color_by: Option<&ColorQuantity>,
     value: Option<f64>,
     domain: Option<(f64, f64)>,
     ramp: Ramp,
@@ -381,14 +464,20 @@ fn editing_density(config: &NetworkConfig, node: &FluidNode) -> Option<f64> {
     }
 }
 
-/// Quantities whose natural domain is wider than the data: vapour quality and
-/// the wetted / front fractions are physically `[0, 1]`, so a handful of
-/// two-phase elements must not be stretched across the whole ramp.  The domain
-/// still expands if a value falls outside.
+/// Quantities whose natural domain is wider than the data: vapour quality,
+/// the wetted / front fractions and a mixture's mass, mole and condensate
+/// fractions are physically `[0, 1]`, so a handful of elements must not be
+/// stretched across the whole ramp.  The domain still expands if a value
+/// falls outside.
 fn is_fraction_field(f: ChannelField) -> bool {
     matches!(
         f,
-        ChannelField::Quality | ChannelField::FWet | ChannelField::FluidFront
+        ChannelField::Quality
+            | ChannelField::FWet
+            | ChannelField::FluidFront
+            | ChannelField::MassFraction
+            | ChannelField::MoleFraction
+            | ChannelField::CondensateFraction
     )
 }
 
@@ -414,7 +503,10 @@ fn finalize(
     } else {
         let min = all.iter().copied().fold(f64::INFINITY, f64::min);
         let max = all.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        if color_by.is_some_and(is_fraction_field) {
+        if color_by
+            .as_ref()
+            .is_some_and(|q| is_fraction_field(q.field))
+        {
             (min.min(0.0), max.max(1.0))
         } else if min == max {
             (min - 1.0, max + 1.0)
@@ -423,7 +515,7 @@ fn finalize(
         }
     };
     let is_override = domain_override.is_some_and(|(a, b)| a < b);
-    let info = color_by.and_then(|f| channel_field_info(f.as_str()));
+    let info = color_by.as_ref().and_then(ColorQuantity::info);
     ColorData {
         node_values,
         branch_values,
@@ -435,11 +527,13 @@ fn finalize(
             natural
         },
         natural_domain: natural,
-        unit_kind: info.as_ref().map_or(QuantityKind::Pressure, |i| i.quantity),
-        label: info.as_ref().map_or("", |i| i.label).to_string(),
+        unit_kind: info.as_ref().map_or(QuantityKind::Pressure, |i| i.1),
         has_data: !all.is_empty(),
-        signed: info.as_ref().is_some_and(|i| i.signed),
-        map: color_by.map_or(ColorMap::Magnitude, ColorMap::for_field),
+        signed: info.as_ref().is_some_and(|i| i.2),
+        label: info.map_or_else(String::new, |i| i.0),
+        map: color_by
+            .as_ref()
+            .map_or(ColorMap::Magnitude, |q| ColorMap::for_field(q.field)),
         field: color_by,
         data_mode: if all.is_empty() {
             DataMode::None
@@ -481,7 +575,7 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
         HashMap::new(),
         HashMap::new(),
     );
-    let Some(color_by) = inp.color_by else {
+    let Some(color_by) = inp.color_by.as_ref() else {
         return finalize(
             nodes,
             branches,
@@ -494,12 +588,15 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
     };
     let has_result = inp.result.is_some() || (inp.live_result.is_some() && inp.running);
     if !has_result || inp.result_stale {
-        for n in &inp.config.nodes {
-            if let Some(v) = editing_node_value(inp.config, n, color_by) {
-                nodes.insert(n.id.clone(), v);
+        // A composition is a solver output: no initial values.
+        if let Some(field) = color_by.plain_field() {
+            for n in &inp.config.nodes {
+                if let Some(v) = editing_node_value(inp.config, n, field) {
+                    nodes.insert(n.id.clone(), v);
+                }
             }
         }
-        if color_by == ChannelField::Temperature {
+        if color_by.plain_field() == Some(ChannelField::Temperature) {
             for s in inp.config.solid_nodes.iter().flatten() {
                 if let Some(v) = si_number(Some(&s.temperature)) {
                     solids.insert(s.id.clone(), v);
@@ -511,7 +608,7 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
             branches,
             solids,
             conductors,
-            inp.color_by,
+            inp.color_by.clone(),
             DataMode::Initial,
             inp.domain_override,
         );
@@ -532,7 +629,7 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
             branches,
             solids,
             conductors,
-            inp.color_by,
+            inp.color_by.clone(),
             DataMode::None,
             inp.domain_override,
         );
@@ -541,19 +638,19 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
     let ids = result_ids(source);
     fn collect<K: AsRef<str> + Clone + Eq + std::hash::Hash>(
         source: &SolveOutput,
-        color_by: ChannelField,
+        color_by: &ColorQuantity,
         time_index: Option<usize>,
         entity: ChannelEntity,
         ids: &[K],
         into: &mut HashMap<K, f64>,
     ) {
-        if field_meta(entity, color_by).is_none() {
+        if field_meta(entity, color_by.field).is_none() {
             return;
         }
         for id in ids {
             if let Some(v) = resolve_channel_at(
                 Some(source),
-                &ChannelId::new(entity, id.as_ref(), color_by),
+                &color_by.channel(entity, id.as_ref()),
                 time_index,
             ) {
                 into.insert(id.clone(), v);
@@ -598,7 +695,7 @@ pub fn resolve_color_data(inp: &ColorInputs<'_>) -> ColorData {
         branches,
         solids,
         conductors,
-        inp.color_by,
+        inp.color_by.clone(),
         DataMode::Results,
         inp.domain_override,
     )
@@ -694,6 +791,8 @@ pub struct Snapshot {
     /// Heat-exchanger duty \[W\], keyed by the exchanger branch (steady
     /// results only).
     pub heat_exchangers: HashMap<String, f64>,
+    /// Tank liquid fill fraction and level \[m\] (transient results only).
+    pub tanks: HashMap<String, (f64, f64)>,
 }
 
 pub fn resolve_snapshot(
@@ -801,6 +900,12 @@ pub fn resolve_snapshot(
             }
             for (id, sh) in t.shafts.iter().flatten() {
                 s.shafts.insert(id.clone(), at(&sh.speed));
+            }
+            for (id, tk) in t.tanks.iter().flatten() {
+                if let Some(fill) = at(&tk.fill_fraction).filter(|f| f.is_finite()) {
+                    let level = at(&tk.level).unwrap_or(f64::NAN);
+                    s.tanks.insert(id.to_string(), (fill, level));
+                }
             }
         }
         _ => {}

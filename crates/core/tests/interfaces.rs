@@ -326,7 +326,7 @@ fn steady_accumulator_gas_volume_is_isothermal() {
         "fluids": {"air": air()},
         "nodes": [
             {"id": "sup", "type": "boundary", "pressure": 4e5, "temperature": 300.0},
-            {"id": "line", "type": "internal", "pressure": 3e5, "temperature": 300.0, "volume": 1e-4},
+            {"id": "line", "type": "internal", "pressure": 3e5, "temperature": 300.0, "volume": 1e-3},
             {"id": "out", "type": "boundary", "pressure": 1e5, "temperature": 300.0},
             {"id": "gas", "type": "internal", "fluid": "air", "pressure": 1e5, "temperature": 300.0, "volume": 1e-3}
         ],

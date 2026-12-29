@@ -152,7 +152,7 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
         let ty = str_of(&component, "type").to_string();
         component.shift_remove("type");
         let mut data = Map::new();
-        for key in ["label", "initialMdot"] {
+        for key in ["label", "initialMdot", "draw"] {
             if let Some(v) = b.shift_remove(key) {
                 data.insert(key.into(), v);
             }
@@ -219,6 +219,24 @@ pub fn serialize_text_with_line_map(config: &NetworkConfig) -> (String, LineMap)
                 js_string(itf.id.as_str()),
                 js_string(itf.from.as_str()),
                 js_string(itf.to.as_str()),
+                js_stringify(&Value::Object(data))
+            ),
+        );
+    }
+    push_empty_marker(&mut lines, "tanks", config.tanks.as_ref().map(Vec::len));
+    for tank in config.tanks.iter().flatten() {
+        let mut data = object(serde_json::to_value(tank).expect("tank serializes"));
+        let ty = str_of(&data, "type").to_string();
+        for key in ["id", "type"] {
+            data.shift_remove(key);
+        }
+        push_entity(
+            &mut lines,
+            &mut line_map,
+            format!("tank:{}", tank.id),
+            format!(
+                "tank {} {ty} data: {}",
+                js_string(tank.id.as_str()),
                 js_stringify(&Value::Object(data))
             ),
         );

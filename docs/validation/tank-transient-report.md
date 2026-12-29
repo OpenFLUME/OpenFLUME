@@ -88,9 +88,8 @@ with a fixed orifice, joined by a small plenum node (volume 10⁻⁶ m³).
 Case 3 joins two rigid tanks of different volumes and pressures with an
 orifice (C_dA = 6.0e-5 m²). Both start at
 300 K. A closed valve (position 0) connects tank 1 to a boundary node
-because the transient system requires at least one boundary; its measured
-leakage flow is 3.1e-5 of the peak orifice flow, which is
-negligible (Figure 2).
+because the transient system requires at least one boundary; the largest
+flow through it after t = 0 is 0 kg/s (Figure 2).
 
 ![Figure 2](figures/tank/fig02-twotank-schematic.svg)
 
@@ -226,7 +225,7 @@ the integrated branch flow ∫|ṁ| dt against the tank mass change V·Δρ (cas
 | Case | max ΔP trace | max ΔT trace | final ΔP | final ΔT | mass conservation | steps |
 | ---- | ------------ | ------------ | -------- | -------- | ----------------- | ----- |
 | 1 — Choked blowdown (dt = 0.05 s) | 0.15 % | 0.16 % | 0.136 % | 0.162 % | 0.000 % | 160 |
-| 3 — Two-tank equalization (vs P_eq) | 0.30 % | 0.18 % | 0.001 % | 0.061 % | 0.001 % | 60 |
+| 3 — Two-tank equalization (vs P_eq) | 0.30 % | 0.18 % | 0.000 % | 0.061 % | 0.000 % | 60 |
 | 4 — Adiabatic fill | 1.46 % | 0.25 % | 0.001 % | 0.000 % | 0.000 % | 100 |
 | 5 — Scheduled valve | 1.13 % | 0.65 % | 0.000 % | 0.420 % | 0.001 % | 80 |
 
@@ -277,15 +276,14 @@ the pressures meet at the energy-conservation equilibrium
 3.00 bar. Figure 8 shows both pressure traces against
 the coupled RK4 reference with the closed-form equilibrium marked; the solver
 reaches final pressures of 3.000 and
-3.000 bar, within 1.1e-3 %
+3.000 bar, within 2.1e-7 %
 of the exact value, and tracks the transient within 0.30 % of
 P₁,₀. Figure 9 shows the thermal signature of the exchange: the expanding
 tank cools to 259.4 K while the receiving tank, compressed
 and fed with warm enthalpy, heats to 325.4 K (RK4:
 259.3 / 325.6 K).
-Total mass drifts by at most 8.6e-4 % over the transient, and
-the closed boundary valve leaks only 3.1e-5 of the
-peak orifice flow.
+Total mass drifts by at most 4.0e-7 % over the transient, and
+the closed boundary valve passes 0 kg/s.
 
 ![Figure 8](figures/tank/fig08-twotank-pressure.svg)
 
@@ -358,7 +356,7 @@ coupled Newton solve of the nodal mass/energy storage and branch momentum
 equations) reproduces the classical lumped-parameter gas dynamics of tank
 systems. Choked adiabatic blowdown follows the closed-form solution and its
 T/T₀ = (m/m₀)^(γ−1) cooling law; two-tank equalization lands on the exact
-energy-conservation equilibrium pressure to 1.1e-3 %; adiabatic
+energy-conservation equilibrium pressure to 2.1e-7 %; adiabatic
 charging reproduces the fill-heating closed form to 4.3e-8 %;
 and a scheduled valve demonstrates time-varying component handling against an
 RK4 reference with time-varying area. All pressure and temperature traces

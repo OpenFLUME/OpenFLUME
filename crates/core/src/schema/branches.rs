@@ -304,6 +304,11 @@ pub enum BranchComponent {
         position: Param,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         position_schedule: Option<Vec<Pair>>,
+        /// Closed-valve leakage as a fraction of the open `C_d A`, in (0, 1).
+        /// The effective area never falls below `leakage · C_d A`. Omitted:
+        /// at position 0 the valve is shut and passes no flow.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leakage: Option<Param>,
     },
     CheckValve {
         area: Param,
@@ -338,6 +343,10 @@ pub enum BranchComponent {
         /// Initial fractional opening in \[0,1\] at t=0. Default 0 (closed).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         initial_position: Option<Param>,
+        /// Seated-poppet leakage as a fraction of the open `C_d A`, in
+        /// (0, 1); as for `Valve::leakage`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leakage: Option<Param>,
     },
     ReliefValve {
         crack_pressure: Param,
@@ -700,7 +709,7 @@ impl ComponentKind {
             ComponentKind::Orifice => &["area", "cd"],
             ComponentKind::CavitatingVenturi => &["throatArea", "cd", "recoveryFactor"],
             ComponentKind::Resistance => &["k", "area"],
-            ComponentKind::Valve => &["area", "cd", "position"],
+            ComponentKind::Valve => &["area", "cd", "position", "leakage"],
             ComponentKind::CheckValve => &["area", "cd"],
             ComponentKind::DynamicCheckValve => &[
                 "area",
@@ -712,6 +721,7 @@ impl ComponentKind {
                 "damping",
                 "stroke",
                 "initialPosition",
+                "leakage",
             ],
             ComponentKind::ReliefValve => &["crackPressure", "fullOpenPressure", "area", "cd"],
             ComponentKind::Pump => &[
@@ -916,11 +926,13 @@ impl BranchComponent {
                 cd,
                 position,
                 position_schedule,
+                leakage,
             } => {
                 put!("area", param(area));
                 put!("cd", param(cd));
                 put!("position", param(position));
                 put_other!("positionSchedule", position_schedule);
+                put_param!("leakage", leakage);
             }
             BranchComponent::CheckValve { area, cd } => {
                 put!("area", param(area));
@@ -936,6 +948,7 @@ impl BranchComponent {
                 stroke,
                 disc_area,
                 initial_position,
+                leakage,
             } => {
                 put!("area", param(area));
                 put!("cd", param(cd));
@@ -946,6 +959,7 @@ impl BranchComponent {
                 put!("stroke", param(stroke));
                 put_param!("discArea", disc_area);
                 put_param!("initialPosition", initial_position);
+                put_param!("leakage", leakage);
             }
             BranchComponent::ReliefValve {
                 crack_pressure,
@@ -1170,7 +1184,82 @@ pub struct Branch {
     /// value within one dt, which can be unsolvable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_mdot: Option<f64>,
+    /// Phase-selective outflow at either end (see [`BranchDraw`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<BranchDraw>,
     pub component: BranchComponent,
+}
+
+/// The phase a branch end takes from a two-phase node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DrawPhase {
+    /// Saturated liquid, x = 0: a bottom outlet below the liquid level.
+    Liquid,
+    /// Saturated vapor, x = 1: a vent above the liquid level.
+    Vapor,
+}
+
+impl DrawPhase {
+    pub const ALL: [DrawPhase; 2] = [DrawPhase::Liquid, DrawPhase::Vapor];
+
+    /// The persisted name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            DrawPhase::Liquid => "liquid",
+            DrawPhase::Vapor => "vapor",
+        }
+    }
+
+    /// The phase with persisted name `name`.
+    pub fn from_name(name: &str) -> Option<DrawPhase> {
+        DrawPhase::ALL.into_iter().find(|p| p.as_str() == name)
+    }
+}
+
+/// Phase-selective outflow of a branch, per end.  Fluid that leaves a lumped
+/// two-phase node through a drawing end is the saturated phase named here at
+/// the node pressure, not the node's homogeneous mixture.
+/// Fluid entering the node through the end carries the state of the node it
+/// comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BranchDraw {
+    /// Phase drawn from the `from` node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<DrawPhase>,
+    /// Phase drawn from the `to` node (flow running to → from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<DrawPhase>,
+}
+
+impl BranchDraw {
+    /// The phase drawn at `end`.
+    pub fn at(&self, end: DrawEnd) -> Option<DrawPhase> {
+        match end {
+            DrawEnd::From => self.from,
+            DrawEnd::To => self.to,
+        }
+    }
+}
+
+/// An end of a branch, as `draw` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DrawEnd {
+    From,
+    To,
+}
+
+impl DrawEnd {
+    pub const ALL: [DrawEnd; 2] = [DrawEnd::From, DrawEnd::To];
+
+    /// The persisted key.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            DrawEnd::From => "from",
+            DrawEnd::To => "to",
+        }
+    }
 }
 
 #[cfg(test)]
