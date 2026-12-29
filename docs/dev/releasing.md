@@ -56,7 +56,7 @@ repository secret, `SITE_DEPLOY_TOKEN`:
 3. Add the token to this repository under **Settings → Secrets and variables
    → Actions → New repository secret** as `SITE_DEPLOY_TOKEN`.
 
-Without the secret, `site-release.yml` fails with a message naming it, and
+Without the secret, `site-release.yml` skips with a notice naming it, and
 the hourly build publishes the release's documentation within the hour.
 **Actions → Docs site on release → Run workflow** starts a deploy by hand.
 The editor demo at https://openflume.github.io/OpenFLUME/ is `deploy.yml`
