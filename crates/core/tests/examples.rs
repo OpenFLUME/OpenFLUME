@@ -961,7 +961,9 @@ fn piston_tank_blowdown_expands_adiabatically_and_bottoms_out() {
 /// AIAA 2012-4333 (Wi12), Table 10, and the pre-MOI loads of Wilson,
 /// Engelbrecht and Jaekle, AIAA 2013-3757 (Wi13), Table 1; the in-burn psi
 /// readings are from Wi12 Fig. 10.  The helium tank wall is tied to the gas
-/// at the isothermal-wall limit.
+/// at the isothermal-wall limit.  Each regulator `maxCdA` passes Stanford
+/// Mu's 1.36 g/s rating for its 300 psi-class helium regulators from the
+/// 400 psig minimum inlet to the set point (manual §7.28).
 #[test]
 fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_bottle_wall() {
     const PSI: f64 = 6894.757293168;
@@ -979,8 +981,8 @@ fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_
     let cut = (0..t.len()).rfind(|&k| t[k] <= 834.0).unwrap();
     let (set_f, set_o) = (283.8 * PSI, 282.9 * PSI);
     // Lockup: the fuel line starts at 291.8 psi, above the set point, and the
-    // fuel regulator passes no flow (rounding of the locked row: 1.3e-20
-    // kg/s on the tables, 6.2e-17 kg/s on HEOS; bound 1e-15 kg/s, against
+    // fuel regulator passes no flow (rounding of the locked row: 3.4e-20
+    // kg/s on the tables, 2.9e-19 kg/s on HEOS; bound 1e-15 kg/s, against
     // 3.6e-4 kg/s regulating) until the line falls to the set point at
     // 12.6 s.  The line never rises
     // above its pre-MOI pressure.
@@ -996,20 +998,15 @@ fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_
     assert!(p("fuelReg").iter().all(|&x| x <= 291.8 * PSI + 1.0));
     assert!(p("oxReg").iter().all(|&x| x <= 285.5 * PSI + 1.0));
     let walls = res.solid_nodes.as_ref().unwrap();
-    for k in (0..=cut).filter(|&k| t[k] >= 12.6) {
-        // Regulated: both outlets on their set points within 1 Pa to 740 s.
-        // With the lower-bound maxCdA the regulators lose authority at
-        // 750 s, where the bottle is at 1027 psia, and sit 2.13 and 2.08 psi
-        // below the set points at cutoff (bound 2.2 psi).  In flight they
-        // held (Fig. 10).
-        let (lo, hi) = if t[k] <= 740.0 {
-            (1.0, 1.0)
-        } else {
-            (2.2 * PSI, 1.0)
-        };
+    for k in (0..t.len()).filter(|&k| t[k] >= 12.6) {
+        // Regulated: both outlets on their set points within 1 Pa from
+        // 12.6 s through cutoff and the trim, as the regulated pressures of
+        // Wi12 Fig. 10 hold to the end of the burn.  The outlets sit -0.12 Pa and +0.16 Pa
+        // from the psi set points, the 7-digit rounding of `setPressure` in
+        // the model; the bottle falls to 944.8 psia at cutoff.
         for (n, s) in [("fuelReg", set_f), ("oxReg", set_o)] {
             let d = p(n)[k] - s;
-            assert!(-lo < d && d < hi, "{n} t {} {} psi", t[k], d / PSI);
+            assert!(d.abs() < 1.0, "{n} t {} {} psi", t[k], d / PSI);
         }
         // Isothermal-wall limit: gas and wall nodes within 0.1 K.
         for w in walls.values() {
@@ -1017,14 +1014,15 @@ fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_
         }
     }
     for k in (0..=cut).filter(|&k| t[k] >= 220.0) {
-        // The fuel tanks swing with the 20 s swaps over 273.1-278.4 psi; the
-        // flight trace spans about 274-278 psi (Fig. 10).
+        // The fuel tanks swing with the 20 s swaps over 273.6-278.4 psi and
+        // OT holds 274.8-275.6 psi; the flight trace spans about 274-278 psi
+        // (Fig. 10).
         for n in ["ft1Gas", "ft2Gas"] {
             let x = p(n)[k] / PSI;
-            assert!((273.0..278.5).contains(&x), "{n} t {} {x} psi", t[k]);
+            assert!((273.5..278.5).contains(&x), "{n} t {} {x} psi", t[k]);
         }
         let x = p("otGas")[k] / PSI;
-        assert!((274.0..275.7).contains(&x), "otGas t {} {x} psi", t[k]);
+        assert!((274.7..275.7).contains(&x), "otGas t {} {x} psi", t[k]);
     }
     // Mixture ratio: 0.802 at ignition, where FT1 is 16.7 psi above OT, and
     // 0.835-0.848 after 150 s, about the 0.843 the flows are sized to; the
@@ -1049,25 +1047,29 @@ fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_
         "{}",
         thrust(k120)
     );
-    // The bottle at cutoff: 948.7 psia and 263.6 K (adiabatic bound:
-    // 767.3 psia, 214.7 K), below the 1000 psia minimum operating pressure
+    // The bottle at cutoff: 944.8 psia and 263.4 K (adiabatic bound:
+    // 702.2 psia, 207.3 K), below the 1000 psia minimum operating pressure
     // (Wiley, Dommer and Mosher, AIAA 2003-5078, Table 3).
     let (pc, tc) = (p("heTank")[cut] / PSI, temp("heTank")[cut]);
     assert!(
-        (pc - 948.7).abs() < 1.0 && (tc - 263.6).abs() < 0.5,
+        (pc - 944.8).abs() < 1.0 && (tc - 263.4).abs() < 0.5,
         "{pc} psia {tc} K"
     );
-    // Oxidizer used over the burn, 83.80 kg, against the 83.727 kg flight
-    // figure (Wi12 p. 18): within 0.1 %.
+    // Oxidizer used over the run, 83.816 kg, against the 83.727 kg flight
+    // figure (Wi12 p. 18): 0.106 % high, bound 0.15 %.  Exemption from the
+    // 0.1 % bound of the lower-bound regulator sizing (83.810 kg, 0.099 %):
+    // with the rated capacity OREG holds OT at its set pressure to cutoff
+    // instead of sagging 2.1 psi after 750 s, so the LVA draws 6 g more
+    // oxidizer (docs/dev/verification-record.md).
     let ox = mass("lvaOx");
-    assert!((ox / 83.727 - 1.0).abs() < 1e-3, "ox {ox} kg");
+    assert!((ox / 83.727 - 1.0).abs() < 1.5e-3, "ox {ox} kg");
     // The four C thrusters fire the 27 s trim at 22 N / (g0 230 s).
     let c = 22.0 / (230.0 * g0);
     for b in ["C1", "C2", "C3", "C4"] {
         assert!((mass(b) / (27.0 * c) - 1.0).abs() < 0.01, "{b}");
     }
-    // End loads against the post-MOI loads of Wi13 Table 1: oxidizer 7.60
-    // kg against 7.7 kg (1.3 % low, bound 1.5 %: the 91.4 kg pre-MOI load
+    // End loads against the post-MOI loads of Wi13 Table 1: oxidizer 7.59
+    // kg against 7.7 kg (1.4 % low, bound 1.5 %: the 91.4 kg pre-MOI load
     // less the 83.727 kg used is 7.67 kg); fuel 48.1 kg against 47.0 kg
     // (2.3 % high, bound 3 %), high by the settle, refill and tweak draws
     // the model leaves out.
@@ -1079,7 +1081,7 @@ fn messenger_moi_burn_from_ignition_locks_up_then_regulates_with_the_isothermal_
     assert!(fuel > 47.0 && fuel / 47.0 - 1.0 < 0.03, "fuel {fuel} kg");
     assert!(ifc.values().all(|i| i.bottomed_out.iter().all(|b| !b)));
     // The twelve MR-111C valves stay closed: no flow beyond the rounding of
-    // the linear solve, 3e-28 kg/s on the tables and 1.1e-24 kg/s on HEOS
+    // the linear solve, 2.5e-24 kg/s on the tables and on HEOS
     // (bound 1e-23 kg/s, against 2.04e-3 kg/s rated).
     for b in [
         "A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "P1", "P2", "S1", "S2",

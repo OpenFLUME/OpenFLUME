@@ -221,13 +221,14 @@ LVA bipropellant engine, and the fuel manifold also feeds the sixteen
 monopropellant thrusters. The run is the Mercury orbit insertion burn from
 ignition to the end of the trim, starting from the published pre-burn
 pressures with both regulators locked up. FT1 and FT2 swap every 20 s, and
-after 220 s their pressures swing between 273.1 and 278.4 psi, against 274 to
+after 220 s their pressures swing between 273.6 and 278.4 psi, against 274 to
 278 psi in flight. The helium tank wall, built from the published masses of its
 titanium liner and carbon fiber, is tied to the gas at the isothermal-wall
-limit. The regulators, sized at a lower bound of their capacity, hold their
-set points until the bottle falls to 1027 psia at 750 s; in flight they held
-to cutoff. Without the wall, the adiabatic bottle cools
-and the regulators lose authority at 566 s. Unpublished flow areas are
+limit. Each regulator's capacity is the vendor's generic 1.36 g/s rating for
+its 300 psi-class helium regulators at the 400 psig minimum inlet; the
+capacity of the flight part is not published. Both regulators hold their set
+points to cutoff, as in flight, and they still hold without the wall, where
+the adiabatic bottle ends the burn at 702 psia. Unpublished flow areas are
 sized to reproduce published operating points (user manual §7.28 lists each
 one). It is not a flight reproduction.
 

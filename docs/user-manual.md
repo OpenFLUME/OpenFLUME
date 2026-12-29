@@ -5776,6 +5776,8 @@ the gas.
 | N₂O₄ at 298.15 K: ρ; μ; $c_p$ | 1433 kg/m³; 0.396 mPa·s; 1582 J/(kg·K) | [60] §2.3.1 |
 | In-burn pressures, 300–800 s: PFREG; POREG; PFT; POT; PFF | 283.8; 282.9; 275.8; 275.45; 264.4 psi | read from [54] Fig. 10 |
 | Regulator | Stanford Mu P/N 0111000-501 | [52] p. 10 |
+| Stanford Mu Precision Helium Series Redundant Regulator: inlet range; outlet range; flow range (GHe) | 5000 to 400 psig; 240 to 320 psig; 0 to 1.36 g/s | [73] |
+| Stanford Mu Helium Series Redundant Regulator: inlet range; outlet range; flow range (GHe) | 5000 to 360 psig; 320 to 240 psig; 0 to 2.5 g/s | [75] |
 | Helium tank: part number; mass | P/N 80445-1, qualified under P/N 80446; 10.5 kg | [61] |
 | P/N 80400 construction | CP titanium liner, T1000 carbon fiber, Epon 826 epoxy | [62] |
 | P/N 80400 weight breakdown: CP-3 Ti liner; CP-70 Ti bosses; T1000 fiber; Epon 826 epoxy; film adhesive | 4.93; 1.09 + 0.96; 9.88; 4.69; 0.43 lb | [62] Table 3 |
@@ -5803,7 +5805,7 @@ drop at the flow it carries:
 | LVA oxidizer valve and injector | 2.021e-6 | 250 − 125 psia at the oxidizer flow |
 | FCKV + FT1CKV, FCKV + FT2CKV (fuel check valves) | 3.074e-7 | PFREG − PFT at half the fuel-side helium flow |
 | OCKV1, OCKV2 (oxidizer check valves, with OPIF and OPILV) | 1.881e-7 | POREG − POT at half the oxidizer-side helium flow |
-| FREG, OREG (`maxCdA`, with the high-pressure filter and latch valve) | 3.501e-8, 2.063e-8 | the burn helium flow at 1000 psia (a lower bound) |
+| FREG, OREG (`maxCdA`, with the high-pressure filter and latch valve) | 4.743e-7, 4.727e-7 | the 1.36 g/s rating of [73] from 400 psig to the set point |
 | MR-111C thruster valves (closed) | 3.371e-8 | the rated MR-111C flow from PFF to vacuum |
 
 The helium flows replace the propellant volume drawn, at the helium density
@@ -5816,16 +5818,26 @@ MR-111C valves stay closed, so their $C_dA$ moves no result; it lumps the
 thruster valve, injector and chamber into one restriction for a user who
 opens one.
 
-The flow capacity of the regulator is not published, so each `maxCdA` is the
-smallest that passes the burn helium flow at the 1000 psia minimum operating
-pressure and 298.15 K. That is a lower bound on the capacity. With it, a
-regulator loses authority where the bottle falls through 1027–1053 psia, and
-the wall heat sets when the bottle gets there: at 566 s in the adiabatic
-bound, and at 750 s, 84 s before cutoff, with the wall at the limit.
-Doubling `maxCdA` holds both lines on their set points to cutoff in both
-bounds, with the bottle at 945 psia (wall at the limit) and 702 psia
-(adiabatic), so the dropout comes from the sizing rule and not from a lack
-of helium.
+The flow capacity of the flight regulator, P/N 0111000-501 [52], is not
+published. Each `maxCdA` takes Stanford Mu's lowest published rating for its
+300 psi-class helium regulators instead: 0 to 1.36 g/s GHe over an inlet
+range of 5000 to 400 psig [73]. That is a generic rating of the vendor's
+product class, not the capacity of the flight part. The regulator has to
+deliver it over the whole inlet range, so at full open it passes 1.36 g/s
+from the 400 psig minimum inlet (414.696 psia, where HEOS helium at
+298.15 K has $\rho$ = 4.5546 kg/m³) to its set point:
+
+$$(C_dA)_\text{max} = \frac{\dot m}{\sqrt{2\rho\,(P_\text{in} - P_\text{set})}} = \frac{1.36\times10^{-3}}{\sqrt{2 \cdot 4.5546 \cdot 130.896 \cdot 6894.757}} = 4.743\times10^{-7}\ \text{m}^2$$
+
+for FREG, and 4.727e-7 m² for OREG across 131.796 psi. Stanford Mu's
+heritage pages list the two MESSENGER regulators [74], and its other pages
+rate the same class at 0 to 2.5 g/s over 5000 to 360 psig [75], so 1.36 g/s
+is the conservative figure. The burn draws at most 0.40 g/s through FREG and
+0.24 g/s through OREG (0.49 and 0.29 g/s in the adiabatic bound). The
+regulator law is incompressible (section 4.3.14). At the 400 psig inlet the
+set points are 0.68 of the inlet pressure, above the critical ratio of
+helium, $(2/(\gamma+1))^{\gamma/(\gamma-1)}$ = 0.487 for $\gamma$ = 5/3, so
+the rated flow is unchoked.
 
 **Helium tank wall.** The MESSENGER tank is P/N 80445-1 [61]. [52] describes
 it as the A2100 helium tank with a second outlet added, and [61] lists the
@@ -5844,7 +5856,7 @@ No OpenFLUME correlation covers natural convection of a gas in a closed tank
 not pick one. It bounds the wall heat instead. Each tie has $hA$ = 3000 W/K,
 so the wall time constants are 0.6 s (titanium) and 1.1 s (fiber) and gas
 and wall stay within 0.1 K: this is the isothermal-wall limit. At 1000 W/K
-the bottle at cutoff moves by 0.2 psia. Delete the two wall nodes for the
+the bottle at cutoff moves by 0.3 psia. Delete the two wall nodes for the
 adiabatic bound.
 
 The initial state is the pre-MOI state: the loads of [55] Table 1 and the
@@ -5881,38 +5893,39 @@ them.
 - The ullages exchange no heat with their tanks or the propellant. Tying
   each ullage at the same limit to a titanium shell of 19.0 lb (the
   qualification tank weighed less than 19.00 lb [57]) with the titanium
-  $c_p$ of [63] raises the bottle at cutoff by 30.5 psia, holds both
-  regulated lines on their set points to 821 s and within 0.3 psi at cutoff,
-  and narrows the fuel tank swings after 220 s to 274.6–278.8 psi.
+  $c_p$ of [63] raises the bottle at cutoff by 34.3 psia, keeps the fuel
+  regulator locked up to 17.2 s, and narrows the fuel tank swings after
+  220 s to 274.6–278.8 psi; both regulated lines hold their set points to
+  cutoff.
 - The 0.1 L regulated-line volumes are not published. Between 0.01 L and 1 L,
-  after the first 30 s, no tank or line pressure moves by more than 0.06 psi
+  after the first 30 s, no tank or line pressure moves by more than 0.02 psi
   and the bottle by no more than 0.15 psia.
 
 **Check.** The fuel regulator stays locked up, passing no flow, until its
 line falls to the set point at 12.6 s; the oxidizer line falls onto OT in the
 first step. Both regulated lines then sit on their set points within 1 Pa to
-750 s, where the bottle reaches 1027 psia and both regulators lose authority.
-At LVA cutoff they sit 2.1 psi below the set points, and the bottle reaches
-949 psia and 264 K. The regulated pressures of [54] Fig. 10 hold to the end
-of the burn. The bottle pressure and temperature of the flight are not
+LVA cutoff and through the trim. In flight the regulated pressures of [54]
+Fig. 10 hold to the end of the burn as well. The bottle reaches 945 psia and
+263 K at cutoff, below the 1000 psia minimum operating pressure of [52]. The
+bottle pressure and temperature of the flight are not
 published.
 
 The LVA flows at the mean $I_{sp}$ give 710.3 N at ignition and 682.8 N at
 120 s, within 0.2 % of the 709 N to 683.5 N of the MOI planning model over the
 first 2 min [72]. That model also varied $I_{sp}$, which the flows here do not
-carry. After 220 s the fuel tanks swing between 273.1 and 278.4 psi with each
-swap and OT holds 274.1–275.6 psi; the flight trace swings between 274 and
+carry. After 220 s the fuel tanks swing between 273.6 and 278.4 psi with each
+swap and OT holds 274.8–275.6 psi; the flight trace swings between 274 and
 278 psi. The LVA mixture ratio rises from 0.802 at ignition, where FT1 sits
 16.7 psi above OT, and stays within 0.835–0.848 after 150 s, inside the
 0.8–0.9 qualification box [55] throughout. The oxidizer the LVA uses,
-83.80 kg, is 0.09 % above the 83.727 kg of [54]. The end loads are FT1
+83.82 kg, is 0.11 % above the 83.727 kg of [54]. The end loads are FT1
 24.9 kg, FT2 23.2 kg and OT 7.6 kg, against 23.6, 23.4 and 7.7 kg after MOI
 [55]; the fuel is 2.3 % high by the settle, refill and tweak draws the model
 leaves out (`crates/core/tests/examples.rs`).
 
-In the adiabatic bound the bottle reaches 1053 psia and 244 K at 566 s, where
-both regulators lose authority; the tank pressures sag to 266 psi at cutoff,
-and the bottle ends the burn at 745 psia and 212 K.
+In the adiabatic bound the regulated lines also hold their set points to
+cutoff. The bottle reaches 702 psia and 207 K at cutoff, the fuel tanks swing
+between 272.1 and 278.3 psi after 220 s and OT holds 273.3–275.4 psi.
 
 ### 7.29 N₂O self-pressurizing feed (two-zone tank)
 
@@ -6619,6 +6632,15 @@ the active one first. Runs are filed under the variant that produced them.
     Flanigan, S. H., and Hill, T. A., "Spacecraft Trajectory Planning and
     Execution for the MESSENGER Mission," _Johns Hopkins APL Technical
     Digest_, Vol. 34, No. 1, 2017, pp. 56–70.
+73. Stanford Mu Corporation, "Precision Helium Series Redundant Regulator,"
+    stanfordmu.com, Internet Archive capture of 19 October 2016.
+    [https://web.archive.org/web/20161019082859/http://stanfordmu.com:80/smc/index.php?option=com_content&view=article&id=19&Itemid=119](https://web.archive.org/web/20161019082859/http://stanfordmu.com:80/smc/index.php?option=com_content&view=article&id=19&Itemid=119)
+74. Stanford Mu Corporation, "Scientific Spacecraft" (Heritage & Programs),
+    stanfordmu.com, Internet Archive capture of 17 October 2016.
+    [https://web.archive.org/web/20161017015514/http://stanfordmu.com/smc/index.php?option=com_content&view=article&id=30&Itemid=130](https://web.archive.org/web/20161017015514/http://stanfordmu.com/smc/index.php?option=com_content&view=article&id=30&Itemid=130)
+75. Stanford Mu Corporation, "Feature Work," stanfordmu.com, Internet
+    Archive capture of 17 January 2021: Helium Series Redundant Regulator.
+    [https://web.archive.org/web/20210117064821/https://stanfordmu.com/feature-works/](https://web.archive.org/web/20210117064821/https://stanfordmu.com/feature-works/)
 
 ## Companion documentation
 
