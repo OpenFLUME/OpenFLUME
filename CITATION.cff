@@ -10,8 +10,8 @@ version: 0.5.3
 doi: 10.5281/zenodo.22051608
 identifiers:
   - type: doi
-    value: 10.5281/zenodo.25405833
-    description: OpenFLUME 0.5.2
+    value: 10.5281/zenodo.25797365
+    description: OpenFLUME 0.5.3
 date-released: "2026-12-29"
 license: MIT
 repository-code: "https://github.com/OpenFLUME/OpenFLUME"
