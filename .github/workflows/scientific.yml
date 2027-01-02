@@ -44,6 +44,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Every integration test is its own executable; with full debug info they fill
+  # the runner's disk. Panic messages keep their file and line without it.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   scientific:
