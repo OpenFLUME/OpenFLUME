@@ -267,6 +267,7 @@ pub fn generate(ctx: &Ctx) -> Result<()> {
         let queue = std::sync::Mutex::new((0..specs.len()).rev().collect::<Vec<_>>());
         let out = std::sync::Mutex::new(Vec::<Option<Result<Vec<Row>>>>::new());
         out.lock().unwrap().resize_with(specs.len(), || None);
+        let _pool = super::solve_pool_lock();
         std::thread::scope(|s| {
             for _ in 0..workers {
                 s.spawn(|| {

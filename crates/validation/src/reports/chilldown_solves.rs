@@ -505,6 +505,8 @@ pub fn run_solve_jobs(
     });
     let queue = Mutex::new(order.into_iter().rev().collect::<Vec<_>>());
     let results = Mutex::new(BTreeMap::new());
+    // Taken before the first solve starts its clock.
+    let _pool = super::solve_pool_lock();
     std::thread::scope(|s| {
         for _ in 0..concurrency.max(1) {
             s.spawn(|| {

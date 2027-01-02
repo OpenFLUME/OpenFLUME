@@ -38,7 +38,11 @@ const GRID_NS: [usize; 4] = [3, 6, 12, 30];
 const TRACE_N: usize = 6;
 const DT_LEVELS_CI: [f64; 4] = [2.0, 1.0, 0.5, 0.25];
 const DT_LEVELS_PRIMARY: [f64; 3] = [2.0, 1.0, 0.5];
-const SOLVE_TIMEOUT_S: f64 = 1200.0;
+/// Per-solve wall-time limit: a guard against a runaway solve, not part of any
+/// result.  The longest solve (subcooled LN₂ 61.74 psia, N = 30, Δt = 2.5 s)
+/// takes 165 s on tabular and 526 s on HEOS on an Apple-silicon workstation;
+/// a CI runner is several times slower.
+const SOLVE_TIMEOUT_S: f64 = 3600.0;
 const REP_CASES: [&str; 4] = [
     "satLN2-P86.73",
     "subLN2-P61.74",
