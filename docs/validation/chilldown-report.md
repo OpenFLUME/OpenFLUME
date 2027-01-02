@@ -298,7 +298,7 @@ solved above N = 3.
 
 The step used (Δt, 5 s for nitrogen and 1.25 s for hydrogen) is doubled and halved
 on the four representative cases at N = 3 (also quartered) and at N = 30
-(a quarter step is not solved at N = 30); a solve is stopped after 1170 s and listed with its partial history.
+(a quarter step is not solved at N = 30); a solve is stopped after 3570 s and listed with its partial history.
 
 | Case | N | Δt × 2 | Δt (used) | Δt / 2 | Δt / 4 | |Δt − Δt/2| [s] | |Δt/2 − Δt/4| [s] |
 | ---- | - | ------ | --------- | ------ | ------ | ------------- | --------------- |

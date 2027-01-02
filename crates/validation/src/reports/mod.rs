@@ -26,6 +26,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use openflume_core::fluid_assignment::network_uses_real_fluid;
@@ -57,6 +58,17 @@ pub mod tank_pressurization;
 pub mod tank_transient;
 pub mod thermal;
 pub mod two_zone_tank;
+
+/// Held by a report while its own thread pool solves, so that one pool runs at
+/// a time in the process.  Each pool (chilldown, MRS) already fills the
+/// machine; reports generated at once would otherwise share its cores several
+/// times over, and a chilldown solve would reach its wall-time limit because of
+/// the other reports rather than its own cost.
+pub(crate) fn solve_pool_lock() -> MutexGuard<'static, ()> {
+    static POOL: Mutex<()> = Mutex::new(());
+    // The lock guards no data: a pool that panicked leaves nothing to distrust.
+    POOL.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Registry entry of one report.
 #[derive(Clone, Copy, Debug)]
